@@ -123,7 +123,8 @@ export async function startDeviceFarmRun(
       networkConfiguration: {
         awsvpcConfiguration: {
           subnets: ECS_SUBNETS,
-          assignPublicIp: 'ENABLED', // 需出網連 Device Farm(us-west-2)與 Bedrock/S3
+          // private 子網經 NAT 出網(連 Device Farm us-west-2、Bedrock/S3/ECR)。
+          assignPublicIp: 'DISABLED',
           ...(ECS_SECURITY_GROUP ? { securityGroups: [ECS_SECURITY_GROUP] } : {}),
         },
       },

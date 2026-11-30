@@ -9,6 +9,8 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import { Source } from 'aws-cdk-lib/aws-s3-deployment';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
@@ -61,14 +63,22 @@ export class ExecutionStack extends Stack {
     // 讓系統管理頁的日誌檢視能用命名前綴探索到它們(Lambda 群組靠 /aws/lambda/<stage>- 探索)。
     const logStage = this.stackName.replace(/-Execution$/, '');
 
-    // 裝置主機所在 VPC。natGateways:0 —— 純 VPC + subnet 不計費(避免 NAT/EIP 成本);
-    // 每任務主機置於帶 S3 Gateway Endpoint 的 isolated 子網,經內網存取 S3。
+    // 裝置主機所在 VPC。
+    //
+    // 執行容器 / 主機放在 private 子網,經 NAT Gateway 出網(連目標網站、ECR、Bedrock、Device Farm)。
+    // 原本為了省 NAT 費用,直接放 public 子網拿公網 IP 經 IGW 出網;但帳號一旦被開
+    // VPC Block Public Access(2026-11-19 被資安自動化開成 block-ingress),經 IGW 的流量全被擋,
+    // 所有測試都起不來(連 ECR 拉映像都 i/o timeout)。NAT 的流量不受這個設定影響。
+    // 代價:1 個 NAT(約 US$33/月 + 流量費);只放一個,第二個 AZ 的 private 子網跨 AZ 走同一個 NAT。
+    //
+    // 子網群組的順序不能動:CDK 依序配 CIDR,private 加在最後,既有的 public / isolated 子網 CIDR 不變、不會被重建。
     this.vpc = new ec2.Vpc(this, 'DeviceVpc', {
       maxAzs: 2,
-      natGateways: 0,
+      natGateways: 1,
       subnetConfiguration: [
         { name: 'public', subnetType: ec2.SubnetType.PUBLIC, cidrMask: 24 },
         { name: 'isolated', subnetType: ec2.SubnetType.PRIVATE_ISOLATED, cidrMask: 24 },
+        { name: 'private', subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS, cidrMask: 24 },
       ],
     });
     // 主機經 Gateway Endpoint 存取 S3(不需 NAT)。
@@ -194,8 +204,10 @@ export class ExecutionStack extends Stack {
       UBUNTU_X86_SSM,
       ssm.ParameterValueType.AWS_EC2_IMAGE_ID,
     );
-    // emulator 主機用 public 子網 + 公網 IP 出網拉 apt/docker/redroid(免 NAT 費用)。
-    const publicSubnetId = this.vpc.publicSubnets[0]!.subnetId;
+    // 執行主機 / 容器一律放 private 子網,經 NAT 出網(見上方 VPC 註解)。
+    const runnerSubnets = this.vpc.privateSubnets;
+    const runnerSubnetId = runnerSubnets[0]!.subnetId;
+    const runnerSubnetIds = runnerSubnets.map((s) => s.subnetId).join(',');
 
     this.engineFn = new NodejsFunction(this, 'EngineFn', {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -417,11 +429,11 @@ export class ExecutionStack extends Stack {
 
     // emulator 承載所需環境(主機自驅動:引擎只 RunInstances,其餘由 userdata 完成)。
     this.engineFn.addEnvironment('DEVICE_VPC_ID', this.vpc.vpcId);
-    this.engineFn.addEnvironment('DEVICE_SUBNET_ID', publicSubnetId);
+    this.engineFn.addEnvironment('DEVICE_SUBNET_ID', runnerSubnetId);
     // 跨 AZ 回落用的完整子網清單。單一子網 = 單一 AZ,而某個 AZ 容量不足時同代機型
     // 往往一起不足(實測 us-west-2a 回 InsufficientInstanceCapacity 而同一刻 2b 有容量,
     // 當時三個候選機型全在同一個子網所以整串失敗)。emulatorHost 會逐個子網試。
-    this.engineFn.addEnvironment('DEVICE_SUBNET_IDS', this.vpc.publicSubnets.map((s) => s.subnetId).join(','));
+    this.engineFn.addEnvironment('DEVICE_SUBNET_IDS', runnerSubnetIds);
     this.engineFn.addEnvironment('EMULATOR_HOST_SG_ID', this.emulatorHost.securityGroup.securityGroupId);
     this.engineFn.addEnvironment('EMULATOR_HOST_PROFILE_ARN', emuProfile.attrArn);
     this.engineFn.addEnvironment('EMULATOR_HOST_ROLE_ARN', this.emulatorHost.hostRole.roleArn);
@@ -565,11 +577,10 @@ export class ExecutionStack extends Stack {
     // 注意:engine 不再直接呼叫 Device Farm(讀 APK/上傳/開 session 全搬進 Fargate runner,
     // 因 engine 512MB/5 分撐不住數百 MB APK)。engine 僅需 ecs:RunTask + iam:PassRole(上方已授)。
 
-    // Device Farm 執行環境注入 engine(deviceFarmHost 讀取)。用 public 子網 + 公網 IP 出網。
-    const publicSubnetIds = this.vpc.publicSubnets.map((s) => s.subnetId).join(',');
+    // Device Farm 執行環境注入 engine(deviceFarmHost 讀取)。private 子網,經 NAT 出網。
     this.engineFn.addEnvironment('DF_ECS_CLUSTER', cluster.clusterArn);
     this.engineFn.addEnvironment('DF_ECS_TASK_DEF', taskDef.taskDefinitionArn);
-    this.engineFn.addEnvironment('DF_ECS_SUBNETS', publicSubnetIds);
+    this.engineFn.addEnvironment('DF_ECS_SUBNETS', runnerSubnetIds);
     this.engineFn.addEnvironment('DF_ECS_SG', fargateSg.securityGroupId);
     this.engineFn.addEnvironment('DF_ECS_CONTAINER', DF_CONTAINER_NAME);
     // UI-TARS endpoint 名(在 CDK 外由 agent/sagemaker/deployUitars.mjs 部署後取得)。
@@ -661,7 +672,7 @@ export class ExecutionStack extends Stack {
     // Web 執行環境注入 engine(webHost 讀取)。
     this.engineFn.addEnvironment('WEB_ECS_CLUSTER', cluster.clusterArn);
     this.engineFn.addEnvironment('WEB_ECS_TASK_DEF', webTaskDef.taskDefinitionArn);
-    this.engineFn.addEnvironment('WEB_ECS_SUBNETS', publicSubnetIds);
+    this.engineFn.addEnvironment('WEB_ECS_SUBNETS', runnerSubnetIds);
     this.engineFn.addEnvironment('WEB_ECS_SG', webFargateSg.securityGroupId);
     this.engineFn.addEnvironment('WEB_ECS_CONTAINER', WEB_CONTAINER_NAME);
 
@@ -746,8 +757,41 @@ export class ExecutionStack extends Stack {
     // 保活執行環境注入 engine(windowsHost 讀取)。
     this.engineFn.addEnvironment('KEEPALIVE_ECS_CLUSTER', cluster.clusterArn);
     this.engineFn.addEnvironment('KEEPALIVE_ECS_TASK_DEF', keepAliveTaskDef.taskDefinitionArn);
-    this.engineFn.addEnvironment('KEEPALIVE_ECS_SUBNETS', publicSubnetIds);
+    this.engineFn.addEnvironment('KEEPALIVE_ECS_SUBNETS', runnerSubnetIds);
     this.engineFn.addEnvironment('KEEPALIVE_ECS_SG', keepAliveSg.securityGroupId);
     this.engineFn.addEnvironment('KEEPALIVE_ECS_CONTAINER', KEEPALIVE_CONTAINER_NAME);
+
+    // ───────────────────────────────────────────────────────────────────────
+    // RunnerWatch:runner task 停止時,任務若仍是 running(runner 沒寫出結果),立刻落 error 並寫出原因。
+    // 沒有它的話,task 起不來的任務會停在「執行中」45 分鐘,之後也只有籠統的失聯訊息。
+    // ───────────────────────────────────────────────────────────────────────
+    const runnerWatchFn = new NodejsFunction(this, 'RunnerWatchFn', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      entry: path.join(currentDir, '..', 'lambda', 'engine', 'runnerWatch.ts'),
+      handler: 'handler',
+      timeout: Duration.seconds(30),
+      memorySize: 256,
+      environment: {
+        DATA_BUCKET: props.dataBucket.bucketName,
+        TENANT_ROLE_ARN: props.tenantRole.roleArn,
+      },
+      bundling: { format: OutputFormat.ESM, target: 'node22' },
+    });
+    // 與 engine 相同:扮租戶角色(session tag tenantId)只讀寫該租戶前綴。
+    runnerWatchFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['sts:AssumeRole', 'sts:TagSession'],
+        resources: [props.tenantRole.roleArn],
+      }),
+    );
+    new events.Rule(this, 'RunnerStoppedRule', {
+      description: 'PlayAgent runner task stopped -> mark a still-running job as error with the real reason',
+      eventPattern: {
+        source: ['aws.ecs'],
+        detailType: ['ECS Task State Change'],
+        detail: { clusterArn: [cluster.clusterArn], lastStatus: ['STOPPED'] },
+      },
+      targets: [new targets.LambdaFunction(runnerWatchFn, { retryAttempts: 4 })],
+    });
   }
 }

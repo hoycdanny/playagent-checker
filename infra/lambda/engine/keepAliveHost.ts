@@ -69,7 +69,8 @@ export async function startKeepAlive(params: KeepAliveParams): Promise<{ ecsTask
       networkConfiguration: {
         awsvpcConfiguration: {
           subnets: ECS_SUBNETS,
-          assignPublicIp: 'ENABLED', // WebRTC 要出網連 GameLift Streams,還要寫 S3
+          // private 子網經 NAT 出網(WebRTC 連 GameLift Streams、寫 S3)。
+          assignPublicIp: 'DISABLED',
           ...(ECS_SECURITY_GROUP ? { securityGroups: [ECS_SECURITY_GROUP] } : {}),
         },
       },

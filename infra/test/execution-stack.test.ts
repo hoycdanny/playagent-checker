@@ -10,7 +10,22 @@ import {
 
 const env = { account: '111111111111', region: 'us-east-2' };
 
+/**
+ * 同一組參數只 synth 一次。每次 synth 都含 Lambda esbuild bundling(約 3 秒、吃滿 CPU),
+ * 這個檔案十幾個測試各自重 synth,就是 test:infra 偶發「全部通過但 exit 1」
+ * (vitest worker RPC `onTaskUpdate` 逾時)的主要負載來源之一。Template 的斷言只讀不寫,共用安全。
+ */
+const synthCache = new Map<string, Template>();
 function synthExecution(runnerImageTag?: string, useExistingRunnerRepos = false) {
+  const key = `${runnerImageTag ?? ''}|${useExistingRunnerRepos}`;
+  const hit = synthCache.get(key);
+  if (hit) return hit;
+  const t = synthExecutionUncached(runnerImageTag, useExistingRunnerRepos);
+  synthCache.set(key, t);
+  return t;
+}
+
+function synthExecutionUncached(runnerImageTag?: string, useExistingRunnerRepos = false) {
   const app = new App();
   const foundation = new FoundationStack(app, 'F', { env });
   const execution = new ExecutionStack(app, 'E', {
@@ -24,11 +39,43 @@ function synthExecution(runnerImageTag?: string, useExistingRunnerRepos = false)
 }
 
 describe('ExecutionStack — 裝置主機生命週期(Req 4.3/4.5/4.6)', () => {
-  test('建立裝置 VPC(natGateways:0,無 NAT 計費)', () => {
+  test('建立裝置 VPC:執行容器 / 主機走 private 子網 + 1 個 NAT(不依賴 IGW 直接出網)', () => {
     const t = synthExecution();
     t.resourceCountIs('AWS::EC2::VPC', 1);
-    // natGateways:0 → 不應建立任何 NAT Gateway。
-    t.resourceCountIs('AWS::EC2::NatGateway', 0);
+    // 2026-11-19 帳號被開 VPC Block Public Access(block-ingress)後,經 IGW 的流量全被擋,
+    // 只有 NAT 的流量能出網。只放一個 NAT 控制成本。
+    t.resourceCountIs('AWS::EC2::NatGateway', 1);
+    // 既有的 public / isolated 子網 CIDR 不能變(變了會被重建);private 接在後面。
+    const cidrs = Object.values(t.findResources('AWS::EC2::Subnet')).map((r) => (r as { Properties: { CidrBlock: string } }).Properties.CidrBlock).sort();
+    expect(cidrs).toEqual(['10.0.0.0/24', '10.0.1.0/24', '10.0.2.0/24', '10.0.3.0/24', '10.0.4.0/24', '10.0.5.0/24']);
+  });
+
+  test('engine 注入的執行子網全是 private(經 NAT),不是 public(經 IGW)', () => {
+    const t = synthExecution();
+    const subnets = t.findResources('AWS::EC2::Subnet');
+    const typeOf = (logicalId: string) =>
+      ((subnets[logicalId] as { Properties: { Tags?: Array<{ Key: string; Value: string }> } }).Properties.Tags ?? [])
+        .find((x) => x.Key === 'aws-cdk:subnet-type')?.Value;
+    const engine = Object.values(t.findResources('AWS::Lambda::Function')).find((f) =>
+      JSON.stringify(f).includes('WEB_ECS_SUBNETS'),
+    ) as { Properties: { Environment: { Variables: Record<string, unknown> } } };
+    const vars = engine.Properties.Environment.Variables;
+    for (const key of ['WEB_ECS_SUBNETS', 'DF_ECS_SUBNETS', 'KEEPALIVE_ECS_SUBNETS', 'DEVICE_SUBNET_IDS', 'DEVICE_SUBNET_ID']) {
+      const refs = [...JSON.stringify(vars[key]).matchAll(/"Ref":"([^"]+)"/g)].map((m) => m[1]!);
+      expect(refs.length, key).toBeGreaterThan(0);
+      for (const r of refs) expect(typeOf(r), `${key} -> ${r}`).toBe('Private');
+    }
+  });
+
+  test('runner task 停止事件接到 RunnerWatch(只看本叢集的 STOPPED)', () => {
+    const t = synthExecution();
+    t.hasResourceProperties('AWS::Events::Rule', {
+      EventPattern: Match.objectLike({
+        source: ['aws.ecs'],
+        'detail-type': ['ECS Task State Change'],
+        detail: Match.objectLike({ lastStatus: ['STOPPED'] }),
+      }),
+    });
   });
 
   test('建立 emulator 與 windows 兩台每任務主機的角色 + SG,加上 Device Farm 與 Web Fargate task 的 SG', () => {

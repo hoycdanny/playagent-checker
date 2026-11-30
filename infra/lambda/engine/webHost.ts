@@ -92,7 +92,9 @@ export async function startWebRun(params: WebRunParams): Promise<WebRunResult> {
       networkConfiguration: {
         awsvpcConfiguration: {
           subnets: ECS_SUBNETS,
-          assignPublicIp: 'ENABLED', // 需出網連目標網站 + Bedrock/S3
+          // private 子網經 NAT 出網(連目標網站 + Bedrock/S3/ECR);不要公網 IP,
+          // 走 IGW 的流量會被 VPC Block Public Access 擋掉(見 execution-stack.ts 的 VPC 註解)。
+          assignPublicIp: 'DISABLED',
           ...(ECS_SECURITY_GROUP ? { securityGroups: [ECS_SECURITY_GROUP] } : {}),
         },
       },
