@@ -47,7 +47,8 @@ export const RECOMMENDED: Record<SeatKind, string[]> = {
  */
 export const DEFAULT_MODELS: Record<SeatKind, string> = {
   agent: 'us.amazon.nova-lite-v1:0', // 控制遊戲:Amazon Nova Lite
-  vlm: 'us.moonshotai.kimi-k3', // 分析畫面:Moonshot Kimi K3
+  // 分析畫面:Claude Sonnet 4.6(2026-12-01 起;Kimi K3 需要帳號配額,新帳號常叫不動)
+  vlm: 'us.anthropic.claude-sonnet-4-6',
   subagent: 'us.amazon.nova-micro-v1:0', // 子代理:Amazon Nova Micro
 };
 

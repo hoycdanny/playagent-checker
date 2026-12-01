@@ -78,9 +78,9 @@ curl -fsSL https://raw.githubusercontent.com/hoycdanny/playagent-checker/main/sc
 | 功能 | 默认 | 说明 |
 | --- | --- | --- |
 | Web 控制台、登录（Cognito）、5 种语言 | ✅ 开启 | 已禁用自助注册；由管理员创建用户。 |
-| 应用 / 测试用例 / 任务 / 报告 / 记忆地图 | ✅ 开启 | AI 根据自然语言起草测试用例（Claude Sonnet 4.5）。 |
+| 应用 / 测试用例 / 任务 / 报告 / 记忆地图 | ✅ 开启 | AI 根据自然语言起草测试用例（Claude Sonnet 4.6）。 |
 | 运行环境：Web、Device Farm Android/iOS、Android 容器 | ✅ 开启 | 每次运行自行启动资源，结束时停止。 |
-| 默认模型 | ✅ 开启 | 决策 **Amazon Nova Lite**，屏幕分析 **Moonshot Kimi K3**，辅助 **Amazon Nova Micro**。每个席位都可以按任务更换。 |
+| 默认模型 | ✅ 开启 | 决策 **Amazon Nova Lite**，屏幕分析 **Anthropic Claude Sonnet 4.6**，辅助 **Amazon Nova Micro**。每个席位都可以按任务更换。 |
 | 知识库（Markdown + PDF 检索） | ✅ 开启 | PDF 检索使用 Bedrock Knowledge Bases + S3 Vectors + Titan Embeddings V2。 |
 | 测试凭据（Secrets Manager） | ✅ 开启 | 按应用管理；掩码值永远不会传给模型。 |
 | 费用护栏（预算 + fail-closed 定价） | ✅ 开启 | — |
@@ -210,7 +210,7 @@ CDK 堆栈（全部位于 `us-west-2`）：
 模型按**角色（席位）**组织，而不是按厂商。每个席位按任务选择：
 
 - **Agent（决策）**：根据屏幕和目标决定下一步操作。默认 **Amazon Nova Lite**。
-- **VLM（屏幕分析 / 坐标）**：把“要点击的东西”转换成像素坐标。默认 **Moonshot Kimi K3**。UI-TARS-1.5-7B 仅在管理员开启后才会出现在这里。
+- **VLM（屏幕分析 / 坐标）**：把“要点击的东西”转换成像素坐标。默认 **Anthropic Claude Sonnet 4.6**。UI-TARS-1.5-7B 仅在管理员开启后才会出现在这里。
 - **Subagent（辅助）**：检查操作是否生效、追踪数值、确认是否完成。默认 **Amazon Nova Micro**。
 
 你无需选择 SDK 或端点；系统会根据模型 ID 自动推导。
@@ -786,8 +786,8 @@ aws sts get-caller-identity   # 应输出你的账户编号
 3. 至少启用：
    - **Amazon – Nova Lite**（默认决策模型）
    - **Amazon – Nova Micro**（默认辅助模型）
-   - **Moonshot AI – Kimi K3**（默认屏幕分析模型）
-   - **Anthropic – Claude Sonnet 4.5**（起草测试用例、读取导入的电子表格）
+   - **Anthropic – Claude Sonnet 4.6**（默认屏幕分析模型；也用于起草测试用例、读取导入的电子表格）
+   - **Moonshot AI – Kimi K3**（可选的屏幕分析模型；账号需要足够的 Bedrock 配额）
    - **Amazon – Titan Text Embeddings V2**（知识库搜索）
 4. 等待状态变为 **Access granted**。评估阶段启用该区域的所有模型也没问题；应用会为每个席位列出所有可用模型。
 
@@ -905,7 +905,7 @@ aws secretsmanager get-secret-value --region us-west-2 --secret-id playagent/adm
 
 1. **应用管理** → 创建应用（上传 APK/IPA/XAPK，或为 Web 填写 URL）。
 2. 在应用工作区 → **测试用例** → 描述一个流程，AI 会把它转换成用例。
-3. **测试任务** → 选择用例和运行环境（**Web**、**Android/iOS 真机**或 **Android 容器**）→ 提交。模型默认为 Nova Lite / Kimi K3 / Nova Micro。
+3. **测试任务** → 选择用例和运行环境（**Web**、**Android/iOS 真机**或 **Android 容器**）→ 提交。模型默认为 Nova Lite / Claude Sonnet 4.6 / Nova Micro。
 4. 实时观看运行过程，然后阅读**报告**。
 
 > **看不到成员管理 / 系统管理菜单？** 这两项仅对管理员显示，而登录 Token 只有在登录时才会获取用户组变更。被设为管理员后，请退出并重新登录。

@@ -78,9 +78,9 @@ curl -fsSL https://raw.githubusercontent.com/hoycdanny/playagent-checker/main/sc
 | 功能 | 預設 | 說明 |
 | --- | --- | --- |
 | 網頁主控台、登入(Cognito)、5 種語言 | ✅ 開啟 | 已停用自助註冊,由管理員建立使用者。 |
-| 應用 / 測試案例 / 任務 / 報告 / 記憶地圖 | ✅ 開啟 | AI 依自然語言草擬測試案例(Claude Sonnet 4.5)。 |
+| 應用 / 測試案例 / 任務 / 報告 / 記憶地圖 | ✅ 開啟 | AI 依自然語言草擬測試案例(Claude Sonnet 4.6)。 |
 | 執行環境:Web、Device Farm Android/iOS、Android 容器 | ✅ 開啟 | 每次執行自行啟動所需資源,結束時關閉。 |
-| 預設模型 | ✅ 開啟 | 決策 **Amazon Nova Lite**、畫面分析 **Moonshot Kimi K3**、輔助 **Amazon Nova Micro**。每個席位都可依任務更換。 |
+| 預設模型 | ✅ 開啟 | 決策 **Amazon Nova Lite**、畫面分析 **Anthropic Claude Sonnet 4.6**、輔助 **Amazon Nova Micro**。每個席位都可依任務更換。 |
 | 知識庫(Markdown + PDF 檢索) | ✅ 開啟 | PDF 檢索使用 Bedrock Knowledge Bases + S3 Vectors + Titan Embeddings V2。 |
 | 測試憑證(Secrets Manager) | ✅ 開啟 | 依應用分別設定;遮罩值絕不會傳給模型。 |
 | 費用護欄(預算 + 價格未知即拒絕執行) | ✅ 開啟 | — |
@@ -210,7 +210,7 @@ CDK 堆疊(全部位於 `us-west-2`):
 模型依**角色(席位)**區分,而不是依供應商。每個席位都可依任務選擇:
 
 - **Agent(決策)**:依畫面與目標決定下一步動作。預設 **Amazon Nova Lite**。
-- **VLM(畫面分析/座標)**:把「要點的東西」轉成像素座標。預設 **Moonshot Kimi K3**。只有在管理員開啟 UI-TARS-1.5-7B 期間,它才會出現在這裡。
+- **VLM(畫面分析/座標)**:把「要點的東西」轉成像素座標。預設 **Anthropic Claude Sonnet 4.6**。只有在管理員開啟 UI-TARS-1.5-7B 期間,它才會出現在這裡。
 - **Subagent(輔助)**:檢查動作是否生效、追蹤數值、確認是否完成。預設 **Amazon Nova Micro**。
 
 你不需要選擇 SDK 或端點,系統會依模型 id 自動判斷。
@@ -792,8 +792,8 @@ aws sts get-caller-identity   # 應該會印出你的帳號號碼
 3. 至少啟用:
    - **Amazon – Nova Lite**(預設決策模型)
    - **Amazon – Nova Micro**(預設輔助模型)
-   - **Moonshot AI – Kimi K3**(預設畫面分析模型)
-   - **Anthropic – Claude Sonnet 4.5**(草擬測試案例、讀取匯入的試算表)
+   - **Anthropic – Claude Sonnet 4.6**(預設畫面分析模型;也用於草擬測試案例、讀取匯入的試算表)
+   - **Moonshot AI – Kimi K3**(選用的畫面分析模型;帳號需要足夠的 Bedrock 配額)
    - **Amazon – Titan Text Embeddings V2**(知識庫搜尋)
 4. 等待出現 **Access granted**。評估階段可以直接啟用該區域所有模型;App 會在每個席位列出所有可用的模型。
 
@@ -911,7 +911,7 @@ aws secretsmanager get-secret-value --region us-west-2 --secret-id playagent/adm
 
 1. **應用管理** → 建立應用(上傳 APK/IPA/XAPK,或在 Web 填入 URL)。
 2. 在應用工作區 → **測試案例** → 描述一條流程,AI 會將它轉成案例。
-3. **測試任務** → 選擇案例與執行環境(**Web**、**Android/iOS 實機**或 **Android 容器**)→ 送出。模型預設為 Nova Lite / Kimi K3 / Nova Micro。
+3. **測試任務** → 選擇案例與執行環境(**Web**、**Android/iOS 實機**或 **Android 容器**)→ 送出。模型預設為 Nova Lite / Claude Sonnet 4.6 / Nova Micro。
 4. 即時觀看執行過程,然後閱讀**報告**。
 
 > **看不到成員管理 / 系統管理項目?** 這些只對管理員顯示,而登入 token 只在登入時才會取得群組變更。被設為管理員後,請登出再重新登入。

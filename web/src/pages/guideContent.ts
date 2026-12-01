@@ -156,7 +156,7 @@ const zhHant: GuideContent = {
       intro: '把某個案例送去實際執行,並在執行中即時監看與介入。',
       steps: [
         { title: '送出', body: '選案例、執行環境(見上方「執行環境怎麼選」),以及要測的版本。Device Farm 可指定機型;Android 容器與 Windows 可選最長執行時數;Windows 可選解析度。' },
-        { title: '模型', body: '三個座位可各自換模型,預設是決策 Nova Lite、畫面分析 Kimi K3、輔助 Nova Micro。下拉選單會標價格與推薦星號。UI-TARS 只有在管理員開啟時才會出現。' },
+        { title: '模型', body: '三個座位可各自換模型,預設是決策 Nova Lite、畫面分析 Claude Sonnet 4.6、輔助 Nova Micro。下拉選單會標價格與推薦星號。UI-TARS 只有在管理員開啟時才會出現。' },
         { title: '上限', body: '「步數上限」與「預算上限」都建議設定。花費達到預算就停止(狀態 budget_exceeded);不設代表沒有上限。' },
         { title: '知識庫', body: '可複選知識庫(例如 Slot + RTP)。App 的預設知識庫與類型內建知識會自動帶入。' },
         { title: '即時畫面', body: '任務詳情頁上方的時間軸顯示開機各階段與耗時。開好後可看即時畫面,點畫面可放大到新視窗(適合雙螢幕)。' },
@@ -251,15 +251,16 @@ const zhHant: GuideContent = {
     '系統把模型依「職責」分為三個 Seat,而不是綁定某個供應商。每個 Seat 可獨立選模型,執行前會鎖定單價快照(查不到價則拒絕執行,絕不以未知成本起跑)。',
   seats: [
     { seat: 'Agent(決策)', role: '主腦:看當前畫面與目標,決定下一步做什麼(點哪、輸入什麼、是否完成)。預設 Amazon Nova Lite。' },
-    { seat: 'VLM(判座標)', role: '視覺:讀畫面,把「要點的東西」轉成畫面上的實際座標(x, y)。預設 Moonshot Kimi K3。' },
+    { seat: 'VLM(判座標)', role: '視覺:讀畫面,把「要點的東西」轉成畫面上的實際座標(x, y)。預設 Anthropic Claude Sonnet 4.6。' },
     { seat: 'Subagent(輔助)', role: '輔助:核對每一步有沒有生效、整理數據、核對是否真的完成(會擋下假完成),用便宜的模型省成本。預設 Amazon Nova Micro。' },
   ],
   modelsTitle: '可用模型',
   modelsLead:
-    '下表直接向後端取得完整的可用模型清單(隨目錄更新,不會過時)。有視覺能力的模型才可坐 VLM(要看截圖判座標),純文字模型只坐 Agent/Subagent。預設組合是 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理員於「系統管理」開啟時才會列出。使用者不需選 SDK 或端點,系統依 modelId 自動推導;價格依 AWS 官方價目表(us-west-2、On-demand 標準層),實際費用以 AWS 帳單為準。',
+    '下表直接向後端取得完整的可用模型清單(隨目錄更新,不會過時)。有視覺能力的模型才可坐 VLM(要看截圖判座標),純文字模型只坐 Agent/Subagent。預設組合是 Nova Lite / Claude Sonnet 4.6 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理員於「系統管理」開啟時才會列出。使用者不需選 SDK 或端點,系統依 modelId 自動推導;價格依 AWS 官方價目表(us-west-2、On-demand 標準層),實際費用以 AWS 帳單為準。',
   models: [
     { name: 'Amazon Nova Lite(預設決策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 每百萬 token', note: '預設決策模型,便宜且夠用。' },
-    { name: 'Moonshot Kimi K3(預設畫面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百萬 token(區域價,Global $3 / $15)', note: '離線定位基準中像素誤差最小。' },
+    { name: 'Anthropic Claude Sonnet 4.6(預設畫面分析)', modelId: 'us.anthropic.claude-sonnet-4-6', seat: 'VLM', price: '$3.30 / $16.50 每百萬 token(區域價,Global $3 / $15)', note: '拉霸畫面判讀實測排名第一;一般帳號即可使用,不必另外申請配額。' },
+    { name: 'Moonshot Kimi K3(選用)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百萬 token(區域價,Global $3 / $15)', note: '離線定位基準中像素誤差最小;帳號要有足夠的 Bedrock 配額,否則會被限流。' },
     { name: 'Amazon Nova Micro(預設輔助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 每百萬 token', note: '最省的輔助模型。' },
     { name: 'UI-TARS-1.5-7B(選用)', modelId: 'uitars', seat: 'VLM', price: 'GPU 開著就計費,約每天 US$62.5', note: '預設關閉,管理員在系統管理開啟。' },
   ],
@@ -381,7 +382,7 @@ const en: GuideContent = {
       intro: 'Run a case, then watch and steer it live.',
       steps: [
         { title: 'Submit', body: 'Pick the case, the runtime (see "Choosing a runtime"), and the version to test. Device Farm lets you pick a device model; Android container and Windows let you set the maximum hours; Windows lets you pick a resolution.' },
-        { title: 'Models', body: 'Each of the three seats can use a different model. Defaults: decision Nova Lite, screen analysis Kimi K3, helper Nova Micro. Menus show prices and recommendation stars. UI-TARS appears only while an admin has it on.' },
+        { title: 'Models', body: 'Each of the three seats can use a different model. Defaults: decision Nova Lite, screen analysis Claude Sonnet 4.6, helper Nova Micro. Menus show prices and recommendation stars. UI-TARS appears only while an admin has it on.' },
         { title: 'Limits', body: 'Set both a step limit and a budget. The run stops when spend reaches the budget (state budget_exceeded); leaving them empty means no limit.' },
         { title: 'Knowledge bases', body: 'Multi-select (e.g. Slot + RTP). The app\'s default knowledge bases and genre built-ins are added automatically.' },
         { title: 'Live screen', body: 'The timeline above the screen shows each boot stage and its time. Once up, you see the live screen; click it to open a larger window (good for a second monitor).' },
@@ -475,15 +476,16 @@ const en: GuideContent = {
     'Models are grouped by role (seat), not by vendor. Each seat picks its own model; a price snapshot is locked before running (unknown price → the run is refused, never started at unknown cost).',
   seats: [
     { seat: 'Agent (decision)', role: 'The brain: looks at the screen and the goal and decides the next move (where to tap, what to type, whether it is done). Default Amazon Nova Lite.' },
-    { seat: 'VLM (coordinates)', role: 'Vision: reads the screen and turns "the thing to tap" into on-screen coordinates (x, y). Default Moonshot Kimi K3.' },
+    { seat: 'VLM (coordinates)', role: 'Vision: reads the screen and turns "the thing to tap" into on-screen coordinates (x, y). Default Anthropic Claude Sonnet 4.6.' },
     { seat: 'Subagent (helper)', role: 'Helper: checks whether each step worked, tracks numbers, and verifies completion (it blocks false "done"), on a cheap model. Default Amazon Nova Micro.' },
   ],
   modelsTitle: 'Available models',
   modelsLead:
-    'The table below is the full model list fetched from the backend, so it never goes stale. Only vision-capable models can sit in the VLM seat; text-only models sit in Agent/Subagent. The default set is Nova Lite / Kimi K3 / Nova Micro; UI-TARS (SageMaker GPU) is listed only while an admin has it on in System admin. You never pick an SDK or endpoint; it is derived from the modelId. Prices follow the official AWS price list (us-west-2, on-demand Standard tier); your AWS bill is the final word.',
+    'The table below is the full model list fetched from the backend, so it never goes stale. Only vision-capable models can sit in the VLM seat; text-only models sit in Agent/Subagent. The default set is Nova Lite / Claude Sonnet 4.6 / Nova Micro; UI-TARS (SageMaker GPU) is listed only while an admin has it on in System admin. You never pick an SDK or endpoint; it is derived from the modelId. Prices follow the official AWS price list (us-west-2, on-demand Standard tier); your AWS bill is the final word.',
   models: [
     { name: 'Amazon Nova Lite (default decision)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 per M tokens', note: 'Default decision model; cheap and good enough.' },
-    { name: 'Moonshot Kimi K3 (default screen analysis)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 per M tokens (regional; Global $3 / $15)', note: 'Smallest pixel error in our offline grounding benchmark.' },
+    { name: 'Anthropic Claude Sonnet 4.6 (default screen analysis)', modelId: 'us.anthropic.claude-sonnet-4-6', seat: 'VLM', price: '$3.30 / $16.50 per M tokens (regional; Global $3 / $15)', note: 'Ranked first in our slot-screen reading test; works in a standard account without a quota request.' },
+    { name: 'Moonshot Kimi K3 (optional)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 per M tokens (regional; Global $3 / $15)', note: 'Smallest pixel error in our offline grounding benchmark; needs enough Bedrock quota in your account, otherwise calls are throttled.' },
     { name: 'Amazon Nova Micro (default helper)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 per M tokens', note: 'Cheapest helper.' },
     { name: 'UI-TARS-1.5-7B (optional)', modelId: 'uitars', seat: 'VLM', price: 'GPU billed while on, about US$62.5/day', note: 'Off by default; admins turn it on in System admin.' },
   ],

@@ -78,9 +78,9 @@ After following the install below, this is what is on, what is off, and what nee
 | Feature | Default | Notes |
 | --- | --- | --- |
 | Web console, login (Cognito), 5 languages | ✅ On | Sign-up is disabled; admins create users. |
-| Apps / test cases / tasks / reports / memory map | ✅ On | AI drafts test cases from plain language (Claude Sonnet 4.5). |
+| Apps / test cases / tasks / reports / memory map | ✅ On | AI drafts test cases from plain language (Claude Sonnet 4.6). |
 | Runtimes: Web, Device Farm Android/iOS, Android container | ✅ On | Each run starts its own resources and stops them at the end. |
-| Default models | ✅ On | Decision **Amazon Nova Lite**, screen analysis **Moonshot Kimi K3**, helper **Amazon Nova Micro**. You can change any seat per task. |
+| Default models | ✅ On | Decision **Amazon Nova Lite**, screen analysis **Anthropic Claude Sonnet 4.6**, helper **Amazon Nova Micro**. You can change any seat per task. |
 | Knowledge bases (Markdown + PDF retrieval) | ✅ On | PDF retrieval uses Bedrock Knowledge Bases + S3 Vectors + Titan Embeddings V2. |
 | Test credentials (Secrets Manager) | ✅ On | Per app; masked values never reach the model. |
 | Cost guardrails (budget + fail-closed pricing) | ✅ On | — |
@@ -210,7 +210,7 @@ In practice, most of the spend on our account was Bedrock tokens and Device Farm
 Models are organized by **role (seat)**, not by vendor. Each seat is chosen per task:
 
 - **Agent (decision)** — decides the next action from the screen and goal. Default **Amazon Nova Lite**.
-- **VLM (screen analysis / coordinates)** — turns "the thing to tap" into pixels. Default **Moonshot Kimi K3**. UI-TARS-1.5-7B appears here only while an admin has it turned on.
+- **VLM (screen analysis / coordinates)** — turns "the thing to tap" into pixels. Default **Anthropic Claude Sonnet 4.6**. UI-TARS-1.5-7B appears here only while an admin has it turned on.
 - **Subagent (helper)** — checks whether an action worked, tracks numbers, verifies completion. Default **Amazon Nova Micro**.
 
 You never pick an SDK or endpoint; the system derives it from the model id.
@@ -792,8 +792,8 @@ A new account has Bedrock models **off**. Enable them once, or every run fails.
 3. Enable at least:
    - **Amazon – Nova Lite** (default decision model)
    - **Amazon – Nova Micro** (default helper model)
-   - **Moonshot AI – Kimi K3** (default screen-analysis model)
-   - **Anthropic – Claude Sonnet 4.5** (drafts test cases, reads imported spreadsheets)
+   - **Anthropic – Claude Sonnet 4.6** (default screen-analysis model; also drafts test cases and reads imported spreadsheets)
+   - **Moonshot AI – Kimi K3** (optional screen-analysis model; needs enough Bedrock quota in the account)
    - **Amazon – Titan Text Embeddings V2** (knowledge-base search)
 4. Wait for **Access granted**. Enabling every model in the region is fine for evaluation; the app lists whatever is available for each seat.
 
@@ -911,7 +911,7 @@ Open the CloudFront URL and log in. You land on the **Guide**. Then:
 
 1. **Apps** → create an app (upload an APK/IPA/XAPK, or enter a URL for Web).
 2. In the app workspace → **Test cases** → describe a flow; the AI turns it into a case.
-3. **Test tasks** → pick the case and a runtime (**Web**, **Android/iOS real device**, or **Android container**) → submit. Models default to Nova Lite / Kimi K3 / Nova Micro.
+3. **Test tasks** → pick the case and a runtime (**Web**, **Android/iOS real device**, or **Android container**) → submit. Models default to Nova Lite / Claude Sonnet 4.6 / Nova Micro.
 4. Watch it live, then read the **report**.
 
 > **No Members / System admin items?** They show only for admins, and your login token picks up group changes only at sign-in. Log out and back in after being made an admin.

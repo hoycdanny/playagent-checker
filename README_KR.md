@@ -78,9 +78,9 @@ curl -fsSL https://raw.githubusercontent.com/hoycdanny/playagent-checker/main/sc
 | 기능 | 기본값 | 비고 |
 | --- | --- | --- |
 | 웹 콘솔, 로그인(Cognito), 5개 언어 | ✅ 켜짐 | 자체 가입은 비활성화되어 있으며 관리자가 사용자를 생성합니다. |
-| 앱 / 테스트 케이스 / 작업 / 보고서 / 메모리 맵 | ✅ 켜짐 | AI가 자연어로부터 테스트 케이스 초안을 작성합니다(Claude Sonnet 4.5). |
+| 앱 / 테스트 케이스 / 작업 / 보고서 / 메모리 맵 | ✅ 켜짐 | AI가 자연어로부터 테스트 케이스 초안을 작성합니다(Claude Sonnet 4.6). |
 | 런타임: 웹, Device Farm Android/iOS, Android 컨테이너 | ✅ 켜짐 | 각 실행은 자체 리소스를 시작하고 종료 시 중지합니다. |
-| 기본 모델 | ✅ 켜짐 | 결정 **Amazon Nova Lite**, 화면 분석 **Moonshot Kimi K3**, 보조 **Amazon Nova Micro**. 작업마다 모든 seat를 변경할 수 있습니다. |
+| 기본 모델 | ✅ 켜짐 | 결정 **Amazon Nova Lite**, 화면 분석 **Anthropic Claude Sonnet 4.6**, 보조 **Amazon Nova Micro**. 작업마다 모든 seat를 변경할 수 있습니다. |
 | 지식 베이스(Markdown + PDF 검색) | ✅ 켜짐 | PDF 검색은 Bedrock Knowledge Bases + S3 Vectors + Titan Embeddings V2를 사용합니다. |
 | 테스트 자격 증명(Secrets Manager) | ✅ 켜짐 | 앱별. 마스킹된 값은 모델에 절대 전달되지 않습니다. |
 | 비용 가드레일(예산 + fail-closed 가격) | ✅ 켜짐 | — |
@@ -210,7 +210,7 @@ CDK 스택(모두 `us-west-2`):
 모델은 공급업체가 아니라 **역할(seat)**별로 구성됩니다. 각 seat는 작업마다 선택합니다.
 
 - **Agent(결정)** — 화면과 목표를 바탕으로 다음 동작을 결정합니다. 기본값 **Amazon Nova Lite**.
-- **VLM(화면 분석 / 좌표)** — "탭할 대상"을 픽셀 좌표로 변환합니다. 기본값 **Moonshot Kimi K3**. UI-TARS-1.5-7B는 관리자가 켜 둔 동안에만 여기에 표시됩니다.
+- **VLM(화면 분석 / 좌표)** — "탭할 대상"을 픽셀 좌표로 변환합니다. 기본값 **Anthropic Claude Sonnet 4.6**. UI-TARS-1.5-7B는 관리자가 켜 둔 동안에만 여기에 표시됩니다.
 - **Subagent(보조)** — 동작이 성공했는지 확인하고, 숫자를 추적하며, 완료를 검증합니다. 기본값 **Amazon Nova Micro**.
 
 SDK나 엔드포인트를 직접 선택할 필요가 없으며, 시스템이 모델 ID로부터 도출합니다.
@@ -786,8 +786,8 @@ aws sts get-caller-identity   # 계정 번호가 출력되어야 합니다
 3. 최소한 다음을 활성화합니다.
    - **Amazon – Nova Lite**(기본 결정 모델)
    - **Amazon – Nova Micro**(기본 보조 모델)
-   - **Moonshot AI – Kimi K3**(기본 화면 분석 모델)
-   - **Anthropic – Claude Sonnet 4.5**(테스트 케이스 초안 작성, 가져온 스프레드시트 읽기)
+   - **Anthropic – Claude Sonnet 4.6**(기본 화면 분석 모델. 테스트 케이스 초안 작성, 가져온 스프레드시트 읽기에도 사용)
+   - **Moonshot AI – Kimi K3**(선택 화면 분석 모델. 계정에 충분한 Bedrock 할당량 필요)
    - **Amazon – Titan Text Embeddings V2**(지식 베이스 검색)
 4. **Access granted**가 될 때까지 기다립니다. 평가 목적이라면 리전의 모든 모델을 활성화해도 됩니다. 앱은 각 seat에서 사용 가능한 모델을 모두 나열합니다.
 
@@ -905,7 +905,7 @@ CloudFront URL을 열고 로그인합니다. **가이드** 페이지가 표시�
 
 1. **앱 관리** → 앱을 생성합니다(APK/IPA/XAPK 업로드, 또는 웹의 경우 URL 입력).
 2. 앱 워크스페이스 → **테스트 케이스** → 흐름을 설명하면 AI가 케이스로 변환합니다.
-3. **테스트 작업** → 케이스와 런타임(**웹**, **Android/iOS 실기기**, 또는 **Android 컨테이너**)을 선택 → 제출합니다. 모델 기본값은 Nova Lite / Kimi K3 / Nova Micro입니다.
+3. **테스트 작업** → 케이스와 런타임(**웹**, **Android/iOS 실기기**, 또는 **Android 컨테이너**)을 선택 → 제출합니다. 모델 기본값은 Nova Lite / Claude Sonnet 4.6 / Nova Micro입니다.
 4. 실시간으로 확인한 후 **보고서**를 읽습니다.
 
 > **멤버 관리 / 시스템 관리 항목이 보이지 않습니까?** 관리자에게만 표시되며, 로그인 토큰은 로그인할 때만 그룹 변경 사항을 반영합니다. 관리자로 지정된 후 로그아웃했다가 다시 로그인하십시오.

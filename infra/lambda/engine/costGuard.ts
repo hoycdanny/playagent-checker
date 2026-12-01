@@ -66,7 +66,9 @@ const PREFERRED_DEFAULTS: Record<Seat, string> = {
   // id 為可直接呼叫的最終形式:UI-TARS 走 SageMaker(id 'uitars'),MiniMax 走原始 id,Amazon 走 us. 前綴。
   // 2026-10-03:改為團隊指定的預設組合(與前端 web/src/components/modelRecommend.ts DEFAULT_MODELS 一致):
   // 控制遊戲 Nova Lite / 分析畫面 Kimi K3 / 子代理 Nova Micro。
-  vlm: 'us.moonshotai.kimi-k3',
+  // 2026-12-01:分析畫面改 Claude Sonnet 4.6。Kimi K3 要有帳號配額才叫得動(本帳號配額 0,每次都被
+  // 限流;客戶新帳號也可能沒有),Sonnet 4.6 一般帳號即可用,區域價同為 $3.30 / $16.50,座標同為像素。
+  vlm: 'us.anthropic.claude-sonnet-4-6',
   agent: 'us.amazon.nova-lite-v1:0',
   subagent: 'us.amazon.nova-micro-v1:0',
 };

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import {
   defaultSeatSelection,
@@ -36,17 +39,25 @@ describe('成本護欄 — 執行配置快照(Req 7.5)', () => {
     expect(() => resolveExecutionConfig(bad, 5)).toThrow(PricingError);
   });
 
-  it('預設選型:agent=Nova Lite / vlm=Kimi K3 / subagent=Nova Micro', () => {
+  it('預設選型:agent=Nova Lite / vlm=Claude Sonnet 4.6 / subagent=Nova Micro', () => {
     const sel = defaultSeatSelection();
     expect(sel.agent).toBe('us.amazon.nova-lite-v1:0');
-    expect(sel.vlm).toBe('us.moonshotai.kimi-k3');
+    expect(sel.vlm).toBe('us.anthropic.claude-sonnet-4-6');
     expect(sel.subagent).toBe('us.amazon.nova-micro-v1:0');
   });
 
-  it('channel 由 modelId 推導寫入快照(預設三 seat 皆走 bedrock-converse)', () => {
+  it('前後端預設一致(web/src/components/modelRecommend.ts DEFAULT_MODELS)', () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'src', 'components', 'modelRecommend.ts'), 'utf8');
+    const sel = defaultSeatSelection();
+    for (const seat of ['agent', 'vlm', 'subagent'] as const) {
+      expect(src, seat).toMatch(new RegExp(`\\n\\s*${seat}: '${sel[seat].replace(/[.:]/g, '\\$&')}'`));
+    }
+  });
+
+  it('channel 由 modelId 推導寫入快照(Claude 走 bedrock,其餘 bedrock-converse)', () => {
     const snapshot = resolveExecutionConfig(defaultSeatSelection(), 1);
     const bySeat = Object.fromEntries(snapshot.seats.map((s) => [s.seat, s.channel]));
-    expect(bySeat.vlm).toBe('bedrock-converse');
+    expect(bySeat.vlm).toBe('bedrock');
     expect(bySeat.agent).toBe('bedrock-converse');
     expect(bySeat.subagent).toBe('bedrock-converse');
   });

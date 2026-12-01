@@ -92,7 +92,7 @@ export const zhHans: GuideContent = {
       intro: '把某个用例提交去实际执行,并在执行中实时监控与干预。',
       steps: [
         { title: '提交', body: '选择用例、执行环境(见上方“如何选择执行环境”)以及要测试的版本。Device Farm 可指定机型;Android 容器与 Windows 可选择最长执行时长;Windows 可选择分辨率。' },
-        { title: '模型', body: '三个座位可各自更换模型,默认为决策 Nova Lite、画面分析 Kimi K3、辅助 Nova Micro。下拉菜单会标注价格与推荐星标。UI-TARS 只有在管理员开启时才会出现。' },
+        { title: '模型', body: '三个座位可各自更换模型,默认为决策 Nova Lite、画面分析 Claude Sonnet 4.6、辅助 Nova Micro。下拉菜单会标注价格与推荐星标。UI-TARS 只有在管理员开启时才会出现。' },
         { title: '上限', body: '建议同时设置“步数上限”与“预算上限”。花费达到预算即停止(状态 budget_exceeded);不设置表示没有上限。' },
         { title: '知识库', body: '可多选知识库(例如 Slot + RTP)。App 的默认知识库与类型内置知识会自动带入。' },
         { title: '实时画面', body: '任务详情页上方的时间轴显示开机各阶段及耗时。启动完成后可查看实时画面,点击画面可在新窗口中放大(适合双屏)。' },
@@ -187,15 +187,16 @@ export const zhHans: GuideContent = {
     '系统按“职责”把模型分为三个 Seat,而不是绑定某个供应商。每个 Seat 可独立选择模型,执行前会锁定单价快照(查不到价格则拒绝执行,绝不以未知成本启动)。',
   seats: [
     { seat: 'Agent(决策)', role: '主脑:查看当前画面与目标,决定下一步做什么(点哪里、输入什么、是否完成)。默认 Amazon Nova Lite。' },
-    { seat: 'VLM(定位坐标)', role: '视觉:读取画面,把“要点击的东西”转换为画面上的实际坐标(x, y)。默认 Moonshot Kimi K3。' },
+    { seat: 'VLM(定位坐标)', role: '视觉:读取画面,把“要点击的东西”转换为画面上的实际坐标(x, y)。默认 Anthropic Claude Sonnet 4.6。' },
     { seat: 'Subagent(辅助)', role: '辅助:核对每一步是否生效、整理数据、核对是否真正完成(会拦截假完成),用便宜的模型节省成本。默认 Amazon Nova Micro。' },
   ],
   modelsTitle: '可用模型',
   modelsLead:
-    '下表直接从后端获取完整的可用模型列表(随目录更新,不会过时)。具备视觉能力的模型才能担任 VLM(要看截图定位坐标),纯文本模型只担任 Agent/Subagent。默认组合为 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理员于“系统管理”开启时才会列出。用户无需选择 SDK 或端点,系统根据 modelId 自动推导;价格依 AWS 官方价目表(us-west-2、On-demand 标准层),实际费用以 AWS 账单为准。',
+    '下表直接从后端获取完整的可用模型列表(随目录更新,不会过时)。具备视觉能力的模型才能担任 VLM(要看截图定位坐标),纯文本模型只担任 Agent/Subagent。默认组合为 Nova Lite / Claude Sonnet 4.6 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理员于“系统管理”开启时才会列出。用户无需选择 SDK 或端点,系统根据 modelId 自动推导;价格依 AWS 官方价目表(us-west-2、On-demand 标准层),实际费用以 AWS 账单为准。',
   models: [
     { name: 'Amazon Nova Lite(默认决策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 每百万 token', note: '默认决策模型,便宜且够用。' },
-    { name: 'Moonshot Kimi K3(默认画面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百万 token(区域价,Global $3 / $15)', note: '离线定位基准测试中像素误差最小。' },
+    { name: 'Anthropic Claude Sonnet 4.6(默认画面分析)', modelId: 'us.anthropic.claude-sonnet-4-6', seat: 'VLM', price: '$3.30 / $16.50 每百万 token(区域价,Global $3 / $15)', note: '老虎机画面判读实测排名第一;一般账号即可使用,无需另外申请配额。' },
+    { name: 'Moonshot Kimi K3(可选)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百万 token(区域价,Global $3 / $15)', note: '离线定位基准测试中像素误差最小;账号需要足够的 Bedrock 配额,否则会被限流。' },
     { name: 'Amazon Nova Micro(默认辅助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 每百万 token', note: '最省钱的辅助模型。' },
     { name: 'UI-TARS-1.5-7B(可选)', modelId: 'uitars', seat: 'VLM', price: 'GPU 开启即计费,约每天 US$62.5', note: '默认关闭,由管理员在系统管理中开启。' },
   ],
