@@ -51,6 +51,14 @@ describe('listMediaSegments', () => {
     expect(none.cursor).toBe('s1700000007200.mp4');
   });
 
+  test('limit caps the page after a cursor (clip replay pages through the whole run)', async () => {
+    const s3 = fakeS3(segs);
+    const two = await listMediaSegments(s3, 'b', 't1', 'job-1', 'live', { after: 's0000000000000.mp4', limit: 2 });
+    expect(two.items.map((x) => x.name)).toEqual(['s1700000000000.mp4', 's1700000002400.mp4']);
+    const all = await listMediaSegments(s3, 'b', 't1', 'job-1', 'live', { after: 's0000000000000.mp4', limit: 500 });
+    expect(all.items).toHaveLength(4);
+  });
+
   test('invalid cursor is ignored; audio kind lists a*.mp4', async () => {
     const s3 = fakeS3([`${P}audio/a1700000000000.mp4`, `${P}audio/levels.json`]);
     const r = await listMediaSegments(s3, 'b', 't1', 'job-1', 'audio', { after: '../x', latest: 1 });

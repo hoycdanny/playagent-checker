@@ -10,7 +10,8 @@ import { TaskInfoStrip } from '../components/tasks/TaskInfoStrip.tsx';
 import { BootTimeline } from '../components/tasks/BootTimeline.tsx';
 import { InfoIcon } from '../components/tasks/InfoIcon.tsx';
 import { LiveScreen } from '../components/tasks/LiveScreen.tsx';
-import { gestureBody, LivePlayer, type PickPoint } from '../components/tasks/LivePlayer.tsx';
+import { gestureBody, LivePlayer, REPLAY_START_CURSOR, type PickPoint } from '../components/tasks/LivePlayer.tsx';
+import { ClipPlayer } from '../components/tasks/ClipPlayer.tsx';
 import { getTakeover, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
 import { TakeoverScriptSave } from '../components/tasks/TakeoverScriptSave.tsx';
 import { StepSound } from '../components/tasks/StepSound.tsx';
@@ -286,6 +287,20 @@ export default function TaskDetailPage() {
   // 測試結束後的整場錄影(含聲音)回放;點執行軌跡的「回放」跳到那一步。
   const hasRecording = !isLive && !!audioLevels?.chunks.some((c) => typeof c.url === 'string' && c.dur > 0);
   const [seek, setSeek] = useState<SeekRequest | null>(null);
+  // 沒有整場錄影(模擬器 / Web 等)但測試中錄了 2 秒即時分段:時間軸播放鍵改播這些分段。
+  const clipProbe = !!jobId && TERMINAL_STATES.has(state) && !hasRecording;
+  const [clipsAvail, setClipsAvail] = useState(false);
+  useEffect(() => {
+    if (!clipProbe) return;
+    let off = false;
+    apiGet<{ items?: unknown[] }>(`/tasks/${jobId}/live-video?after=${REPLAY_START_CURSOR}&limit=1`)
+      .then((r) => { if (!off) setClipsAvail((r.items?.length ?? 0) > 0); })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [clipProbe, jobId]);
+  const hasClips = clipProbe && clipsAvail;
+  // 分段播放器顯示中(按過播放才換上;未播放時選步驟仍看那一步的標註截圖)。
+  const [clipOn, setClipOn] = useState(false);
   const [playingStep, setPlayingStep] = useState<number | null>(null);
   // 音效事件要標上「第幾步 / 哪個畫面」。
   const soundStepRefs = useMemo(
@@ -339,11 +354,18 @@ export default function TaskDetailPage() {
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [playCtl, setPlayCtl] = useState<PlayControl | null>(null);
   const lastSeekAt = useRef(0);
+  const videoPlayingRef = useRef(false);
+  videoPlayingRef.current = videoPlaying;
   const seekTo = useCallback((t: number, play = false) => {
     setCursor(t);
     lastSeekAt.current = performance.now();
-    if (hasRecording) setSeek((p) => ({ t, n: (p?.n ?? 0) + 1, play }));
-  }, [hasRecording]);
+    if (hasRecording || hasClips) setSeek((p) => ({ t, n: (p?.n ?? 0) + 1, play }));
+    // 分段回放:要播 → 換上播放器;沒在播時選時間 → 回到那一步的標註截圖。
+    if (hasClips) {
+      if (play) setClipOn(true);
+      else if (!videoPlayingRef.current) setClipOn(false);
+    }
+  }, [hasRecording, hasClips]);
   // 錄影播放 / 在播放器上跳轉 → 播放頭跟著走(剛由時間軸跳過去的回報略過,避免被影格對齊拉回)。
   const onVideoTime = useCallback((t: number) => {
     if (performance.now() - lastSeekAt.current < 400) return;
@@ -597,6 +619,15 @@ export default function TaskDetailPage() {
               bare
               aspect={appAspect}
             />
+          ) : hasClips && clipOn ? (
+            <ClipPlayer
+              jobId={jobId!}
+              lang={lang}
+              seek={seek}
+              control={playCtl}
+              onTime={onVideoTime}
+              onPlayingChange={setVideoPlaying}
+            />
           ) : cursorShotUrl ? (
             // 使用者在時間軸上選了某一步:顯示那一步的截圖(選步驟就是為了看那一刻)。
             <figure className="detail__screen">
@@ -796,7 +827,7 @@ export default function TaskDetailPage() {
                             : from + (typeof s.durationMs === 'number' ? (s.durationMs as number) : 8000);
                           return <StepSound s={soundInWindow(audioLevels, from, to)} lang={lang} />;
                         })()}
-                        {hasRecording && typeof s.at === 'string' && (
+                        {(hasRecording || hasClips) && typeof s.at === 'string' && (
                           <button
                             type="button"
                             className="detail__step-replay"
@@ -876,11 +907,12 @@ export default function TaskDetailPage() {
             cursor={cursor}
             onSeek={seekTo}
             lang={lang}
-            hasVideo={hasRecording}
+            hasVideo={hasRecording || hasClips}
             playing={videoPlaying}
             onTogglePlay={() => {
-              // 還沒選時間就按播放:從播放頭(或開頭)開始。
+              // 還沒選時間就按播放:從播放頭(或開頭)開始。分段播放器還沒換上:從播放頭開始播。
               if (cursor === null) seekTo(timeline.origin, true);
+              else if (hasClips && !clipOn) seekTo(cursor, true);
               else setPlayCtl((p) => ({ action: 'toggle', n: (p?.n ?? 0) + 1 }));
             }}
             follow={isLive}

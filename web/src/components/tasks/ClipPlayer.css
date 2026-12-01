@@ -1,0 +1,26 @@
+/* 即時分段回放:兩個 <video> 疊在同一格,輪流顯示(換段不閃黑)。 */
+.clipplayer .recplayer__frame {
+  position: relative;
+}
+.clipplayer .clipplayer__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.clipplayer .clipplayer__video.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.clipplayer__loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 12px;
+}

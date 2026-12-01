@@ -2002,8 +2002,11 @@ export async function handleRequest(
           if (!isValidJobId(jobId)) return json(400, { error: 'jobId 格式不正確' });
           const s3 = await deps.getTenantS3(tenant.tenantId);
           const after = req.query?.['after'];
+          // ?limit=N:回放整場時一次多拿幾段(listMediaSegments 會夾在 1–20)。
+          const mediaLimit = Number(req.query?.['limit']);
           const res = await listMediaSegments(s3, deps.bucket, tenant.tenantId, jobId, mediaMatch[2] === 'audio' ? 'audio' : 'live', {
             ...(after ? { after } : {}),
+            ...(Number.isInteger(mediaLimit) && mediaLimit > 0 ? { limit: mediaLimit } : {}),
             latest: mediaMatch[2] === 'audio' ? 1 : 2,
           });
           return json(200, res);
