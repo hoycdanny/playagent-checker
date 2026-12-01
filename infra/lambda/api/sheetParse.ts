@@ -10,7 +10,7 @@ import { InvokeModelCommand, type BedrockRuntimeClient } from '@aws-sdk/client-b
  * 所以這支只吃前幾十列當樣本,回傳一份對應表;真正的展開在前端做,使用者還能逐格改。
  */
 
-const MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 /** 可對應的欄位(與前端 excelImport.ts 的 ImportField 一致)。 */
 export const SHEET_FIELDS = [

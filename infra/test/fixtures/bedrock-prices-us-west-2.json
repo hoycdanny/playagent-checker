@@ -1,0 +1,655 @@
+{
+ "region": "us-west-2",
+ "retrieved": "2026-12-01",
+ "note": "in/out/cw/cr = input / output / cache write / cache read, USD per 1M tokens. _r = regional (In-Region or US geo profile, what the platform calls), _g = Global cross-Region profile.",
+ "models": {
+  "amazon.nova-lite-v1:0": {
+   "in_r": 0.060000000000000005,
+   "out_r": 0.24000000000000002,
+   "cw_r": 0.0,
+   "cr_r": 0.015000000000000001,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "deepseek.v3-v1:0": {
+   "in_r": 0.58,
+   "out_r": 1.6800000000000002,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "deepseek.v3.2": {
+   "in_r": 0.62,
+   "out_r": 1.85,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "google.gemma-3-12b-it": {
+   "in_r": 0.09000000000000001,
+   "out_r": 0.29,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "google.gemma-3-27b-it": {
+   "in_r": 0.23,
+   "out_r": 0.38,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "google.gemma-3-4b-it": {
+   "in_r": 0.04,
+   "out_r": 0.08,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "meta.llama3-1-70b-instruct-v1:0": {
+   "in_r": 0.7200000000000001,
+   "out_r": 0.7200000000000001,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "meta.llama3-1-8b-instruct-v1:0": {
+   "in_r": 0.22,
+   "out_r": 0.22,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "meta.llama3-70b-instruct-v1:0": {
+   "in_r": 2.65,
+   "out_r": 3.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "meta.llama3-8b-instruct-v1:0": {
+   "in_r": 0.3,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "minimax.minimax-m2": {
+   "in_r": 0.3,
+   "out_r": 1.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "minimax.minimax-m2.1": {
+   "in_r": 0.3,
+   "out_r": 1.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "minimax.minimax-m2.5": {
+   "in_r": 0.3,
+   "out_r": 1.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.devstral-2-123b": {
+   "in_r": 0.4,
+   "out_r": 2.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.magistral-small-2509": {
+   "in_r": 0.5,
+   "out_r": 1.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.ministral-3-14b-instruct": {
+   "in_r": 0.2,
+   "out_r": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.ministral-3-3b-instruct": {
+   "in_r": 0.1,
+   "out_r": 0.1,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.ministral-3-8b-instruct": {
+   "in_r": 0.15,
+   "out_r": 0.15,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.mistral-7b-instruct-v0:2": {
+   "in_r": 0.15,
+   "out_r": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.mistral-large-2402-v1:0": {
+   "in_r": 4.0,
+   "out_r": 12.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.mistral-large-2407-v1:0": {
+   "in_r": 2.0,
+   "out_r": 6.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.mistral-large-3-675b-instruct": {
+   "in_r": 0.5,
+   "out_r": 1.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.mixtral-8x7b-instruct-v0:1": {
+   "in_r": 0.45,
+   "out_r": 0.7,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.voxtral-mini-3b-2507": {
+   "in_r": 0.04,
+   "out_r": 0.04,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "mistral.voxtral-small-24b-2507": {
+   "in_r": 0.1,
+   "out_r": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "moonshot.kimi-k2-thinking": {
+   "in_r": 0.6,
+   "out_r": 2.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "moonshotai.kimi-k2.5": {
+   "in_r": 0.6,
+   "out_r": 3.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "nvidia.nemotron-nano-12b-v2": {
+   "in_r": 0.2,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "nvidia.nemotron-nano-3-30b": {
+   "in_r": 0.060000000000000005,
+   "out_r": 0.24000000000000002,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "nvidia.nemotron-nano-9b-v2": {
+   "in_r": 0.060000000000000005,
+   "out_r": 0.23,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "nvidia.nemotron-super-3-120b": {
+   "in_r": 0.15,
+   "out_r": 0.65,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "openai.gpt-oss-120b-1:0": {
+   "in_r": 0.15,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "openai.gpt-oss-20b-1:0": {
+   "in_r": 0.06999999999999999,
+   "out_r": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "openai.gpt-oss-safeguard-120b": {
+   "in_r": 0.15,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "openai.gpt-oss-safeguard-20b": {
+   "in_r": 0.06999999999999999,
+   "out_r": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-235b-a22b-2507-v1:0": {
+   "in_r": 0.22,
+   "out_r": 0.88,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-32b-v1:0": {
+   "in_r": 0.15,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-coder-30b-a3b-v1:0": {
+   "in_r": 0.15,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-coder-480b-a35b-v1:0": {
+   "in_r": 0.45,
+   "out_r": 1.8,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-next-80b-a3b": {
+   "in_r": 0.13999999999999999,
+   "out_r": 1.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "qwen.qwen3-vl-235b-a22b": {
+   "in_r": 0.53,
+   "out_r": 2.66,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.amazon.nova-2-lite-v1:0": {
+   "in_r": 0.33,
+   "out_r": 2.75,
+   "cw_r": 0.0,
+   "cr_r": 0.0825,
+   "in_g": 0.3,
+   "out_g": 2.5,
+   "cw_g": 0.0,
+   "cr_g": 0.075,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.amazon.nova-micro-v1:0": {
+   "in_r": 0.034999999999999996,
+   "out_r": 0.13999999999999999,
+   "cw_r": 0.0,
+   "cr_r": 0.008749999999999999,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.amazon.nova-pro-v1:0": {
+   "in_r": 0.8,
+   "out_r": 3.2,
+   "cw_r": 0.0,
+   "cr_r": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-3-haiku-20240307-v1:0": {
+   "in_r": 0.25,
+   "out_r": 1.25,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-fable-5": {
+   "in_r": 11.0,
+   "out_r": 55.0,
+   "cw_r": 13.75,
+   "cr_r": 1.1,
+   "in_g": 10.0,
+   "out_g": 50.0,
+   "cw_g": 12.5,
+   "cr_g": 1.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-fable-5-1": {
+   "in_r": 11.0,
+   "out_r": 55.0,
+   "cw_r": 13.75,
+   "cr_r": 0.275,
+   "in_g": 10.0,
+   "out_g": 50.0,
+   "cw_g": 12.5,
+   "cr_g": 0.25,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-fable-5-2": {
+   "in_r": 8.8,
+   "out_r": 44.0,
+   "cw_r": 11.0,
+   "cr_r": 0.22,
+   "in_g": 8.0,
+   "out_g": 40.0,
+   "cw_g": 10.0,
+   "cr_g": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-haiku-4-5-20251001-v1:0": {
+   "in_r": 1.1,
+   "out_r": 5.5,
+   "cw_r": 1.375,
+   "cr_r": 0.11,
+   "in_g": 1.0,
+   "out_g": 5.0,
+   "cw_g": 1.25,
+   "cr_g": 0.1,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-haiku-5-5": {
+   "in_r": 0.11,
+   "out_r": 0.55,
+   "cw_r": 0.1375,
+   "cr_r": 0.011,
+   "in_g": 0.1,
+   "out_g": 0.5,
+   "cw_g": 0.125,
+   "cr_g": 0.01,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-4-1-20250805-v1:0": {
+   "in_r": 15.0,
+   "out_r": 75.0,
+   "cw_r": 18.75,
+   "cr_r": 1.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-4-5-20251101-v1:0": {
+   "in_r": 5.5,
+   "out_r": 27.5,
+   "cw_r": 6.875,
+   "cr_r": 0.55,
+   "in_g": 5.0,
+   "out_g": 25.0,
+   "cw_g": 6.25,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-4-6-v1": {
+   "in_r": 5.5,
+   "out_r": 27.5,
+   "cw_r": 6.875,
+   "cr_r": 0.55,
+   "in_g": 5.0,
+   "out_g": 25.0,
+   "cw_g": 6.25,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-4-7": {
+   "in_r": 5.5,
+   "out_r": 27.5,
+   "cw_r": 6.875,
+   "cr_r": 0.55,
+   "in_g": 5.0,
+   "out_g": 25.0,
+   "cw_g": 6.25,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-4-8": {
+   "in_r": 5.5,
+   "out_r": 27.5,
+   "cw_r": 6.875,
+   "cr_r": 0.55,
+   "in_g": 5.0,
+   "out_g": 25.0,
+   "cw_g": 6.25,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-5": {
+   "in_r": 5.5,
+   "out_r": 27.5,
+   "cw_r": 6.875,
+   "cr_r": 0.55,
+   "in_g": 5.0,
+   "out_g": 25.0,
+   "cw_g": 6.25,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-opus-5-5": {
+   "in_r": 4.4,
+   "out_r": 22.0,
+   "cw_r": 5.5,
+   "cr_r": 0.22,
+   "in_g": 4.0,
+   "out_g": 20.0,
+   "cw_g": 5.0,
+   "cr_g": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-sonnet-4-20250514-v1:0": {
+   "in_r": 3.0,
+   "out_r": 15.0,
+   "cw_r": 3.75,
+   "cr_r": 0.3,
+   "in_g": 3.0,
+   "out_g": 15.0,
+   "cw_g": 3.75,
+   "cr_g": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
+   "in_r": 3.3,
+   "out_r": 16.5,
+   "cw_r": 4.125,
+   "cr_r": 0.33,
+   "in_g": 3.0,
+   "out_g": 15.0,
+   "cw_g": 3.75,
+   "cr_g": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-sonnet-4-6": {
+   "in_r": 3.3,
+   "out_r": 16.5,
+   "cw_r": 4.125,
+   "cr_r": 0.33,
+   "in_g": 3.0,
+   "out_g": 15.0,
+   "cw_g": 3.75,
+   "cr_g": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-sonnet-5": {
+   "in_r": 2.2,
+   "out_r": 11.0,
+   "cw_r": 2.75,
+   "cr_r": 0.22,
+   "in_g": 2.0,
+   "out_g": 10.0,
+   "cw_g": 2.5,
+   "cr_g": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.anthropic.claude-sonnet-5-5": {
+   "in_r": 2.2,
+   "out_r": 11.0,
+   "cw_r": 2.75,
+   "cr_r": 0.11,
+   "in_g": 2.0,
+   "out_g": 10.0,
+   "cw_g": 2.5,
+   "cr_g": 0.1,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.deepseek.r1-v1:0": {
+   "in_r": 1.35,
+   "out_r": 5.4,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.meta.llama3-3-70b-instruct-v1:0": {
+   "in_r": 0.7200000000000001,
+   "out_r": 0.7200000000000001,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.meta.llama4-maverick-17b-instruct-v1:0": {
+   "in_r": 0.24000000000000002,
+   "out_r": 0.9700000000000001,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.meta.llama4-scout-17b-instruct-v1:0": {
+   "in_r": 0.17,
+   "out_r": 0.66,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.mistral.pixtral-large-2502-v1:0": {
+   "in_r": 2.0,
+   "out_r": 6.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.moonshotai.kimi-k3": {
+   "in_r": 3.3,
+   "out_r": 16.5,
+   "cw_r": 4.125,
+   "cr_r": 0.33,
+   "in_g": 3.0,
+   "out_g": 15.0,
+   "cw_g": 3.75,
+   "cr_g": 0.3,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.moonshotai.kimi-k3.1": {
+   "in_r": 4.4,
+   "out_r": 22,
+   "cw_r": 5.5,
+   "cr_r": 0.22,
+   "in_g": 4,
+   "out_g": 20,
+   "cw_g": 5,
+   "cr_g": 0.2,
+   "source": "docs.aws.amazon.com model card (Kimi K3.1 Pro - Highspeed), Standard tier"
+  },
+  "us.openai.gpt-5.4": {
+   "in_r": 2.75,
+   "out_r": 16.5,
+   "cr_r": 0.275,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-5.5": {
+   "in_r": 5.5,
+   "out_r": 33.0,
+   "cr_r": 0.55,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-5.6-luna": {
+   "in_r": 0.22,
+   "out_r": 1.32,
+   "cw_r": 0.275,
+   "cr_r": 0.022,
+   "in_g": 0.2,
+   "out_g": 1.2,
+   "cw_g": 0.25,
+   "cr_g": 0.02,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-5.6-sol": {
+   "in_r": 4.4,
+   "out_r": 22.0,
+   "cw_r": 5.5,
+   "cr_r": 0.44,
+   "in_g": 4.0,
+   "out_g": 20.0,
+   "cw_g": 5.0,
+   "cr_g": 0.4,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-5.6-terra": {
+   "in_r": 2.2,
+   "out_r": 13.2,
+   "cw_r": 2.75,
+   "cr_r": 0.22,
+   "in_g": 2.0,
+   "out_g": 12.0,
+   "cw_g": 2.5,
+   "cr_g": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6-astra": {
+   "in_r": 11.0,
+   "out_r": 55.0,
+   "cw_r": 13.75,
+   "cr_r": 1.1,
+   "in_g": 10.0,
+   "out_g": 50.0,
+   "cw_g": 12.5,
+   "cr_g": 1.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6-luna": {
+   "in_r": 0.11,
+   "out_r": 0.55,
+   "cw_r": 0.1375,
+   "cr_r": 0.011,
+   "in_g": 0.1,
+   "out_g": 0.5,
+   "cw_g": 0.125,
+   "cr_g": 0.01,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6-sol": {
+   "in_r": 2.2,
+   "out_r": 11.0,
+   "cw_r": 2.75,
+   "cr_r": 0.22,
+   "in_g": 2.0,
+   "out_g": 10.0,
+   "cw_g": 2.5,
+   "cr_g": 0.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6.1-sol": {
+   "in_r": 2.2,
+   "out_r": 11.0,
+   "cw_r": 2.75,
+   "cr_r": 0.11,
+   "in_g": 2.0,
+   "out_g": 10.0,
+   "cw_g": 2.5,
+   "cr_g": 0.1,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6.1-terra": {
+   "in_r": 1.1,
+   "out_r": 5.5,
+   "cw_r": 1.375,
+   "cr_r": 0.055,
+   "in_g": 1.0,
+   "out_g": 5.0,
+   "cw_g": 1.25,
+   "cr_g": 0.05,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6.2-astra": {
+   "in_r": 8.8,
+   "out_r": 44.0,
+   "cw_r": 11.0,
+   "cr_r": 0.44,
+   "in_g": 8.0,
+   "out_g": 40.0,
+   "cw_g": 10.0,
+   "cr_g": 0.4,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.openai.gpt-6.2-sol": {
+   "in_r": 2.2,
+   "out_r": 11.0,
+   "cw_r": 2.75,
+   "cr_r": 0.11,
+   "in_g": 2.0,
+   "out_g": 10.0,
+   "cw_g": 2.5,
+   "cr_g": 0.1,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.writer.palmyra-x4-v1:0": {
+   "in_r": 2.5,
+   "out_r": 10.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.writer.palmyra-x5-v1:0": {
+   "in_r": 0.6,
+   "out_r": 6.0,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.xai.grok-4.6": {
+   "in_r": 2.2,
+   "out_r": 6.6,
+   "cr_r": 0.55,
+   "in_g": 2.0,
+   "out_g": 6.0,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.xai.grok-4.7": {
+   "in_r": 2.2,
+   "out_r": 6.6,
+   "cr_r": 0.55,
+   "in_g": 2.0,
+   "out_g": 6.0,
+   "cr_g": 0.5,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "us.zai.glm-5.3": {
+   "in_r": 1.848,
+   "out_r": 5.808,
+   "cw_r": 2.31,
+   "cr_r": 0.3432,
+   "in_g": 1.68,
+   "out_g": 5.28,
+   "cw_g": 2.1,
+   "cr_g": 0.312,
+   "source": "aws.amazon.com/bedrock/pricing (Z AI, GLM 5.3), Standard tier"
+  },
+  "writer.palmyra-vision-7b": {
+   "in_r": 0.15,
+   "out_r": 0.6,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "zai.glm-4.7": {
+   "in_r": 0.6,
+   "out_r": 2.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "zai.glm-4.7-flash": {
+   "in_r": 0.06999999999999999,
+   "out_r": 0.4,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  },
+  "zai.glm-5": {
+   "in_r": 1.0,
+   "out_r": 3.2,
+   "source": "AWS Price List API (AmazonBedrock / AmazonBedrockFoundationModels), On-demand Standard"
+  }
+ }
+}

@@ -40,9 +40,11 @@ export interface ModelPrice {
 
 /**
  * 以「去前綴」的基礎 modelId 為鍵。geo 前綴在 resolvePrice 處理。
- * 2026-11-18 全表逐筆對過 AWS Price List API(us-west-2、On-demand、standard tier),所以除了
- * UI-TARS(按 GPU 時數計費)以外都不標 estimated。實際計費仍以 AWS 帳單為準。
- * 要更新價格:重抓 Price List 後同步此表與 infra/test/pricing-official.test.ts。
+ * 2026-12-01 全表逐筆對過 AWS Price List API(us-west-2、On-demand、standard tier;Price List 還沒有
+ * 資料的 Kimi K3.1 / GLM 5.3 用官方 model card / 定價頁),所以除了 UI-TARS(按 GPU 時數計費)
+ * 以外都不標 estimated。實際計費仍以 AWS 帳單為準。
+ * 要更新價格:重抓官方價 → 更新 infra/test/fixtures/bedrock-prices-us-west-2.json →
+ * 改此表到 infra/test/pricing-snapshot.test.ts 通過。
  * 此表為 Model Catalog 的定價前提(catalog ⊆ 此表)。
  */
 const TABLE: Record<string, ModelPrice> = {
@@ -66,6 +68,11 @@ const TABLE: Record<string, ModelPrice> = {
   // 舊表寫 $1/$5,官方是 $10/$50(低估 10 倍)。Fable 5.1 的快取讀取官方 $0.25。
   'anthropic.claude-fable-5': { inputPerM: 10, outputPerM: 50 },
   'anthropic.claude-fable-5-1': { inputPerM: 10, outputPerM: 50, cacheReadPerM: 0.25 },
+  // 2026-12-01 新上架(Price List us-west-2;Global 價,us. = ×1.1)。
+  // Sonnet 5.5 快取讀取 = input 的 5%;Fable 5.2 = 2.5%;Haiku 5.5 = 預設 10%。
+  'anthropic.claude-sonnet-5-5': { inputPerM: 2, outputPerM: 10, cacheReadPerM: 0.1 },
+  'anthropic.claude-haiku-5-5': { inputPerM: 0.1, outputPerM: 0.5 },
+  'anthropic.claude-fable-5-2': { inputPerM: 8, outputPerM: 40, cacheReadPerM: 0.2 },
   // --- 其餘供應商(AWS Pricing API us-east-2 抓價,標估算)---
   'qwen.qwen3-235b-a22b-2507-v1:0': { inputPerM: 0.22, outputPerM: 0.88 },
   'moonshotai.kimi-k2.5': { inputPerM: 0.6, outputPerM: 3.0 },
@@ -113,6 +120,20 @@ const TABLE: Record<string, ModelPrice> = {
   'openai.gpt-5.6-sol': { inputPerM: 4.4, outputPerM: 22, globalPrice: { inputPerM: 4, outputPerM: 20 } },
   'openai.gpt-6-sol': { inputPerM: 2.2, outputPerM: 11, globalPrice: { inputPerM: 2, outputPerM: 10 } },
   'openai.gpt-6-astra': { inputPerM: 11, outputPerM: 55, globalPrice: { inputPerM: 10, outputPerM: 50 } },
+  // 2026-12-01 新上架(Price List us-west-2 標準層;us. profile 用 Converse 實呼通過)。
+  // 先前註記「GPT-6 Luna 只有 bedrock-mantle」已過時:現在 us.openai.gpt-6-luna 可用 Converse。
+  // GPT-6.1 / 6.2 的快取讀取 = input 的 5%;GPT-5.4 / 5.5 官方只列區域價。
+  'openai.gpt-6-luna': { inputPerM: 0.11, outputPerM: 0.55, globalPrice: { inputPerM: 0.1, outputPerM: 0.5 } },
+  'openai.gpt-6.1-sol': { inputPerM: 2.2, outputPerM: 11, cacheReadPerM: 0.11, globalPrice: { inputPerM: 2, outputPerM: 10 } },
+  'openai.gpt-6.1-terra': { inputPerM: 1.1, outputPerM: 5.5, cacheReadPerM: 0.055, globalPrice: { inputPerM: 1, outputPerM: 5 } },
+  'openai.gpt-6.2-sol': { inputPerM: 2.2, outputPerM: 11, cacheReadPerM: 0.11, globalPrice: { inputPerM: 2, outputPerM: 10 } },
+  'openai.gpt-6.2-astra': { inputPerM: 8.8, outputPerM: 44, cacheReadPerM: 0.44, globalPrice: { inputPerM: 8, outputPerM: 40 } },
+  'openai.gpt-5.4': { inputPerM: 2.75, outputPerM: 16.5 },
+  'openai.gpt-5.5': { inputPerM: 5.5, outputPerM: 33 },
+  // Kimi K3.1 Pro Highspeed(官方 model card,Price List 尚無資料):快取讀取 = input 的 5%。
+  'moonshotai.kimi-k3.1': { inputPerM: 4.4, outputPerM: 22, cacheReadPerM: 0.22, globalPrice: { inputPerM: 4, outputPerM: 20 } },
+  // GLM 5.3(官方定價頁,Price List 尚無資料):只能走 us. / global. profile。
+  'zai.glm-5.3': { inputPerM: 1.848, outputPerM: 5.808, cacheReadPerM: 0.3432, globalPrice: { inputPerM: 1.68, outputPerM: 5.28 } },
   // xAI Grok(AWS Price List us-west-2 標準層;多模態可看圖)。
   // 快取讀取官方 $0.55(= input 的 25%)。
   'xai.grok-4.7': { inputPerM: 2.2, outputPerM: 6.6, cacheReadPerM: 0.55, globalPrice: { inputPerM: 2, outputPerM: 6 } },
@@ -132,6 +153,10 @@ const TABLE: Record<string, ModelPrice> = {
   'nvidia.nemotron-nano-9b-v2': { inputPerM: 0.06, outputPerM: 0.23 },
   'deepseek.r1-v1:0': { inputPerM: 1.35, outputPerM: 5.4 },
   'mistral.pixtral-large-2502-v1:0': { inputPerM: 2.0, outputPerM: 6.0 },
+  'mistral.voxtral-mini-3b-2507': { inputPerM: 0.04, outputPerM: 0.04 },
+  'mistral.voxtral-small-24b-2507': { inputPerM: 0.1, outputPerM: 0.3 },
+  'writer.palmyra-x4-v1:0': { inputPerM: 2.5, outputPerM: 10 },
+  'writer.palmyra-x5-v1:0': { inputPerM: 0.6, outputPerM: 6 },
   'meta.llama3-1-8b-instruct-v1:0:128k': { inputPerM: 0.22, outputPerM: 0.22 },
   'meta.llama3-1-8b-instruct-v1:0': { inputPerM: 0.22, outputPerM: 0.22 },
   'meta.llama3-1-70b-instruct-v1:0:128k': { inputPerM: 0.72, outputPerM: 0.72 },

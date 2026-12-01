@@ -192,11 +192,11 @@ export const ko: GuideContent = {
   ],
   modelsTitle: '사용 가능한 모델',
   modelsLead:
-    '아래 표는 백엔드에서 직접 가져온 전체 사용 가능 모델 목록이므로(카탈로그와 함께 갱신) 오래된 정보가 되지 않습니다. 시각 능력이 있는 모델만 VLM Seat에 앉을 수 있으며(스크린샷을 보고 좌표를 판단해야 하므로), 텍스트 전용 모델은 Agent/Subagent에만 앉습니다. 기본 조합은 Nova Lite / Kimi K3 / Nova Micro이며, UI-TARS(SageMaker GPU)는 관리자가 "시스템 관리"에서 켜 두었을 때만 표시됩니다. 사용자는 SDK나 엔드포인트를 고를 필요가 없으며 시스템이 modelId로 자동 결정합니다. Anthropic이 아닌 모델의 가격은 AWS Pricing API에서 가져오며 "추정"으로 표시됩니다.',
+    '아래 표는 백엔드에서 직접 가져온 전체 사용 가능 모델 목록이므로(카탈로그와 함께 갱신) 오래된 정보가 되지 않습니다. 시각 능력이 있는 모델만 VLM Seat에 앉을 수 있으며(스크린샷을 보고 좌표를 판단해야 하므로), 텍스트 전용 모델은 Agent/Subagent에만 앉습니다. 기본 조합은 Nova Lite / Kimi K3 / Nova Micro이며, UI-TARS(SageMaker GPU)는 관리자가 "시스템 관리"에서 켜 두었을 때만 표시됩니다. 사용자는 SDK나 엔드포인트를 고를 필요가 없으며 시스템이 modelId로 자동 결정합니다. 가격은 AWS 공식 요금표(us-west-2, 온디맨드 Standard 티어)를 따르며, 실제 비용은 AWS 청구서가 기준입니다.',
   models: [
-    { name: 'Amazon Nova Lite(기본 결정)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.066 / $0.264 백만 token당(추정)', note: '기본 결정 모델로, 저렴하고 충분합니다.' },
-    { name: 'Moonshot Kimi K3(기본 화면 분석)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.63 / $18.15 백만 token당(추정)', note: '오프라인 위치 지정 벤치마크에서 픽셀 오차가 가장 작습니다.' },
-    { name: 'Amazon Nova Micro(기본 보조)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.0385 / $0.154 백만 token당(추정)', note: '가장 저렴한 보조 모델입니다.' },
+    { name: 'Amazon Nova Lite(기본 결정)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 백만 token당', note: '기본 결정 모델로, 저렴하고 충분합니다.' },
+    { name: 'Moonshot Kimi K3(기본 화면 분석)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 백만 token당(리전 가격, Global $3 / $15)', note: '오프라인 위치 지정 벤치마크에서 픽셀 오차가 가장 작습니다.' },
+    { name: 'Amazon Nova Micro(기본 보조)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 백만 token당', note: '가장 저렴한 보조 모델입니다.' },
     { name: 'UI-TARS-1.5-7B(선택)', modelId: 'uitars', seat: 'VLM', price: 'GPU가 켜져 있는 동안 과금, 하루 약 US$62.5', note: '기본적으로 꺼져 있으며, 관리자가 시스템 관리에서 켭니다.' },
   ],
   modelsFootnote:

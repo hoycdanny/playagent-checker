@@ -35,7 +35,7 @@ The `/models?seat=vlm` API drives the frontend dropdown, so it never goes stale.
 
 ## Pricing & fail-closed
 
-`pricing.ts` maps each catalog modelId to a per-million-token price (Anthropic list prices are authoritative; others are AWS Pricing API estimates marked "estimated"). A startup invariant asserts every catalog entry is priceable.
+`pricing.ts` maps each catalog modelId to a per-million-token price taken from the official AWS price list (us-west-2, on-demand Standard tier). `infra/test/pricing-snapshot.test.ts` checks every entry against the snapshot in `infra/test/fixtures/bedrock-prices-us-west-2.json`; only UI-TARS (billed per GPU hour) is marked "estimated". A startup invariant asserts every catalog entry is priceable.
 
 Before a run, the engine locks a price snapshot for each active seat. **Fail-closed:** if a price is unknown, the run is refused before any spend. During the run, execution halts once accumulated spend reaches the task budget. Reports show actual spend and token usage.
 

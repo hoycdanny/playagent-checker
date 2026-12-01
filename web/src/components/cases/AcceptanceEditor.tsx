@@ -96,7 +96,9 @@ export function AcceptanceEditor({ lang, value, onChange }: Props) {
         const sorted = sortByRecommend('agent', r.items);
         setModels(sorted);
         if (!value.model) {
-          onChange({ ...value, model: sorted.find((m) => m.recommended)?.modelId ?? pickDraftModelDefault(sorted.map((m) => m.modelId)) });
+          // 預設值不能是標為無法使用(反灰)的模型,否則一按「草擬」就失敗。
+          const usable = sorted.filter((m) => !m.unavailable);
+          onChange({ ...value, model: usable.find((m) => m.recommended)?.modelId ?? pickDraftModelDefault(usable.map((m) => m.modelId)) });
         }
       })
       .catch(() => {});

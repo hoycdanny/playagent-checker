@@ -192,11 +192,11 @@ export const ja: GuideContent = {
   ],
   modelsTitle: '利用可能なモデル',
   modelsLead:
-    '下の表はバックエンドから直接取得した利用可能なモデルの完全な一覧です(カタログに合わせて更新され、古くなりません)。VLM の Seat に座れるのは視覚機能を持つモデルだけで(スクリーンショットを見て座標を特定するため)、テキストのみのモデルは Agent/Subagent に座ります。デフォルトの組み合わせは Nova Lite / Kimi K3 / Nova Micro です。UI-TARS(SageMaker GPU)は管理者が「システム管理」で有効にしているときだけ表示されます。SDK やエンドポイントを選ぶ必要はなく、システムが modelId から自動的に判断します。Anthropic 以外のモデルの価格は AWS Pricing API から取得し、「推定」と表示します。',
+    '下の表はバックエンドから直接取得した利用可能なモデルの完全な一覧です(カタログに合わせて更新され、古くなりません)。VLM の Seat に座れるのは視覚機能を持つモデルだけで(スクリーンショットを見て座標を特定するため)、テキストのみのモデルは Agent/Subagent に座ります。デフォルトの組み合わせは Nova Lite / Kimi K3 / Nova Micro です。UI-TARS(SageMaker GPU)は管理者が「システム管理」で有効にしているときだけ表示されます。SDK やエンドポイントを選ぶ必要はなく、システムが modelId から自動的に判断します。価格は AWS 公式の料金表(us-west-2、オンデマンド Standard ティア)に基づき、実際の料金は AWS の請求書が基準です。',
   models: [
-    { name: 'Amazon Nova Lite(デフォルトの判断)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '100 万トークンあたり $0.066 / $0.264(推定)', note: 'デフォルトの判断モデル。安価で十分な性能です。' },
-    { name: 'Moonshot Kimi K3(デフォルトの画面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '100 万トークンあたり $3.63 / $18.15(推定)', note: 'オフラインの座標特定ベンチマークでピクセル誤差が最小。' },
-    { name: 'Amazon Nova Micro(デフォルトの補助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '100 万トークンあたり $0.0385 / $0.154(推定)', note: '最も安価な補助モデル。' },
+    { name: 'Amazon Nova Lite(デフォルトの判断)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '100 万トークンあたり $0.06 / $0.24', note: 'デフォルトの判断モデル。安価で十分な性能です。' },
+    { name: 'Moonshot Kimi K3(デフォルトの画面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '100 万トークンあたり $3.30 / $16.50(リージョン価格、Global は $3 / $15)', note: 'オフラインの座標特定ベンチマークでピクセル誤差が最小。' },
+    { name: 'Amazon Nova Micro(デフォルトの補助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '100 万トークンあたり $0.035 / $0.14', note: '最も安価な補助モデル。' },
     { name: 'UI-TARS-1.5-7B(オプション)', modelId: 'uitars', seat: 'VLM', price: 'GPU はオンの間課金、1 日あたり約 US$62.5', note: 'デフォルトはオフ。管理者がシステム管理で有効にします。' },
   ],
   modelsFootnote:

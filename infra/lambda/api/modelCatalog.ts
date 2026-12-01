@@ -44,7 +44,9 @@ type CatalogSpec = Omit<CatalogEntry, 'channel'>;
 const CATALOG_SPECS: CatalogSpec[] = [
   // --- Anthropic Claude(座標系實測=像素,list 價權威)---
   // 注意:modelId 一律寫「基礎 id(無 us. 前綴)」;正確前綴由 applyRegionPrefix 依供應商集中套用。
-  { modelId: 'anthropic.claude-sonnet-4-5-20250929-v1:0', displayName: 'Claude Sonnet 4.5', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  // 2026-12-01 us-west-2 逐一實呼:Sonnet 4.5、Llama 3.1 / 3.3 / 4、DeepSeek R1 已轉 Legacy,
+  // 本帳號回 ResourceNotFoundException(30 天內沒用過就收回存取),一併標 unavailable。
+  { modelId: 'anthropic.claude-sonnet-4-5-20250929-v1:0', displayName: 'Claude Sonnet 4.5', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
   { modelId: 'anthropic.claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
   // 實呼回 ResourceNotFoundException:provider 標為 Legacy 且本帳號 30 天內沒用過 → 已拿不到存取。
   { modelId: 'anthropic.claude-sonnet-4-20250514-v1:0', displayName: 'Claude Sonnet 4', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
@@ -65,8 +67,8 @@ const CATALOG_SPECS: CatalogSpec[] = [
   // --- 視覺模型(可坐 vlm/agent/subagent;座標系未實測,標 norm1000)---
   { modelId: 'amazon.nova-pro-v1:0', displayName: 'Nova Pro', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
   { modelId: 'amazon.nova-lite-v1:0', displayName: 'Nova Lite', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
-  { modelId: 'meta.llama4-scout-17b-instruct-v1:0', displayName: 'Llama 4 Scout 17B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
-  { modelId: 'meta.llama4-maverick-17b-instruct-v1:0', displayName: 'Llama 4 Maverick 17B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'meta.llama4-scout-17b-instruct-v1:0', displayName: 'Llama 4 Scout 17B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
+  { modelId: 'meta.llama4-maverick-17b-instruct-v1:0', displayName: 'Llama 4 Maverick 17B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
   { modelId: 'qwen.qwen3-vl-235b-a22b', displayName: 'Qwen3 VL 235B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
   // UI-TARS-1.5-7B:專為 GUI grounding 微調,部署在 SageMaker(非 Bedrock)。座標=smart-resize 幀絕對像素。
   // 只坐 vlm(定位);channel=sagemaker,engine 依 vlmModel==='uitars' 把 endpoint 名傳給 runner。
@@ -90,7 +92,7 @@ const CATALOG_SPECS: CatalogSpec[] = [
   { modelId: 'qwen.qwen3-coder-30b-a3b-v1:0', displayName: 'Qwen3 Coder 30B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'] },
   { modelId: 'deepseek.v3.2', displayName: 'DeepSeek V3.2', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
   { modelId: 'deepseek.v3-v1:0', displayName: 'DeepSeek V3.1', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
-  { modelId: 'deepseek.r1-v1:0', displayName: 'DeepSeek R1', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
+  { modelId: 'deepseek.r1-v1:0', displayName: 'DeepSeek R1', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
   { modelId: 'minimax.minimax-m2', displayName: 'MiniMax M2', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
   { modelId: 'minimax.minimax-m2.1', displayName: 'MiniMax M2.1', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
   { modelId: 'minimax.minimax-m2.5', displayName: 'MiniMax M2.5', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
@@ -106,9 +108,9 @@ const CATALOG_SPECS: CatalogSpec[] = [
   { modelId: 'nvidia.nemotron-nano-3-30b', displayName: 'Nemotron Nano 3 30B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'] },
   { modelId: 'mistral.devstral-2-123b', displayName: 'Devstral 2 123B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
   { modelId: 'amazon.nova-micro-v1:0', displayName: 'Nova Micro', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'] },
-  { modelId: 'meta.llama3-3-70b-instruct-v1:0', displayName: 'Llama 3.3 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
-  { modelId: 'meta.llama3-1-70b-instruct-v1:0', displayName: 'Llama 3.1 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'] },
-  { modelId: 'meta.llama3-1-8b-instruct-v1:0', displayName: 'Llama 3.1 8B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'] },
+  { modelId: 'meta.llama3-3-70b-instruct-v1:0', displayName: 'Llama 3.3 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
+  { modelId: 'meta.llama3-1-70b-instruct-v1:0', displayName: 'Llama 3.1 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
+  { modelId: 'meta.llama3-1-8b-instruct-v1:0', displayName: 'Llama 3.1 8B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
 ];
 
 /**

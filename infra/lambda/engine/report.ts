@@ -6,7 +6,7 @@ import {
 import type { TaskState } from '../api/status.js';
 import type { StepRecord } from '../api/tasks.js';
 
-const NARRATIVE_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const NARRATIVE_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 /** 固定預生成語言(對齊主市場,Req 6.8)+ 可勾選語言。 */
 export const FIXED_NARRATIVE_LANGS = ['zh-Hant', 'en'] as const;

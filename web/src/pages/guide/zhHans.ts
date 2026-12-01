@@ -192,11 +192,11 @@ export const zhHans: GuideContent = {
   ],
   modelsTitle: '可用模型',
   modelsLead:
-    '下表直接从后端获取完整的可用模型列表(随目录更新,不会过时)。具备视觉能力的模型才能担任 VLM(要看截图定位坐标),纯文本模型只担任 Agent/Subagent。默认组合为 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理员于“系统管理”开启时才会列出。用户无需选择 SDK 或端点,系统根据 modelId 自动推导;非 Anthropic 模型的价格由 AWS Pricing API 获取并标注“估算”。',
+    '下表直接从后端获取完整的可用模型列表(随目录更新,不会过时)。具备视觉能力的模型才能担任 VLM(要看截图定位坐标),纯文本模型只担任 Agent/Subagent。默认组合为 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理员于“系统管理”开启时才会列出。用户无需选择 SDK 或端点,系统根据 modelId 自动推导;价格依 AWS 官方价目表(us-west-2、On-demand 标准层),实际费用以 AWS 账单为准。',
   models: [
-    { name: 'Amazon Nova Lite(默认决策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.066 / $0.264 每百万 token(估算)', note: '默认决策模型,便宜且够用。' },
-    { name: 'Moonshot Kimi K3(默认画面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.63 / $18.15 每百万 token(估算)', note: '离线定位基准测试中像素误差最小。' },
-    { name: 'Amazon Nova Micro(默认辅助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.0385 / $0.154 每百万 token(估算)', note: '最省钱的辅助模型。' },
+    { name: 'Amazon Nova Lite(默认决策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 每百万 token', note: '默认决策模型,便宜且够用。' },
+    { name: 'Moonshot Kimi K3(默认画面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百万 token(区域价,Global $3 / $15)', note: '离线定位基准测试中像素误差最小。' },
+    { name: 'Amazon Nova Micro(默认辅助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 每百万 token', note: '最省钱的辅助模型。' },
     { name: 'UI-TARS-1.5-7B(可选)', modelId: 'uitars', seat: 'VLM', price: 'GPU 开启即计费,约每天 US$62.5', note: '默认关闭,由管理员在系统管理中开启。' },
   ],
   modelsFootnote:

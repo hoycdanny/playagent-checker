@@ -121,10 +121,13 @@ export function acceptanceToPayload(
     .filter((it) => it.purpose || it.expected || it.steps.length > 0 || it.module || it.category);
 }
 
-/** 草擬模型預設值:優先 Sonnet 4.5(現行預設)→ 任一 Sonnet → 清單第一個。 */
+/**
+ * 草擬模型預設值:優先 Sonnet 4.6(後端預設)→ 任一 Sonnet → 清單第一個。
+ * 2026-12-01 起 Sonnet 4.5 已轉 Legacy、本帳號叫不動,所以不再優先它。
+ */
 export function pickDraftModelDefault(ids: string[]): string {
   return (
-    ids.find((id) => id.includes('sonnet-4-5')) ??
+    ids.find((id) => id.includes('sonnet-4-6')) ??
     ids.find((id) => id.includes('sonnet')) ??
     ids[0] ??
     ''

@@ -16,9 +16,23 @@
  * content 的排列順序不變(圖片仍在文字之前),模型看到的內容一樣,只是少一個 user 回合。
  */
 
-/** 這個錯誤是不是「模型不接受獨立 system 回合」造成的。 */
+/**
+ * 這個錯誤是不是「模型不接受獨立 system 回合」造成的。
+ * 兩種說法:chat template 拒收 user→user("roles must alternate"),
+ * 或直接說不收 system(2026-12-01 Mistral 7B / Mixtral:"This model doesn't support system messages")。
+ */
 export function isRoleAlternationError(err) {
-  return /roles must alternate/i.test(String((err && err.message) || err || ''));
+  return /roles must alternate|support system messages/i.test(String((err && err.message) || err || ''));
+}
+
+/**
+ * 這個錯誤是不是「模型不收 Converse 的 cachePoint」造成的。
+ * 2026-12-01 us-west-2 實測,多數非 Nova / 非 OpenAI GPT 模型回
+ * AccessDeniedException「...your request did not allow prompt caching」——
+ * 注意是 caching,不含 "cache" 這個字。
+ */
+export function isPromptCacheError(err) {
+  return /cach(e|ing)|cachePoint/i.test(String((err && err.message) || err || ''));
 }
 
 /**

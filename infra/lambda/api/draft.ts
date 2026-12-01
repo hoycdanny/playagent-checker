@@ -5,7 +5,7 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 
 /** 預設草擬模型(使用者未指定時):便宜、快、不需 tool-calling。 */
-const DRAFT_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const DRAFT_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 const SYSTEM_PROMPT = `你是一個把「自然語言測試描述」轉成「測試案例 YAML」的助手。
 規則:

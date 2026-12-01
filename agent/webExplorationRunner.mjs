@@ -21,7 +21,7 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { BedrockRuntimeClient, InvokeModelCommand, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { applyEdits, createOperatorChannel, hintsPromptSection, loadAppMemory, operatorTurnNote, routesPromptSection, routeTurnNote, screenHintsFor, operatorGestureCmd, POINT_ONLY_TEXT, DRAG_ONLY_TEXT } from './operatorMemory.mjs';
-import { foldSystemIntoFirstUser } from './converseShape.mjs';
+import { foldSystemIntoFirstUser, isRoleAlternationError } from './converseShape.mjs';
 import { accumulate, addUsage, createUsageLedger, mergeByModel, usageFromAnthropic, usageFromConverse } from './tokenUsage.mjs';
 import { PlaywrightClient } from './playwrightClient.mjs';
 import { parseNetworkCondition } from './networkConditions.mjs';
@@ -47,7 +47,7 @@ const DATA_REGION = process.env.PA_DATA_REGION || process.env.AWS_REGION || 'us-
 // Web runner 無 UI-TARS 路徑(UI-TARS 為行動 GUI 微調,且 web task role 無 SageMaker 權限)。
 // 'uitars' 為 SageMaker 定位哨兵 id,非 Bedrock 可呼叫模型;web 一律回退到真實 Bedrock 通用 VLM。
 const BEDROCK_VLM_FALLBACK = 'qwen.qwen3-vl-235b-a22b';
-const _vlmRaw = process.env.PA_VLM || 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const _vlmRaw = process.env.PA_VLM || 'us.anthropic.claude-sonnet-4-6';
 const VLM = _vlmRaw === 'uitars' ? BEDROCK_VLM_FALLBACK : _vlmRaw;
 // 決策 Agent(agent seat)/ 輔助 Agent(subagent seat)模型;engine 依任務設定注入,空 = 不啟用。
 // 與 Device Farm runner 共用 agentTeam.mjs,語意完全一致:
@@ -203,7 +203,7 @@ function totalImageBytes(messages) {
 }
 // Web runner 解析失敗備援:先用同模型精簡歷史重問,再改用穩定模型。
 const VLM_RETRY_FALLBACK = process.env.PA_VLM_FALLBACK
-  || (VLM.includes('anthropic') ? 'us.amazon.nova-pro-v1:0' : 'us.anthropic.claude-sonnet-4-5-20250929-v1:0');
+  || (VLM.includes('anthropic') ? 'us.amazon.nova-pro-v1:0' : 'us.anthropic.claude-sonnet-4-6');
 // 每次呼叫依「實際模型」記帳(含重問、備援模型、快取 token)→ report.tokensByModel。
 const vlmLedger = createUsageLedger();
 
@@ -235,7 +235,7 @@ async function decide(system, messages, modelId = VLM) {
     try {
       res = await send(!systemUnsupportedModels.has(modelId));
     } catch (e) {
-      if (!/roles must alternate/i.test(String(e?.message || '')) || systemUnsupportedModels.has(modelId)) throw e;
+      if (!isRoleAlternationError(e) || systemUnsupportedModels.has(modelId)) throw e;
       systemUnsupportedModels.add(modelId);
       res = await send(false);
     }

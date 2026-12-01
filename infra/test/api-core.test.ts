@@ -874,7 +874,7 @@ describe('API 核心 — 任務提交/取消', () => {
           appId: 'app-1',
           caseId: 'case-1',
           agentModel: 'us.anthropic.claude-opus-4-5-20251101-v1:0',
-          vlmModel: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+          vlmModel: 'us.anthropic.claude-sonnet-4-6',
           subagentModel: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         },
       },
@@ -885,12 +885,12 @@ describe('API 核心 — 任務提交/取消', () => {
     // job.json 落三角色模型選擇
     const job = JSON.parse(deps.store.get(`tenants/t-001/jobs/${jobId}/job.json`)!);
     expect(job.agentModel).toBe('us.anthropic.claude-opus-4-5-20251101-v1:0');
-    expect(job.vlmModel).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
+    expect(job.vlmModel).toBe('us.anthropic.claude-sonnet-4-6');
     expect(job.subagentModel).toBe('us.anthropic.claude-haiku-4-5-20251001-v1:0');
     // 入列訊息帶 seats 供引擎解析
     expect(deps.enqueued[0]!.seats).toEqual({
       agent: 'us.anthropic.claude-opus-4-5-20251101-v1:0',
-      vlm: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+      vlm: 'us.anthropic.claude-sonnet-4-6',
       subagent: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
     });
   });

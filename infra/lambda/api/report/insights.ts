@@ -20,7 +20,7 @@ import type {
 /** 便宜、快(需在 API Gateway 30 秒內完成);無權限時退回 Sonnet。 */
 export const INSIGHTS_MODELS = [
   'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-  'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+  'us.anthropic.claude-sonnet-4-6',
 ];
 
 let client: BedrockRuntimeClient | null = null;
@@ -340,24 +340,40 @@ export async function generateInsights(
   deps?: { bedrock?: Pick<BedrockRuntimeClient, 'send'> },
 ): Promise<ReportInsights> {
   const br = deps?.bedrock ?? bedrock();
-  const body = JSON.stringify({
+  const userMsg = { role: 'user', content: `輸出語言:${LANG_NAME[lang]}\n結構化報告:\n${JSON.stringify(insightsInput(r))}` };
+  // prefill = 預填 "{" 讓模型直接輸出 JSON 本體;temperature 0 讓輸出穩定。
+  // 較新的 Claude 兩者都可能拒收(2026-12-01 us-west-2 實測:Sonnet 4.6 回「does not support assistant
+  // message prefill」,Opus 4.7 起回「`temperature` is deprecated」),被拒就拿掉那一項重送。
+  const bodyOf = (prefill: boolean, withTemp: boolean) => JSON.stringify({
     anthropic_version: 'bedrock-2023-05-31',
     // 多了 watchouts 一段(最多 6 條),輸出上限跟著放寬;截斷時 repairTruncatedJson 會接手。
     max_tokens: 4200,
-    temperature: 0,
+    ...(withTemp ? { temperature: 0 } : {}),
     system: insightsSystem(lang),
-    messages: [
-      { role: 'user', content: `輸出語言:${LANG_NAME[lang]}\n結構化報告:\n${JSON.stringify(insightsInput(r))}` },
-      // 預填 "{" 讓模型直接輸出 JSON 本體。
-      { role: 'assistant', content: '{' },
-    ],
+    messages: prefill ? [userMsg, { role: 'assistant', content: '{' }] : [userMsg],
   });
+  const invoke = async (modelId: string): Promise<{ text: string; stop?: string }> => {
+    let prefill = true;
+    let withTemp = true;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await br.send(new InvokeModelCommand({ modelId, contentType: 'application/json', accept: 'application/json', body: bodyOf(prefill, withTemp) }));
+        const parsed = JSON.parse(new TextDecoder().decode(res.body as Uint8Array)) as { content?: Array<{ type: string; text?: string }>; stop_reason?: string };
+        const out = parsed.content?.find((c) => c.type === 'text')?.text ?? '';
+        return { text: prefill ? `{${out}` : out, ...(parsed.stop_reason ? { stop: parsed.stop_reason } : {}) };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (attempt < 2 && prefill && /prefill/i.test(msg)) { prefill = false; continue; }
+        if (attempt < 2 && withTemp && /temperature/i.test(msg)) { withTemp = false; continue; }
+        throw err;
+      }
+    }
+  };
   let lastErr: unknown;
   for (const modelId of INSIGHTS_MODELS) {
     try {
-      const res = await br.send(new InvokeModelCommand({ modelId, contentType: 'application/json', accept: 'application/json', body }));
-      const parsed = JSON.parse(new TextDecoder().decode(res.body as Uint8Array)) as { content?: Array<{ type: string; text?: string }>; stop_reason?: string };
-      const text = `{${parsed.content?.find((c) => c.type === 'text')?.text ?? ''}`;
+      const { text, stop } = await invoke(modelId);
+      const parsed = { stop_reason: stop };
       let json: unknown;
       try {
         json = extractJson(text);

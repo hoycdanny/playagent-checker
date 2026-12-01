@@ -196,6 +196,28 @@ describe('generateInsights — output language reaches the system prompt', () =>
     expect(f.bodies[1]!.system).toBe(f.bodies[0]!.system);
     expect(f.bodies[0]!.messages[0]!.content.startsWith('輸出語言:繁體中文\n')).toBe(true);
   });
+
+  // 2026-12-01 us-west-2:Sonnet 4.5 已收回存取,備援改 Sonnet 4.6;它拒收 assistant 預填。
+  test('fallback model that refuses assistant prefill is retried without it (output not double-braced)', async () => {
+    const bodies: Array<{ model: string; messages: Array<{ role: string }> }> = [];
+    const send = async (cmd: { input: { modelId: string; body: string } }) => {
+      const b = JSON.parse(cmd.input.body) as { messages: Array<{ role: string }> };
+      bodies.push({ model: cmd.input.modelId, messages: b.messages });
+      if (cmd.input.modelId.includes('haiku')) throw Object.assign(new Error('Access denied'), { name: 'AccessDeniedException' });
+      if (b.messages.at(-1)!.role === 'assistant') {
+        throw Object.assign(new Error('This model does not support assistant message prefill. The conversation must end with a user message.'), { name: 'ValidationException' });
+      }
+      return { body: new TextEncoder().encode(JSON.stringify({ content: [{ type: 'text', text: '{"summary":"ok"}' }] })) };
+    };
+    const ins = await generateInsights(fixture(), 'en', { bedrock: { send } as never });
+    expect(bodies.map((b) => b.model)).toEqual([
+      'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+      'us.anthropic.claude-sonnet-4-6',
+      'us.anthropic.claude-sonnet-4-6',
+    ]);
+    expect(bodies[2]!.messages.map((m) => m.role)).toEqual(['user']);
+    expect(ins.model).toBe('us.anthropic.claude-sonnet-4-6');
+  });
 });
 
 describe('sanitizeInsights — watchouts(需要注意的點)', () => {

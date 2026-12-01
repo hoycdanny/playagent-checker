@@ -121,7 +121,7 @@ const DF_REGION = process.env.PA_DF_REGION || 'us-west-2';
 // 'uitars' 是 SageMaker 定位模型的哨兵 id,不是 Bedrock 可呼叫的 modelId。走 Bedrock 通用 VLM 路徑時
 // (UI-TARS endpoint 缺席而回退)必須換成真實 Bedrock VLM,否則 InvokeModel 會因無此模型而失敗。
 const BEDROCK_VLM_FALLBACK = 'qwen.qwen3-vl-235b-a22b';
-const _vlmRaw = process.env.PA_VLM || 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const _vlmRaw = process.env.PA_VLM || 'us.anthropic.claude-sonnet-4-6';
 const VLM = _vlmRaw === 'uitars' ? BEDROCK_VLM_FALLBACK : _vlmRaw;
 // 決策 Agent(agent seat)/ 輔助 Agent(subagent seat)模型;engine 依任務設定注入,空 = 不啟用。
 const AGENT_MODEL = (process.env.PA_AGENT_MODEL || '').trim();
@@ -582,7 +582,7 @@ const systemUnsupportedModels = new Set();
 // 解析失敗的最後一道備援:換一個穩定的視覺模型重問(2026-10-05:Kimi K3 長任務中段開始
 // 頻繁吐出 1000 token 亂碼/空字串,連同重問都失敗,測試人員下的指令也因此被吞掉)。
 const VLM_FALLBACK = process.env.PA_VLM_FALLBACK
-  || (VLM.includes('anthropic') ? 'us.amazon.nova-pro-v1:0' : 'us.anthropic.claude-sonnet-4-5-20250929-v1:0');
+  || (VLM.includes('anthropic') ? 'us.amazon.nova-pro-v1:0' : 'us.anthropic.claude-sonnet-4-6');
 // 視覺 Agent 每次呼叫依「實際模型」記帳(含解析失敗重問、備援模型、快取 token)→ report.tokensByModel。
 const vlmLedger = createUsageLedger();
 
@@ -632,22 +632,27 @@ async function decide(system, messages, modelId = VLM) {
       messages: toConverseMessages(withSystem ? messages : foldSystemIntoFirstUser(system, messages)),
       inferenceConfig: withSampling ? { maxTokens: 1600, temperature: 0.2, topP: 0.9 } : { maxTokens: 1600 },
     }));
-    const sampling = !samplingUnsupportedModels.has(modelId);
-    const withSystem = !systemUnsupportedModels.has(modelId);
+    let sampling = !samplingUnsupportedModels.has(modelId);
+    let withSystem = !systemUnsupportedModels.has(modelId);
     let res;
-    try {
-      res = await converse(sampling, withSystem);
-    } catch (e) {
-      if (/temperature|top_?p/i.test(String(e?.message || ''))) {
-        // 取樣參數不支援:記住並去掉重送。
-        samplingUnsupportedModels.add(modelId);
-        res = await converse(false, withSystem);
-      } else if (withSystem && isRoleAlternationError(e)) {
-        // 獨立 system 回合不支援:記住並改用「system 併進第一個 user」重送。
-        systemUnsupportedModels.add(modelId);
-        res = await converse(sampling, false);
-      } else {
-        throw e;
+    // 兩項都可能被拒(同一個模型先拒一項、再拒另一項),所以逐項拿掉、最多重送 2 次。
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await converse(sampling, withSystem);
+        break;
+      } catch (e) {
+        if (attempt >= 2) throw e;
+        if (sampling && /temperature|top_?p/i.test(String(e?.message || ''))) {
+          // 取樣參數不支援:記住並去掉重送。
+          sampling = false;
+          samplingUnsupportedModels.add(modelId);
+        } else if (withSystem && isRoleAlternationError(e)) {
+          // 獨立 system 回合不支援:記住並改用「system 併進第一個 user」重送。
+          withSystem = false;
+          systemUnsupportedModels.add(modelId);
+        } else {
+          throw e;
+        }
       }
     }
     const out = res.output?.message?.content?.map((c) => c.text).filter(Boolean).join('\n') ?? '{}';

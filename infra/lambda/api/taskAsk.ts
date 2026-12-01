@@ -14,7 +14,7 @@ import type { L10n, StructuredReport } from './report/types.js';
 
 export const ASK_MODELS = [
   'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-  'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+  'us.anthropic.claude-sonnet-4-6',
 ];
 export const MAX_QUESTION = 1000;
 const MAX_HISTORY = 40; // 存檔最多保留幾則
@@ -419,14 +419,24 @@ export async function askTask(
     ...prior,
     { role: 'user', content: `【這次任務的參考資料】\n${context}\n\n【問題】\n${question}` },
   ];
-  const body = JSON.stringify({
+  const anthropicBody = (withTemp: boolean) => JSON.stringify({
     anthropic_version: 'bedrock-2023-05-31',
     // 回答上限(也控制延遲:API Gateway 30 秒內要回)。
     max_tokens: ASK_MAX_TOKENS,
-    temperature: 0.2,
+    ...(withTemp ? { temperature: 0.2 } : {}),
     system: SYSTEM(lang),
     messages,
   });
+  // 較新的 Claude(Opus 4.7 起、Sonnet 5、Haiku 5.5…)回「`temperature` is deprecated for this model」
+  // (2026-12-01 us-west-2 實測),被拒就不帶 temperature 重送。
+  const invokeAnthropic = async (modelId: string) => {
+    try {
+      return await br.send(new InvokeModelCommand({ modelId, contentType: 'application/json', accept: 'application/json', body: anthropicBody(true) }));
+    } catch (err) {
+      if (!/temperature/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      return br.send(new InvokeModelCommand({ modelId, contentType: 'application/json', accept: 'application/json', body: anthropicBody(false) }));
+    }
+  };
   const br = deps.bedrock ?? bedrock();
   const cutNote = CUT_NOTE[lang];
   let lastErr: unknown;
@@ -437,7 +447,7 @@ export async function askTask(
   for (const modelId of candidates) {
     try {
       if (isAnthropic(modelId)) {
-        const res = await br.send(new InvokeModelCommand({ modelId, contentType: 'application/json', accept: 'application/json', body }));
+        const res = await invokeAnthropic(modelId);
         const parsed = JSON.parse(new TextDecoder().decode(res.body as Uint8Array)) as { content?: Array<{ type: string; text?: string }>; stop_reason?: string };
         text = plainText((parsed.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim());
         if (parsed.stop_reason === 'max_tokens') text += cutNote;

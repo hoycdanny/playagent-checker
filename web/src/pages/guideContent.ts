@@ -256,11 +256,11 @@ const zhHant: GuideContent = {
   ],
   modelsTitle: '可用模型',
   modelsLead:
-    '下表直接向後端取得完整的可用模型清單(隨目錄更新,不會過時)。有視覺能力的模型才可坐 VLM(要看截圖判座標),純文字模型只坐 Agent/Subagent。預設組合是 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理員於「系統管理」開啟時才會列出。使用者不需選 SDK 或端點,系統依 modelId 自動推導;非 Anthropic 模型的價格由 AWS Pricing API 抓取並標「估算」。',
+    '下表直接向後端取得完整的可用模型清單(隨目錄更新,不會過時)。有視覺能力的模型才可坐 VLM(要看截圖判座標),純文字模型只坐 Agent/Subagent。預設組合是 Nova Lite / Kimi K3 / Nova Micro;UI-TARS(SageMaker GPU)只有在管理員於「系統管理」開啟時才會列出。使用者不需選 SDK 或端點,系統依 modelId 自動推導;價格依 AWS 官方價目表(us-west-2、On-demand 標準層),實際費用以 AWS 帳單為準。',
   models: [
-    { name: 'Amazon Nova Lite(預設決策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.066 / $0.264 每百萬 token(估算)', note: '預設決策模型,便宜且夠用。' },
-    { name: 'Moonshot Kimi K3(預設畫面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.63 / $18.15 每百萬 token(估算)', note: '離線定位基準中像素誤差最小。' },
-    { name: 'Amazon Nova Micro(預設輔助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.0385 / $0.154 每百萬 token(估算)', note: '最省的輔助模型。' },
+    { name: 'Amazon Nova Lite(預設決策)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 每百萬 token', note: '預設決策模型,便宜且夠用。' },
+    { name: 'Moonshot Kimi K3(預設畫面分析)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 每百萬 token(區域價,Global $3 / $15)', note: '離線定位基準中像素誤差最小。' },
+    { name: 'Amazon Nova Micro(預設輔助)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 每百萬 token', note: '最省的輔助模型。' },
     { name: 'UI-TARS-1.5-7B(選用)', modelId: 'uitars', seat: 'VLM', price: 'GPU 開著就計費,約每天 US$62.5', note: '預設關閉,管理員在系統管理開啟。' },
   ],
   modelsFootnote:
@@ -480,11 +480,11 @@ const en: GuideContent = {
   ],
   modelsTitle: 'Available models',
   modelsLead:
-    'The table below is the full model list fetched from the backend, so it never goes stale. Only vision-capable models can sit in the VLM seat; text-only models sit in Agent/Subagent. The default set is Nova Lite / Kimi K3 / Nova Micro; UI-TARS (SageMaker GPU) is listed only while an admin has it on in System admin. You never pick an SDK or endpoint; it is derived from the modelId. Non-Anthropic prices come from the AWS Pricing API and are marked "estimated".',
+    'The table below is the full model list fetched from the backend, so it never goes stale. Only vision-capable models can sit in the VLM seat; text-only models sit in Agent/Subagent. The default set is Nova Lite / Kimi K3 / Nova Micro; UI-TARS (SageMaker GPU) is listed only while an admin has it on in System admin. You never pick an SDK or endpoint; it is derived from the modelId. Prices follow the official AWS price list (us-west-2, on-demand Standard tier); your AWS bill is the final word.',
   models: [
-    { name: 'Amazon Nova Lite (default decision)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.066 / $0.264 per M tokens (est.)', note: 'Default decision model; cheap and good enough.' },
-    { name: 'Moonshot Kimi K3 (default screen analysis)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.63 / $18.15 per M tokens (est.)', note: 'Smallest pixel error in our offline grounding benchmark.' },
-    { name: 'Amazon Nova Micro (default helper)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.0385 / $0.154 per M tokens (est.)', note: 'Cheapest helper.' },
+    { name: 'Amazon Nova Lite (default decision)', modelId: 'us.amazon.nova-lite-v1:0', seat: 'Agent', price: '$0.06 / $0.24 per M tokens', note: 'Default decision model; cheap and good enough.' },
+    { name: 'Moonshot Kimi K3 (default screen analysis)', modelId: 'us.moonshotai.kimi-k3', seat: 'VLM', price: '$3.30 / $16.50 per M tokens (regional; Global $3 / $15)', note: 'Smallest pixel error in our offline grounding benchmark.' },
+    { name: 'Amazon Nova Micro (default helper)', modelId: 'us.amazon.nova-micro-v1:0', seat: 'Subagent', price: '$0.035 / $0.14 per M tokens', note: 'Cheapest helper.' },
     { name: 'UI-TARS-1.5-7B (optional)', modelId: 'uitars', seat: 'VLM', price: 'GPU billed while on, about US$62.5/day', note: 'Off by default; admins turn it on in System admin.' },
   ],
   modelsFootnote:

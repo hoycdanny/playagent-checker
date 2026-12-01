@@ -118,6 +118,28 @@ describe('task AI Q&A', () => {
     expect(r.answer.model).toBe('us.openai.gpt-5.6-luna');
   });
 
+  test('newer Claude that rejects temperature (InvokeModel) is retried without it', async () => {
+    const { s3 } = fakeS3({
+      [`${P}job.json`]: JSON.stringify({ jobId: 'job-abc', backend: 'devicefarm', caseTask: 'x' }),
+      [`${P}status.json`]: JSON.stringify({ state: 'running' }),
+    });
+    const bodies: Array<Record<string, unknown>> = [];
+    const bedrock = {
+      send: async (cmd: { input: { body: string } }) => {
+        const b = JSON.parse(cmd.input.body) as Record<string, unknown>;
+        bodies.push(b);
+        // 2026-12-01 us-west-2 實測 Opus 4.7 起的訊息。
+        if ('temperature' in b) throw Object.assign(new Error('`temperature` is deprecated for this model.'), { name: 'ValidationException' });
+        return { body: new TextEncoder().encode(JSON.stringify({ content: [{ type: 'text', text: '好的' }] })) };
+      },
+    };
+    const r = await askTask(s3, 'b', 't1', 'job-abc', '狀況?', 'zh', { bedrock: bedrock as never, modelId: 'us.anthropic.claude-opus-4-7' });
+    expect(bodies).toHaveLength(2);
+    expect('temperature' in bodies[1]!).toBe(false);
+    expect(r.answer.text).toBe('好的');
+    expect(r.answer.model).toBe('us.anthropic.claude-opus-4-7');
+  });
+
   test('an explicitly chosen model that fails is reported, not silently replaced', async () => {
     const { s3 } = fakeS3({
       [`${P}job.json`]: JSON.stringify({ jobId: 'job-abc', backend: 'devicefarm', caseTask: 'x' }),

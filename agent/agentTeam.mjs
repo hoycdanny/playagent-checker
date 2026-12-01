@@ -23,6 +23,7 @@
 
 import { accumulate, createUsageLedger, usageFromConverse } from './tokenUsage.mjs';
 import { languageDirective, runnerText } from './localeText.mjs';
+import { isPromptCacheError, isRoleAlternationError } from './converseShape.mjs';
 
 const DECIDE_MAX_TOKENS = 500;
 const REVIEW_MAX_TOKENS = 500;
@@ -420,25 +421,34 @@ export function createAgentTeam({
     let error = null;
     try {
       let res;
-      const sampling = !noSampling.has(modelId);
-      const withSystem = !noSystem.has(modelId);
-      const withCache = Boolean(staticText) && !noCache.has(modelId);
-      try {
-        res = await withTimeout(send(sampling, withSystem, withCache));
-      } catch (e) {
-        const msg = String(e?.message || '');
-        if (withCache && /cache|cachePoint/i.test(msg)) {
-          noCache.add(modelId);
-          log(`[${seat}] ${modelId} 不支援 prompt 快取,改送純文字`);
-          res = await withTimeout(send(sampling, withSystem, false));
-        } else if (/temperature|top_?p/i.test(msg)) {
-          noSampling.add(modelId);
-          res = await withTimeout(send(false, withSystem, withCache));
-        } else if (withSystem && /roles must alternate/i.test(msg)) {
-          noSystem.add(modelId);
-          res = await withTimeout(send(sampling, false, withCache));
-        } else {
-          throw e;
+      let sampling = !noSampling.has(modelId);
+      let withSystem = !noSystem.has(modelId);
+      let withCache = Boolean(staticText) && !noCache.has(modelId);
+      // 被拒就拿掉被拒的那一項再送;一個模型可能同時不收好幾項(例:Kimi K3 先拒 cachePoint、
+      // 再拒 temperature),所以要能連續調整,不能只重送一次。每項最多拿掉一次,最多 3 次重送。
+      // 2026-12-01 us-west-2 實測:Qwen / DeepSeek / MiniMax / GLM / Mistral / Gemma / gpt-oss / Grok
+      // 拒收 cachePoint 的訊息是「...did not allow prompt caching」(caching,不含 "cache"),
+      // 舊的 /cache/ 比對不到 → 決策 / 輔助 Agent 每步都失敗,連 5 次後整個停用。
+      for (let attempt = 0; ; attempt++) {
+        try {
+          res = await withTimeout(send(sampling, withSystem, withCache));
+          break;
+        } catch (e) {
+          const msg = String(e?.message || '');
+          if (attempt >= 3) throw e;
+          if (withCache && isPromptCacheError(e)) {
+            withCache = false;
+            noCache.add(modelId);
+            log(`[${seat}] ${modelId} 不支援 prompt 快取,改送純文字`);
+          } else if (sampling && /temperature|top_?p/i.test(msg)) {
+            sampling = false;
+            noSampling.add(modelId);
+          } else if (withSystem && isRoleAlternationError(e)) {
+            withSystem = false;
+            noSystem.add(modelId);
+          } else {
+            throw e;
+          }
         }
       }
       rawText = res?.output?.message?.content?.map((c) => c.text).filter(Boolean).join('\n') ?? '';
