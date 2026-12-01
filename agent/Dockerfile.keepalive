@@ -9,9 +9,15 @@ FROM mcr.microsoft.com/playwright:v1.48.0-jammy
 
 WORKDIR /app
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends curl unzip \
-  && rm -rf /var/lib/apt/lists/*
+# 預設的 archive.ubuntu.com 連不上時換其他官方鏡像再試(同 Dockerfile.web)。換成功的鏡像會留在
+# sources.list,後面 `npx playwright install chrome` 用 apt 裝 Chrome 相依時也走同一個。
+RUN set -e; \
+  for m in "" http://us-west-2.ec2.archive.ubuntu.com/ubuntu http://mirrors.edge.kernel.org/ubuntu; do \
+    if [ -n "$m" ]; then sed -i -E "s#http://[^ ]+/ubuntu/? #$m/ #g" /etc/apt/sources.list; fi; \
+    if apt-get update && apt-get install -y --no-install-recommends curl unzip; then ok=1; break; fi; \
+  done; \
+  [ "${ok:-0}" = 1 ]; \
+  rm -rf /var/lib/apt/lists/*
 
 # AWS GameLift Streams Web SDK:建置時下載,不進 git(它是 AWS 發布的二進位資產)。
 # 為什麼非它不可:SignalRequest 只有這支 SDK 的 generateSignalRequest() 產得出合法格式,
