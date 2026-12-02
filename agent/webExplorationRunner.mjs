@@ -37,6 +37,7 @@ import { languageDirective, runnerText } from './localeText.mjs';
 import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure } from './memoryGraph.mjs';
 import { opFromCmd } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
+import { createClipRecorder } from './webClipRecorder.mjs';
 
 const START_URL = process.env.PA_URL || 'https://example.com';
 const JOB = process.env.PA_JOB;
@@ -405,7 +406,11 @@ async function main() {
   };
   const liveTimer = setInterval(() => { void pumpLive(); }, LIVE_MIN_INTERVAL_MS);
   if (liveTimer.unref) liveTimer.unref();
-  const stopScreencast = await client.startScreencast((b64) => { liveLatest = b64; }, { quality: 55, maxWidth: 1280, maxHeight: 800 }).catch(() => async () => {});
+  // 同一條 screencast 也錄成 2 秒的 mp4 分段(live/s<ms>.mp4),測試結束後時間軸的播放鍵才能回放。
+  // 錄影失敗不擋測試(見 webClipRecorder.mjs)。PA_WEB_CLIPS=0 可關掉。
+  const clips = process.env.PA_WEB_CLIPS === '0' ? null : createClipRecorder({ put: s3put, prefix: PREFIX, log: (m) => console.log(m) });
+  clips?.start();
+  const stopScreencast = await client.startScreencast((b64) => { liveLatest = b64; clips?.feed(b64); }, { quality: 55, maxWidth: 1280, maxHeight: 800 }).catch(() => async () => {});
 
   /** 接管中的輪詢間隔(毫秒)。這就是手動操作的延遲上限 —— 不經 VLM。 */
   const TAKEOVER_POLL_MS = 250;
@@ -952,6 +957,11 @@ async function main() {
   // 停止即時串流(先停,避免 quit 後仍嘗試上傳)。
   clearInterval(liveTimer);
   await stopScreencast().catch(() => {});
+  // 最後一段(不滿 2 秒也要)編完上傳,回放才看得到結尾。
+  if (clips) {
+    await clips.stop().catch(() => {});
+    console.log(`[web-clip] 共上傳 ${clips.uploaded} 段${clips.dead ? '(中途停用)' : ''}`);
+  }
 
   // 等輔助 Agent 對最後一步的核對落地,否則最後一筆 review 會來不及寫進報告。
   if (teamPending) await Promise.race([teamPending, sleep(15000)]).catch(() => {});

@@ -118,9 +118,15 @@ export function LivePlayer({
   onAspect,
   onPick,
   marker,
+  liveVideo = true,
 }: {
   jobId: string;
   isLive: boolean;
+  /**
+   * 執行中是否改播影片分段。false = 只顯示 fallbackUrl 的即時幀(Web:screencast 幀約 8 fps、幾乎
+   * 沒有延遲,影片分段要等 2 秒錄完才上傳,反而慢;分段留給測試結束後的回放)。回放模式不受影響。
+   */
+  liveVideo?: boolean;
   /**
    * 回放模式(測試已結束):從最早的分段開始、照順序播完,不丟段也不加速。
    * 沒有任何分段時就維持顯示 fallbackUrl 的截圖,和原本的行為一樣。
@@ -195,6 +201,7 @@ export function LivePlayer({
   // 輪詢新段落(即時)/ 依序抓完所有段落(回放)。
   useEffect(() => {
     if (!isLive && !replay) return;
+    if (!replay && !liveVideo) return;
     let stop = false;
     let done = false; // 回放:已經抓到結尾,不必再問
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -228,7 +235,7 @@ export function LivePlayer({
     void poll();
     return () => { stop = true; if (timer) clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, isLive, replay, source]);
+  }, [jobId, isLive, replay, source, liveVideo]);
 
   // 段落太久沒來(runner 停了 / 回退截圖)→ 改顯示截圖幀。
   useEffect(() => {

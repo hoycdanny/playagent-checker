@@ -94,9 +94,12 @@ export function LiveScreen({
   takeover,
   onTakeover,
   onTakeoverGesture,
+  liveVideo = true,
 }: {
   jobId: string;
   isLive: boolean;
+  /** 執行中是否改播影片分段(見 LivePlayer.liveVideo;Web 傳 false,維持低延遲的即時幀)。 */
+  liveVideo?: boolean;
   fallbackUrl?: string | null;
   alt: string;
   lang: RLang;
@@ -190,6 +193,7 @@ export function LiveScreen({
       isLive={isLive}
       source="live"
       muted
+      liveVideo={liveVideo}
       fallbackUrl={fallbackUrl ?? null}
       alt={alt}
       onState={setPs}

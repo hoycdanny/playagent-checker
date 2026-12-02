@@ -630,10 +630,12 @@ export class ExecutionStack extends Stack {
       }),
     );
 
-    // Chromium 較吃記憶體;給 2GB / 1vCPU(與 Device Farm runner 同級,足夠 headless 單頁探索)。
+    // Chromium 較吃記憶體。2026-12-02 起 runner 另外把 screencast 錄成 2 秒的 mp4 分段
+    // (ffmpeg libx264,給時間軸回放用),1 vCPU 要同時跑遊戲頁面、ImageMagick 與編碼會互搶,
+    // 拖慢每一步。改 2 vCPU / 4 GB(Fargate 約 +US$0.05/小時;測試結束 task 就停)。
     const webTaskDef = new ecs.FargateTaskDefinition(this, 'WebRunnerTaskDef', {
-      cpu: 1024,
-      memoryLimitMiB: 2048,
+      cpu: 2048,
+      memoryLimitMiB: 4096,
       taskRole: webTaskRole,
     });
     const WEB_CONTAINER_NAME = 'web-runner';

@@ -593,6 +593,7 @@ export default function TaskDetailPage() {
             <LiveScreen
               jobId={jobId}
               isLive={isLive}
+              liveVideo={backend !== 'web'}
               fallbackUrl={liveFrameUrl ?? liveUrl ?? null}
               alt={latestScreen ?? t('detail.liveView')}
               lang={lang}

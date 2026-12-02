@@ -6,12 +6,13 @@ FROM mcr.microsoft.com/playwright:v1.48.0-jammy
 WORKDIR /app
 
 # ImageMagick:座標校正(smart-resize / 落點標記 / pHash)用 convert/identify;字型供 -annotate。
+# ffmpeg:把 screencast 錄成 2 秒的 mp4 分段(webClipRecorder.mjs),測試結束後才能回放。
 # 預設的 archive.ubuntu.com 連不上時換其他官方鏡像再試(2026-12-01 CodeBuild us-west-2 連續兩次
 # 對 archive / security.ubuntu.com:80 全部逾時,整次部署因此失敗;Debian 那支映像同時間正常)。
 RUN set -e; \
   for m in "" http://us-west-2.ec2.archive.ubuntu.com/ubuntu http://mirrors.edge.kernel.org/ubuntu; do \
     if [ -n "$m" ]; then sed -i -E "s#http://[^ ]+/ubuntu/? #$m/ #g" /etc/apt/sources.list; fi; \
-    if apt-get update && apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core; then ok=1; break; fi; \
+    if apt-get update && apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core ffmpeg; then ok=1; break; fi; \
   done; \
   [ "${ok:-0}" = 1 ]; \
   rm -rf /var/lib/apt/lists/*
@@ -21,7 +22,7 @@ COPY web-runner.package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund
 
 # 複製 runner 與其模組(共用 imageTools.mjs)。
-COPY webExplorationRunner.mjs playwrightClient.mjs keyNames.mjs imageTools.mjs secretsResolver.mjs evidenceProtocol.mjs memoryGraph.mjs operatorMemory.mjs memoryTrace.mjs converseShape.mjs tokenUsage.mjs reflex.mjs loopGuard.mjs gestures.mjs pageSignature.mjs agentTeam.mjs pageTracker.mjs browserLogs.mjs takeover.mjs networkConditions.mjs localeText.mjs ./
+COPY webExplorationRunner.mjs webClipRecorder.mjs playwrightClient.mjs keyNames.mjs imageTools.mjs secretsResolver.mjs evidenceProtocol.mjs memoryGraph.mjs operatorMemory.mjs memoryTrace.mjs converseShape.mjs tokenUsage.mjs reflex.mjs loopGuard.mjs gestures.mjs pageSignature.mjs agentTeam.mjs pageTracker.mjs browserLogs.mjs takeover.mjs networkConditions.mjs localeText.mjs ./
 
 # 環境變數由 ECS RunTask 的 containerOverrides 注入(PA_URL / PA_JOB / ...)。
 CMD ["node", "webExplorationRunner.mjs"]
