@@ -117,7 +117,7 @@ const SR_FACTOR = 28;
 const SR_MIN_PIXELS = 3136;
 // OSWorld 官方基準:>2.1M 畫素時 7B grounding 嚴重退化(誤差 ~200px);縮到 2.1M 誤差 ~40px。
 const SR_MAX_PIXELS = 2_116_800;
-export function smartResizeDims(h, w) {
+export function smartResizeDims(h, w, limits = null) {
   let hBar = Math.max(SR_FACTOR, Math.round(h / SR_FACTOR) * SR_FACTOR);
   let wBar = Math.max(SR_FACTOR, Math.round(w / SR_FACTOR) * SR_FACTOR);
   if (hBar * wBar > SR_MAX_PIXELS) {
@@ -129,7 +129,32 @@ export function smartResizeDims(h, w) {
     hBar = Math.ceil((h * beta) / SR_FACTOR) * SR_FACTOR;
     wBar = Math.ceil((w * beta) / SR_FACTOR) * SR_FACTOR;
   }
+  // 模型端還會再縮的(Claude):直接縮到它的上限,等比、不湊 28 的倍數(那是 Qwen 系的規則)。
+  if (limits && !fitsVisionLimits(wBar, hBar, limits)) {
+    const s = Math.min(limits.maxEdge / Math.max(w, h), Math.sqrt(limits.maxPixels / (w * h)));
+    hBar = Math.max(1, Math.floor(h * s));
+    wBar = Math.max(1, Math.floor(w * s));
+  }
   return [hBar, wBar];
+}
+
+/**
+ * Claude 收到的圖超過「長邊 1568 px 或約 1.15 MP」會在模型端先縮小,而 Sonnet 4.6 / Haiku 4.5
+ * 回的像素座標是「縮小後那張」的座標,不是我們送出那張的。
+ * 2026-12-01 實測(job-mx5cse88-bq6kd1 的截圖,OK 鈕):送 2128×980 → Sonnet 4.6 / Haiku 4.5
+ * 都差約 500 px(座標剛好 ×0.737 = 1568/2128),點擊一直落在按鈕左上方;先縮到 1568×722 再送 → 誤差 4 px。
+ * Opus 4.7 兩種尺寸都準。所以送 Claude 的圖一律先縮到這個上限以內,送出的圖 = 模型看到的圖。
+ */
+export const CLAUDE_VISION_LIMITS = Object.freeze({ maxEdge: 1568, maxPixels: 1_150_000 });
+
+/** 這個模型的看圖尺寸上限;沒有特別限制的回 null(沿用 smart-resize 的 2.1 MP)。 */
+export function visionLimitsFor(modelId) {
+  return /^(?:(?:us|eu|apac|jp|au|global)\.)?anthropic\./.test(String(modelId || '')) ? CLAUDE_VISION_LIMITS : null;
+}
+
+/** w×h 的圖送給有 limits 的模型時,會不會被模型端再縮(會 = 座標框不一致)。 */
+export function fitsVisionLimits(w, h, limits) {
+  return !limits || (Math.max(w, h) <= limits.maxEdge && w * h <= limits.maxPixels);
 }
 
 /**
@@ -139,8 +164,8 @@ export function smartResizeDims(h, w) {
  * 與 downscaleForVlmB64 的差別:這裡輸出「精確等於 smartResizeDims 的尺寸」(用 `WxH!` 強制),
  * 讓「送出圖的像素空間」與「模型回報座標的空間」完全一致——這是座標準確的關鍵。
  */
-export function resizeToSmartB64(srcPngB64, origW, origH, quality = 82) {
-  const [rh, rw] = smartResizeDims(origH || 1, origW || 1);
+export function resizeToSmartB64(srcPngB64, origW, origH, quality = 82, limits = null) {
+  const [rh, rw] = smartResizeDims(origH || 1, origW || 1, limits);
   let src;
   try {
     src = b64ToTmp(srcPngB64, 'sr-src');

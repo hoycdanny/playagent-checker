@@ -57,7 +57,7 @@ import { createTakeover } from './takeover.mjs';
 import { createDownloadProbe } from './downloadProbe.mjs';
 import { createScriptTracker, DEFAULT_ITEM_BUDGET } from './scriptTracker.mjs';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
-import { liveJpeg, magickAvailable, gridOverlayB64, findBrightButton, findButtonBands, annotateTapAsync, pHashHex, pHashHamming, downscaleForVlmB64, resizeToSmartB64, grayGrid } from './imageTools.mjs';
+import { liveJpeg, magickAvailable, gridOverlayB64, findBrightButton, findButtonBands, annotateTapAsync, pHashHex, pHashHamming, downscaleForVlmB64, resizeToSmartB64, grayGrid, visionLimitsFor, fitsVisionLimits } from './imageTools.mjs';
 import { isAutoSpinWait, watchAutoSpin, watchNote } from './spinWatch.mjs';
 import { createLoopGuard } from './loopGuard.mjs';
 import { gridMoved, gridMovedAt, frameIsBlank } from './frameSignal.mjs';
@@ -1890,7 +1890,8 @@ async function main() {
     // 故把截圖精確縮到 smart_resize 尺寸再送(送出尺寸 == 模型座標基準 cw×ch),
     // 模型回像素座標後,除以 cw/ch 得比例、再乘 origW/origH → 裝置像素,座標才會準。
     // 不再疊網格、不再要 0~1000(那是造成先前不準的錯誤問法)。
-    const ds = MAGICK ? timed(tm, 'resize', () => resizeToSmartB64(shot, origW, origH)) : { b64: shot, w: origW, h: origH, bytes: Math.floor((shot.length * 3) / 4), format: 'png' };
+    // Claude 另有上限(長邊 1568 px / ~1.15 MP,超過會在模型端再縮、座標跟著縮):見 imageTools.visionLimitsFor。
+    const ds = MAGICK ? timed(tm, 'resize', () => resizeToSmartB64(shot, origW, origH, 82, visionLimitsFor(VLM))) : { b64: shot, w: origW, h: origH, bytes: Math.floor((shot.length * 3) / 4), format: 'png' };
     const cw = ds.w;   // smart-resize 寬 = 模型座標 x 基準
     const ch = ds.h;   // smart-resize 高 = 模型座標 y 基準
     const visionFmt = ds.format; // 'jpeg' | 'png'
@@ -2174,6 +2175,9 @@ async function main() {
     // 備援呼叫本身失敗(如無權限)時保留原結果(wait 重試),不讓「模型呼叫失敗 → done」誤結束任務。
     for (let r = 0; r < 2 && decided.cmd.parseFailed && decided.trace?.ok !== false && !USE_UITARS; r++) {
       const model = r === 0 ? VLM : VLM_FALLBACK;
+      // 這張圖是照主模型的尺寸縮的;備援模型若會在模型端再縮(Claude 收到超過上限的圖),回的座標框
+      // 就不是這張圖的,點下去一定歪。寧可不換備援(照原本的 wait 重試),也不要點錯位置。
+      if (!fitsVisionLimits(cw, ch, visionLimitsFor(model))) { console.warn(`[decide] 略過備援 ${model}:圖 ${cw}x${ch} 超過它的看圖上限,座標會對不上`); continue; }
       const retry = await decide(system, [messages[messages.length - 1]], model);
       if (retry.trace?.ok === false) { console.warn(`[decide] 重問(${model})呼叫失敗:${retry.trace?.error?.message ?? ''}`); continue; }
       if (retry.usage && decided.usage) retry.usage = addUsage(retry.usage, decided.usage);
@@ -3358,7 +3362,7 @@ async function main() {
       if (lastB64) {
         pendingShot = lastB64; // 下一步直接用這張(不再多等 3 秒)
         const d2 = pngSize(Buffer.from(lastB64, 'base64'));
-        const r2 = MAGICK ? resizeToSmartB64(lastB64, d2?.w ?? origW, d2?.h ?? origH) : { b64: lastB64, format: 'png' };
+        const r2 = MAGICK ? resizeToSmartB64(lastB64, d2?.w ?? origW, d2?.h ?? origH, 82, visionLimitsFor(VLM)) : { b64: lastB64, format: 'png' };
         const rd = await decide(SPIN_READER_SYSTEM, [makeUserTurn([r2.b64], '讀出這張畫面上的數字。', r2.format)]).catch(() => null);
         if (rd?.usage) accumulate(tok, rd.usage);
         if (rd && rd.trace?.ok !== false && !rd.cmd?.parseFailed) reading = rd.cmd;

@@ -26,7 +26,7 @@ import { accumulate, addUsage, createUsageLedger, mergeByModel, usageFromAnthrop
 import { PlaywrightClient } from './playwrightClient.mjs';
 import { parseNetworkCondition } from './networkConditions.mjs';
 import { normalizeKey, KEY_IDS } from './keyNames.mjs';
-import { magickAvailable, annotateTapB64, pHashHex, pHashHamming, resizeToSmartB64 } from './imageTools.mjs';
+import { magickAvailable, annotateTapB64, pHashHex, pHashHamming, resizeToSmartB64, visionLimitsFor, fitsVisionLimits } from './imageTools.mjs';
 import { loadAppCredentials, substituteText } from './secretsResolver.mjs';
 import { createLoopGuard } from './loopGuard.mjs';
 import { createAgentTeam, normalizeElements, VISION_ELEMENTS_NOTE } from './agentTeam.mjs';
@@ -543,8 +543,8 @@ async function main() {
     const dimNow = pngSize(Buffer.from(shot, 'base64'));
     const origW = dimNow ? dimNow.w : (VP_W || 1280);
     const origH = dimNow ? dimNow.h : (VP_H || 800);
-    // smart-resize:送模型的圖 == 模型座標基準 cw×ch。
-    const ds = MAGICK ? resizeToSmartB64(shot, origW, origH) : { b64: shot, w: origW, h: origH, bytes: Math.floor((shot.length * 3) / 4), format: 'png' };
+    // smart-resize:送模型的圖 == 模型座標基準 cw×ch。Claude 另有看圖上限(見 imageTools.visionLimitsFor)。
+    const ds = MAGICK ? resizeToSmartB64(shot, origW, origH, 82, visionLimitsFor(VLM)) : { b64: shot, w: origW, h: origH, bytes: Math.floor((shot.length * 3) / 4), format: 'png' };
     const cw = ds.w, ch = ds.h, visionFmt = ds.format;
     const ssDim = { w: cw, h: ch };
     // 分頁切換(點連結開了新視窗 / 彈出視窗關掉):畫面會整個換掉。一定要告訴模型原因,
@@ -588,6 +588,8 @@ async function main() {
     // 模型回空白/亂碼:同模型只帶當前畫面重問;仍失敗則換穩定備援模型。
     if (!pointCmd && decided.cmd.parseFailed && decided.trace?.ok !== false) {
       for (const model of [VLM, VLM_RETRY_FALLBACK]) {
+        // 圖照主模型尺寸縮;備援若會在模型端再縮(Claude 超過上限),座標框對不上 → 不用它。
+        if (!fitsVisionLimits(cw, ch, visionLimitsFor(model))) { console.warn(`[decide] 略過備援 ${model}:圖 ${cw}x${ch} 超過它的看圖上限`); continue; }
         const retry = await decide(system, [messages[messages.length - 1]], model);
         if (retry.trace?.ok === false) continue;
         if (retry.usage && decided.usage) retry.usage = addUsage(retry.usage, decided.usage);
