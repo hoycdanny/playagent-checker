@@ -72,6 +72,55 @@
   gap: var(--space-1);
   border-bottom: 1px solid var(--border);
 }
+/* 分頁列 + 說明圖示(ⓘ 滑過看這個分頁是什麼);底線畫在整列上。 */
+.devlogs__tabrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.devlogs__tabrow > .devlogs__tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-bottom: none;
+}
+.devlogs__about {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: help;
+}
+.devlogs__about:hover,
+.devlogs__about:focus-visible {
+  color: var(--brand);
+  outline: none;
+}
+/* 篩選列一行到底:不換行,太窄時整列左右捲動;搜尋框先讓出寬度。 */
+.devlogs__bar--one {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+.devlogs__bar--one > * {
+  flex: none;
+}
+.devlogs__bar--one > .devlogs__search {
+  flex: 1 1 140px;
+  min-width: 80px;
+}
+.devlogs__bar--one > .devlogs__spacer {
+  flex: 1 0 0;
+}
+.devlogs__bar--one .devlogs__inline select {
+  max-width: 120px;
+}
+.devlogs__count.is-cut {
+  color: var(--warning, #b45309);
+  cursor: help;
+}
 .devlogs__tab {
   padding: var(--space-1) var(--space-3);
   border: none;
@@ -465,11 +514,6 @@ button.devlogs__snd-title {
 .detail__log-idx--btn:hover {
   text-decoration: underline;
 }
-.devlogs__follow {
-  margin: 0 0 4px;
-  font-size: 12px;
-}
-
 /* 接管錄製的腳本預覽:先讓使用者看過內容再存成案例。 */
 .tkscript__yaml {
   max-height: 220px;

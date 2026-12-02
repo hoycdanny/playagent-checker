@@ -147,6 +147,12 @@ const T = {
     "{n} 行",
     "{n}줄"
   ],
+  /** 只顯示部分時的行數(滑過顯示 truncated / truncatedNear 的說明)。 */
+  linesShown: ["{shown} / {n} 行", "{shown} / {n} lines", "{shown} / {n} 行", "{shown} / {n} 行", "{shown} / {n}줄"],
+  anySource: ["所有來源", "All sources", "所有来源", "すべてのソース", "모든 소스"],
+  anyLevel: ["所有等級", "All levels", "所有等级", "すべてのレベル", "모든 레벨"],
+  followShort: ["跟著時間軸", "Follow", "跟着时间轴", "追従", "따라가기"],
+  aboutTab: ["這個分頁是什麼", "About this tab", "这个分页是什么", "このタブについて", "이 탭에 대해"],
   colStep: [
     "步驟",
     "Step",
@@ -390,9 +396,11 @@ export function DeviceLogsPanel({ jobId, isLive, device = true, browser = false,
   const hint = TAB_HINT[tab];
   return (
     <div className="devlogs" role="region" aria-labelledby="devlogs-title">
-      <h2 id="devlogs-title" className="detail__panel-title">
+      {/* 標題只留給螢幕閱讀器:上層分頁「完整日誌」已經說明這是哪裡,畫面上不再多佔一行。 */}
+      <h2 id="devlogs-title" className="visually-hidden">
         {tx('title', loc)}
       </h2>
+      <div className="devlogs__tabrow">
       <div className="devlogs__tabs" role="tablist">
         {tabs.map((k) => (
           <button
@@ -408,7 +416,13 @@ export function DeviceLogsPanel({ jobId, isLive, device = true, browser = false,
           </button>
         ))}
       </div>
-      {hint && <p className="devlogs__muted">{tx(hint, loc)}</p>}
+      {/* 分頁說明改成滑過才顯示,不再佔一整行(鍵盤可 Tab 到、螢幕閱讀器讀得到)。 */}
+      {hint && (
+        <span className="devlogs__about" tabIndex={0} role="note" title={tx(hint, loc)} aria-label={`${tx('aboutTab', loc)}:${tx(hint, loc)}`}>
+          ⓘ
+        </span>
+      )}
+      </div>
       {tab === 'logcat' ? (
         <LogcatView jobId={jobId} log={log} sync={sync} />
       ) : tab === 'console' ? (
@@ -587,7 +601,8 @@ function LogcatView({ jobId, log, sync }: { jobId: string; log: DeviceLogState<L
   if (lines.length === 0) return <p className="devlogs__muted">{tx('empty', loc)}</p>;
   return (
     <>
-      <div className="devlogs__bar">
+      {/* 篩選列:全部擠在一行(太窄時左右捲動,不換行),log 區拿剩下的高度。 */}
+      <div className="devlogs__bar devlogs__bar--one">
         <input
           type="search"
           className="devlogs__search"
@@ -596,10 +611,10 @@ function LogcatView({ jobId, log, sync }: { jobId: string; log: DeviceLogState<L
           placeholder={tx('search', loc)}
           aria-label={tx('search', loc)}
         />
-        <label className="devlogs__inline">
-          <span>{tx('source', loc)}</span>
+        <label className="devlogs__inline" title={tx('source', loc)}>
+          <span className="visually-hidden">{tx('source', loc)}</span>
           <select value={source} onChange={(e) => setSource(e.target.value)}>
-            <option value="">{tx('srcAll', loc)}</option>
+            <option value="">{tx('anySource', loc)}</option>
             {SOURCE_PRESETS.filter((p) => presetCounts[p.id] || source === p.id).map((p) => (
               <option key={p.id} value={p.id}>{tx(p.label, loc)} ({presetCounts[p.id] ?? 0})</option>
             ))}
@@ -609,10 +624,10 @@ function LogcatView({ jobId, log, sync }: { jobId: string; log: DeviceLogState<L
             </optgroup>
           </select>
         </label>
-        <label className="devlogs__inline">
-          <span>{tx('show_', loc)}</span>
+        <label className="devlogs__inline" title={tx('show_', loc)}>
+          <span className="visually-hidden">{tx('show_', loc)}</span>
           <select value={minLevel} onChange={(e) => setMinLevel(e.target.value)}>
-            <option value="V">{tx('lvAll', loc)}</option>
+            <option value="V">{tx('anyLevel', loc)}</option>
             <option value="I">{tx('lvInfo', loc)}</option>
             <option value="W">{tx('lvWarn', loc)}</option>
             <option value="E">{tx('lvError', loc)}</option>
@@ -622,22 +637,33 @@ function LogcatView({ jobId, log, sync }: { jobId: string; log: DeviceLogState<L
           <input type="checkbox" checked={appOnly} onChange={(e) => setAppOnly(e.target.checked)} disabled={appPids.size === 0} />
           <span>{tx('appOnly', loc)}</span>
         </label>
+        {sync.onSeek && (
+          <label className="devlogs__inline" title={tx('follow', loc)}>
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            <span>{tx('followShort', loc)}</span>
+          </label>
+        )}
         <span className="devlogs__spacer" />
         {filtering && (
           <button type="button" className="devlogs__link" onClick={() => { setSource(''); setQuery(''); setMinLevel('V'); setAppOnly(false); }}>
             {tx('clearFilter', loc)}
           </button>
         )}
-        <span className="devlogs__muted">{tx('lines', loc).replace('{n}', String(filtered.length))}</span>
+        {(() => {
+          // 只畫出部分時顯示「畫出 / 總數」,原本另起一行的說明改成滑過顯示。
+          const cut = filtered.length > MAX_RENDER;
+          const note = tx(bucket !== null ? 'truncatedNear' : 'truncated', loc).replace('{n}', String(MAX_RENDER));
+          return (
+            <span className={`devlogs__muted devlogs__count${cut ? ' is-cut' : ''}`} {...(cut ? { title: note } : {})}>
+              {cut
+                ? tx('linesShown', loc).replace('{shown}', String(MAX_RENDER)).replace('{n}', String(filtered.length))
+                : tx('lines', loc).replace('{n}', String(filtered.length))}
+              {cut && <span className="visually-hidden">{note}</span>}
+            </span>
+          );
+        })()}
         <button type="button" className="devlogs__btn" onClick={download}>{tx('download', loc)}</button>
       </div>
-      {filtered.length > MAX_RENDER && <p className="devlogs__muted">{tx(bucket !== null ? 'truncatedNear' : 'truncated', loc).replace('{n}', String(MAX_RENDER))}</p>}
-      {sync.onSeek && (
-        <label className="devlogs__inline devlogs__follow">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-          <span>{tx('follow', loc)}</span>
-        </label>
-      )}
       <div ref={boxRef} className="devlogs__log" role="log" aria-live="off" tabIndex={0}>
         {rows}
       </div>
