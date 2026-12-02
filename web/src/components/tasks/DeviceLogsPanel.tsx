@@ -148,7 +148,8 @@ const T = {
     "{n}줄"
   ],
   /** 只顯示部分時的行數(滑過顯示 truncated / truncatedNear 的說明)。 */
-  linesShown: ["{shown} / {n} 行", "{shown} / {n} lines", "{shown} / {n} 行", "{shown} / {n} 行", "{shown} / {n}줄"],
+  linesShown: ["{shown}/{n} 行", "{shown}/{n} lines", "{shown}/{n} 行", "{shown}/{n} 行", "{shown}/{n}줄"],
+  appOnlyShort: ["只看本遊戲", "Game only", "只看本游戏", "このゲーム", "이 게임만"],
   anySource: ["所有來源", "All sources", "所有来源", "すべてのソース", "모든 소스"],
   anyLevel: ["所有等級", "All levels", "所有等级", "すべてのレベル", "모든 레벨"],
   followShort: ["跟著時間軸", "Follow", "跟着时间轴", "追従", "따라가기"],
@@ -633,9 +634,9 @@ function LogcatView({ jobId, log, sync }: { jobId: string; log: DeviceLogState<L
             <option value="E">{tx('lvError', loc)}</option>
           </select>
         </label>
-        <label className="devlogs__inline">
+        <label className="devlogs__inline" title={tx('appOnly', loc)}>
           <input type="checkbox" checked={appOnly} onChange={(e) => setAppOnly(e.target.checked)} disabled={appPids.size === 0} />
-          <span>{tx('appOnly', loc)}</span>
+          <span>{tx('appOnlyShort', loc)}</span>
         </label>
         {sync.onSeek && (
           <label className="devlogs__inline" title={tx('follow', loc)}>

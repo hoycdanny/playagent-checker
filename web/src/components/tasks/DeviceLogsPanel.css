@@ -97,9 +97,9 @@
   outline: none;
 }
 /* 篩選列一行到底:不換行,太窄時整列左右捲動;搜尋框先讓出寬度。 */
-.devlogs__bar--one {
+.devlogs__bar.devlogs__bar--one {
   flex-wrap: nowrap;
-  gap: var(--space-2);
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: thin;
   white-space: nowrap;
@@ -109,13 +109,18 @@
 }
 .devlogs__bar--one > .devlogs__search {
   flex: 1 1 140px;
-  min-width: 80px;
+  min-width: 64px;
 }
 .devlogs__bar--one > .devlogs__spacer {
   flex: 1 0 0;
+  min-width: 0;
 }
 .devlogs__bar--one .devlogs__inline select {
-  max-width: 120px;
+  width: 96px;
+  max-width: 96px;
+}
+.devlogs__bar--one .devlogs__inline {
+  gap: 3px;
 }
 .devlogs__count.is-cut {
   color: var(--warning, #b45309);
