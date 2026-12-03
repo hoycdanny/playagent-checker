@@ -561,12 +561,7 @@ export type MessageKey =
   | 'auth.introLead'
   | 'auth.feature1'
   | 'auth.feature2'
-  | 'auth.feature3'
-  | 'auth.orDivider'
-  | 'auth.continueGoogle'
-  | 'auth.continueFacebook'
-  | 'auth.comingSoon'
-  | 'devices.title'
+  | 'auth.feature3'  | 'devices.title'
   | 'devices.subtitle'
   | 'devices.cloudSection'
   | 'devices.cloudDesc'
@@ -1285,12 +1280,7 @@ const zhHant: Catalog = {
   'auth.introLead': '用自然語言描述測試流程,讓 AI 代理實際操作遊戲與 App、判斷結果並產出多語報告。',
   'auth.feature1': 'AI 觀察畫面、自動點擊與操作',
   'auth.feature2': '支援雲端裝置與你的本地裝置',
-  'auth.feature3': '含截圖的多語測試報告',
-  'auth.orDivider': '或',
-  'auth.continueGoogle': '使用 Google 繼續',
-  'auth.continueFacebook': '使用 Facebook 繼續',
-  'auth.comingSoon': '即將推出',
-  'devices.title': '裝置管理',
+  'auth.feature3': '含截圖的多語測試報告',  'devices.title': '裝置管理',
   'devices.subtitle': '雲端常駐主機與你的本地裝置,以及被測登入機密引用。',
   'devices.cloudSection': '雲端裝置',
   'devices.cloudDesc': '雲端真機(AWS Device Farm)於任務執行時自動建立、結束即回收,無需手動管理。以下為目前可用的 Android 真機。',
@@ -2008,12 +1998,7 @@ const en: Catalog = {
     'Describe a test flow in plain language and let an AI agent drive your game or app, judge the outcome, and produce multilingual reports.',
   'auth.feature1': 'AI watches the screen and acts for you',
   'auth.feature2': 'Cloud devices or your own local devices',
-  'auth.feature3': 'Multilingual reports with screenshots',
-  'auth.orDivider': 'or',
-  'auth.continueGoogle': 'Continue with Google',
-  'auth.continueFacebook': 'Continue with Facebook',
-  'auth.comingSoon': 'Coming soon',
-  'devices.title': 'Devices',
+  'auth.feature3': 'Multilingual reports with screenshots',  'devices.title': 'Devices',
   'devices.subtitle': 'Cloud-provisioned hosts, your attached local devices, and login secret references.',
   'devices.cloudSection': 'Cloud devices',
   'devices.cloudDesc': 'Cloud real devices (AWS Device Farm) are created automatically when a task runs and reclaimed when it ends. Below are the Android devices currently available.',
@@ -2734,12 +2719,7 @@ const zhHans: Catalog = {
   'auth.introLead': '用自然语言描述测试流程,让 AI 代理实际操作游戏与 App、判断结果并产出多语报告。',
   'auth.feature1': 'AI 观察画面、自动点击与操作',
   'auth.feature2': '支持云端设备与你的本地设备',
-  'auth.feature3': '含截图的多语测试报告',
-  'auth.orDivider': '或',
-  'auth.continueGoogle': '使用 Google 继续',
-  'auth.continueFacebook': '使用 Facebook 继续',
-  'auth.comingSoon': '即将推出',
-  'devices.title': '设备管理',
+  'auth.feature3': '含截图的多语测试报告',  'devices.title': '设备管理',
   'devices.subtitle': '云端常驻主机与你的本地设备,以及被测登录密钥引用。',
   'devices.cloudSection': '云端设备',
   'devices.cloudDesc': '云端真机(AWS Device Farm)在任务执行时自动创建、结束即回收,无需手动管理。以下为目前可用的 Android 真机。',
@@ -3457,12 +3437,7 @@ const ja: Catalog = {
     'テスト手順を自然言語で記述すると、AI エージェントがゲームやアプリを操作し、結果を判定して多言語レポートを生成します。',
   'auth.feature1': 'AI が画面を見て自動で操作',
   'auth.feature2': 'クラウド端末とローカル端末に対応',
-  'auth.feature3': 'スクリーンショット付きの多言語レポート',
-  'auth.orDivider': 'または',
-  'auth.continueGoogle': 'Google で続行',
-  'auth.continueFacebook': 'Facebook で続行',
-  'auth.comingSoon': '近日公開',
-  'devices.title': 'デバイス管理',
+  'auth.feature3': 'スクリーンショット付きの多言語レポート',  'devices.title': 'デバイス管理',
   'devices.subtitle': 'クラウド常駐ホスト、ローカルデバイス、テスト対象のログイン機密参照。',
   'devices.cloudSection': 'クラウドデバイス',
   'devices.cloudDesc': 'クラウド実機(AWS Device Farm)はタスク実行時に自動作成され、終了時に回収されます。以下は現在利用可能な Android 実機です。',
@@ -4180,12 +4155,7 @@ const ko: Catalog = {
     '자연어로 테스트 흐름을 설명하면 AI 에이전트가 게임이나 앱을 조작하고 결과를 판정해 다국어 보고서를 생성합니다.',
   'auth.feature1': 'AI가 화면을 보고 자동으로 조작',
   'auth.feature2': '클라우드 장치와 로컬 장치 지원',
-  'auth.feature3': '스크린샷이 포함된 다국어 보고서',
-  'auth.orDivider': '또는',
-  'auth.continueGoogle': 'Google로 계속하기',
-  'auth.continueFacebook': 'Facebook으로 계속하기',
-  'auth.comingSoon': '출시 예정',
-  'devices.title': '장치 관리',
+  'auth.feature3': '스크린샷이 포함된 다국어 보고서',  'devices.title': '장치 관리',
   'devices.subtitle': '클라우드 상주 호스트와 로컬 기기, 그리고 테스트 대상 로그인 비밀 참조.',
   'devices.cloudSection': '클라우드 기기',
   'devices.cloudDesc': '클라우드 실기기(AWS Device Farm)는 작업 실행 시 자동 생성되고 종료 시 회수됩니다. 아래는 현재 사용 가능한 Android 실기기입니다.',
