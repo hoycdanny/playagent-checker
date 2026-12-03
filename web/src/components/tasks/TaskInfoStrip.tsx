@@ -1,20 +1,26 @@
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type { TaskMeta } from '../../api/useJobStream.ts';
 import { modelLabel, PROVIDER_LABEL, providerOf } from '../modelProvider.ts';
 import { useI18n } from '../../i18n/I18nProvider.tsx';
 import { InfoIcon, type InfoIconName } from './InfoIcon.tsx';
 import { usd4 } from '../money.ts';
 import { shortUser } from '../userLabel.ts';
+import { loc5, pick5, type L5 } from '../../i18n/locale5.ts';
 
 /**
  * 任務資訊精簡列:一排 icon 晶片(知識庫 / 裝置 / 三個模型 / 花費 / Token)。
  * 只顯示最必要的值;說明與完整數值放在滑鼠移過 / 鍵盤聚焦時的提示框,不佔版面。
  */
-function Chip({ id, icon, tone, children, tip }: { id: string; icon: InfoIconName; tone?: string; children: ReactNode; tip: ReactNode }) {
+function Chip({ id, icon, tone, children, tip, onClick }: { id: string; icon: InfoIconName; tone?: string; children: ReactNode; tip: ReactNode; onClick?: () => void }) {
   const tipId = `chip-tip-${id}`;
   return (
     <li className="dchip" data-chip={id}>
-      <span className="dchip__body" tabIndex={0} aria-describedby={tipId}>
+      <span
+        className={`dchip__body${onClick ? ' is-clickable' : ''}`}
+        tabIndex={0}
+        aria-describedby={tipId}
+        {...(onClick ? { role: 'button', onClick, onKeyDown: (e: KeyboardEvent<HTMLSpanElement>) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } } : {})}
+      >
         <span className={`dchip__icon ${tone ? `dchip__icon--${tone}` : ''}`}>
           <InfoIcon name={icon} size={14} />
         </span>
@@ -27,8 +33,17 @@ function Chip({ id, icon, tone, children, tip }: { id: string; icon: InfoIconNam
 
 const kfmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}K` : String(n));
 
-export function TaskInfoStrip({ meta, kbNames }: { meta: TaskMeta | undefined; kbNames: Map<string, string> }) {
-  const { t } = useI18n();
+/** 頁首費用提示:金額包含哪些項目(五語)。 */
+const COST_TIP: L5 = [
+  '包含 AI 模型、執行環境、真機、知識庫查詢、網路與 S3 請求;點一下看明細',
+  'Includes AI models, runtime, real device, knowledge base, network and S3 requests; click for the breakdown',
+  '包含 AI 模型、执行环境、真机、知识库查询、网络与 S3 请求;点一下看明细',
+  'AI モデル・実行環境・実機・ナレッジベース・ネットワーク・S3 リクエストを含みます。クリックで明細',
+  'AI 모델·실행 환경·실기기·지식 베이스·네트워크·S3 요청 포함, 클릭하면 내역 표시',
+];
+
+export function TaskInfoStrip({ meta, kbNames, totalUsd, onCostClick }: { meta: TaskMeta | undefined; kbNames: Map<string, string>; totalUsd?: number; onCostClick?: () => void }) {
+  const { t, locale } = useI18n();
   if (!meta) return null;
   const kbLabels = meta.knowledgeBaseIds.map((id) => kbNames.get(id) ?? id);
   const seatModel = (seat: string): string | undefined =>
@@ -72,14 +87,15 @@ export function TaskInfoStrip({ meta, kbNames }: { meta: TaskMeta | undefined; k
           </Chip>
         );
       })}
-      {meta.billableSpendUsd !== undefined && (
+      {(totalUsd !== undefined || meta.billableSpendUsd !== undefined) && (
         <Chip
           id="cost"
           icon="coin"
           tone="cost"
-          tip={<><b>{t('detail.cost')}</b><span>{fmtUsd(meta.billableSpendUsd)}{meta.spendEstimated ? `(${t('detail.costEstimated')})` : ''}</span><span>{t('detail.budget')} {meta.budgetUsd !== undefined ? fmtUsd(meta.budgetUsd) : t('tasks.unlimited')}</span></>}
+          {...(onCostClick ? { onClick: onCostClick } : {})}
+          tip={<><b>{t('detail.cost')}</b><span>{fmtUsd(totalUsd ?? meta.billableSpendUsd)}</span><span>{pick5(COST_TIP, loc5(locale))}</span><span>{t('detail.budget')} {meta.budgetUsd !== undefined ? fmtUsd(meta.budgetUsd) : t('tasks.unlimited')}</span></>}
         >
-          {fmtUsd(meta.billableSpendUsd)}
+          {fmtUsd(totalUsd ?? meta.billableSpendUsd)}
         </Chip>
       )}
       {meta.tokens && (

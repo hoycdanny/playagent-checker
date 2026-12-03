@@ -1002,7 +1002,7 @@ export interface TaskMeta {
 }
 
 /** runner 的 VLM 解析失敗備援模型(agent/explorationRunner.mjs、webExplorationRunner.mjs 的 VLM_FALLBACK)。 */
-const RUNNER_FALLBACK_MODELS = ['us.amazon.nova-pro-v1:0', 'us.anthropic.claude-sonnet-4-6', 'qwen.qwen3-vl-235b-a22b'];
+export const RUNNER_FALLBACK_MODELS = ['us.amazon.nova-pro-v1:0', 'us.anthropic.claude-sonnet-4-6', 'qwen.qwen3-vl-235b-a22b'];
 
 /** 這些模型的目前單價(查不到價的略過)。 */
 export function priceMap(modelIds: Iterable<string>): NonNullable<TaskMeta['prices']> {

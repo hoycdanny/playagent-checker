@@ -20,6 +20,7 @@ import type { CaseVersionSummary } from '../components/cases/CaseVersions.tsx';
 import './ListPage.css';
 import './TasksPage.css';
 import { usd4 } from '../components/money.ts';
+import { CostEstimate } from '../components/tasks/CostEstimate.tsx';
 
 type AppRecord = AppRef & {
   defaultKnowledgeBaseIds?: string[];
@@ -945,6 +946,16 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
               </label>
             </div>
           </details>
+
+          {/* 預估費用:執行資源官方費率、最高花費(預算或時間上限)、這個 App 過去的實際花費。 */}
+          <CostEstimate
+            appId={appId}
+            backend={backend}
+            {...(backend === 'emulator' || backend === 'windows' ? { maxHours: effectiveHours(backend, maxHours) } : {})}
+            {...(backend === 'devicefarm' ? { maxSegments: Number(maxSegments) } : {})}
+            budgetUsd={Number(budgetUsd) > 0 ? Number(budgetUsd) : null}
+            locale={locale}
+          />
 
           {error && (
             <p className="tasks__error" role="alert">

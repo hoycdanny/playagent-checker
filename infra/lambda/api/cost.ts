@@ -60,6 +60,8 @@ export interface RealCost {
   byDay?: Array<{ date: string; totalUsd: number; byService: Record<string, number> }>;
   /** 用量明細(依服務 × 用量類型;含計量數量)。 */
   byUsageType?: UsageTypeRow[];
+  /** 共用服務(不隨任務;費用分析頁「共用服務」欄)。 */
+  shared?: SharedCost;
   /** 已套用的專案篩選標籤(前端可顯示「僅本專案:project=playagent-checker」)。 */
   projectFilter?: { key: string; value: string };
   /** 無法貼標、以服務名稱另外納入的服務(如 AWS Device Farm)。 */
@@ -129,6 +131,10 @@ export interface DailyAppCost {
   totalUsd: number;
   modelUsd: number;
   deviceUsd: number;
+  /** 執行環境(Fargate / EC2 / GameLift)。 */
+  runtimeUsd: number;
+  /** 資料:知識庫查詢 + 網路(NAT)+ S3 請求。 */
+  dataUsd: number;
   deviceMinutes: number;
   runs: number;
 }
@@ -138,8 +144,12 @@ export interface DailyPoint {
   totalUsd: number;
   modelUsd: number;
   deviceUsd: number;
+  runtimeUsd: number;
+  dataUsd: number;
+  /** 共用服務(不隨任務、不分攤;Cost Explorer 實際帳單,約晚 24 小時)。null = 讀不到。 */
+  sharedUsd?: number | null;
   runs: number;
-  /** appId → 當日費用(模型 + 裝置)。 */
+  /** appId → 當日費用(任務的全部費用,不含共用服務)。 */
   byApp: Record<string, number>;
 }
 
@@ -161,6 +171,8 @@ export interface TaskCostRow {
   modelUsd: number;
   deviceUsd: number;
   deviceMinutes: number;
+  runtimeUsd: number;
+  dataUsd: number;
   totalUsd: number;
   /** 金額是估算(token × 單價)而非引擎直接記錄。 */
   estimated?: boolean;
@@ -175,7 +187,9 @@ export interface DailyCost {
   tasks: TaskCostRow[];
   /** 依區間總額排序(高 → 低)。 */
   byApp: DailyAppCost[];
-  totals: { totalUsd: number; modelUsd: number; deviceUsd: number; deviceMinutes: number; runs: number };
+  totals: { totalUsd: number; modelUsd: number; deviceUsd: number; deviceMinutes: number; runtimeUsd: number; dataUsd: number; runs: number; sharedUsd?: number | null };
+  /** 共用服務明細(區間合計,依類別;Cost Explorer)。 */
+  shared?: SharedCost | null;
   /** Device Farm 資料是否取得(失敗時裝置費用為 0 並附說明)。 */
   deviceDataAvailable: boolean;
   /** 非任務的 Device Farm 用量(手動測試等;僅管理員可見)。 */
@@ -191,7 +205,7 @@ export interface DailyCost {
 export function buildDailyCost(
   tasks: TaskListItem[],
   sessions: DeviceSessionUsage[] | null,
-  opts: { days?: number; now?: Date; includeUnattributed?: boolean } = {},
+  opts: { days?: number; now?: Date; includeUnattributed?: boolean; extra?: Map<string, { runtimeUsd: number; dataUsd: number }> } = {},
 ): DailyCost {
   const nDays = Math.max(1, Math.min(366, Math.floor(opts.days ?? 30)));
   const now = opts.now ?? new Date();
@@ -213,7 +227,7 @@ export function buildDailyCost(
   const dayMap = new Map<string, DailyPoint>();
   for (let i = 0; i < nDays; i++) {
     const date = new Date(fromMs + i * 86_400_000).toISOString().slice(0, 10);
-    dayMap.set(date, { date, totalUsd: 0, modelUsd: 0, deviceUsd: 0, runs: 0, byApp: {} });
+    dayMap.set(date, { date, totalUsd: 0, modelUsd: 0, deviceUsd: 0, runtimeUsd: 0, dataUsd: 0, runs: 0, byApp: {} });
   }
   const appMap = new Map<string, DailyAppCost>();
   const taskRows: TaskCostRow[] = [];
@@ -224,16 +238,23 @@ export function buildDailyCost(
     const model = typeof t.billableSpendUsd === 'number' ? t.billableSpendUsd : 0;
     const minutes = minutesByJob.get(t.jobId) ?? 0;
     const device = minutes * DEVICE_FARM_USD_PER_MIN;
-    const total = model + device;
+    const ex = opts.extra?.get(t.jobId);
+    const runtime = ex?.runtimeUsd ?? 0;
+    const data = ex?.dataUsd ?? 0;
+    const total = model + device + runtime + data;
     day.modelUsd += model;
     day.deviceUsd += device;
+    day.runtimeUsd += runtime;
+    day.dataUsd += data;
     day.totalUsd += total;
     day.runs += 1;
     day.byApp[t.appId] = (day.byApp[t.appId] ?? 0) + total;
-    const a = appMap.get(t.appId) ?? { appId: t.appId, totalUsd: 0, modelUsd: 0, deviceUsd: 0, deviceMinutes: 0, runs: 0 };
+    const a = appMap.get(t.appId) ?? { appId: t.appId, totalUsd: 0, modelUsd: 0, deviceUsd: 0, runtimeUsd: 0, dataUsd: 0, deviceMinutes: 0, runs: 0 };
     a.totalUsd += total;
     a.modelUsd += model;
     a.deviceUsd += device;
+    a.runtimeUsd += runtime;
+    a.dataUsd += data;
     a.deviceMinutes += minutes;
     a.runs += 1;
     appMap.set(t.appId, a);
@@ -252,6 +273,8 @@ export function buildDailyCost(
       modelUsd: round4(model),
       deviceUsd: round4(device),
       deviceMinutes: round2(minutes),
+      runtimeUsd: round4(runtime),
+      dataUsd: round4(data),
       totalUsd: round4(total),
       ...(t.spendEstimated ? { estimated: true } : {}),
     });
@@ -262,12 +285,14 @@ export function buildDailyCost(
     totalUsd: round4(d.totalUsd),
     modelUsd: round4(d.modelUsd),
     deviceUsd: round4(d.deviceUsd),
+    runtimeUsd: round4(d.runtimeUsd),
+    dataUsd: round4(d.dataUsd),
     byApp: Object.fromEntries(Object.entries(d.byApp).map(([k, v]) => [k, round4(v)])),
   }));
   const byApp = [...appMap.values()]
-    .map((a) => ({ ...a, totalUsd: round4(a.totalUsd), modelUsd: round4(a.modelUsd), deviceUsd: round4(a.deviceUsd), deviceMinutes: round2(a.deviceMinutes) }))
+    .map((a) => ({ ...a, totalUsd: round4(a.totalUsd), modelUsd: round4(a.modelUsd), deviceUsd: round4(a.deviceUsd), runtimeUsd: round4(a.runtimeUsd), dataUsd: round4(a.dataUsd), deviceMinutes: round2(a.deviceMinutes) }))
     .sort((a, b) => b.totalUsd - a.totalUsd);
-  const sum = (k: 'totalUsd' | 'modelUsd' | 'deviceUsd' | 'deviceMinutes' | 'runs') => byApp.reduce((s, a) => s + a[k], 0);
+  const sum = (k: 'totalUsd' | 'modelUsd' | 'deviceUsd' | 'runtimeUsd' | 'dataUsd' | 'deviceMinutes' | 'runs') => byApp.reduce((s, a) => s + a[k], 0);
 
   return {
     from,
@@ -275,7 +300,7 @@ export function buildDailyCost(
     days,
     tasks: taskRows.sort((a, b) => b.totalUsd - a.totalUsd || b.createdAt.localeCompare(a.createdAt)),
     byApp,
-    totals: { totalUsd: round2(sum('totalUsd')), modelUsd: round2(sum('modelUsd')), deviceUsd: round2(sum('deviceUsd')), deviceMinutes: round2(sum('deviceMinutes')), runs: sum('runs') },
+    totals: { totalUsd: round2(sum('totalUsd')), modelUsd: round2(sum('modelUsd')), deviceUsd: round2(sum('deviceUsd')), deviceMinutes: round2(sum('deviceMinutes')), runtimeUsd: round2(sum('runtimeUsd')), dataUsd: round2(sum('dataUsd')), runs: sum('runs') },
     deviceDataAvailable: sessions !== null,
     ...(opts.includeUnattributed && sessions !== null && unattrSessions > 0
       ? { unattributed: { deviceUsd: round2(unattrMin * DEVICE_FARM_USD_PER_MIN), deviceMinutes: round2(unattrMin), sessions: unattrSessions } }
@@ -455,19 +480,30 @@ export async function getRealCost(
       }),
     ),
     // 用量明細:同一區間、依服務 × 用量類型,同時取「花多少錢」與「用了多少次/多少量」。
-    // Cost Explorer 一次最多兩個 GroupBy,所以服務與用量類型一起分組。
-    client.send(
-      new GetCostAndUsageCommand({
-        TimePeriod: { Start: dailyStart, End: dailyEnd },
-        Granularity: 'MONTHLY',
-        Metrics: ['UnblendedCost', 'UsageQuantity'],
-        Filter,
-        GroupBy: [
-          { Type: 'DIMENSION', Key: 'SERVICE' },
-          { Type: 'DIMENSION', Key: 'USAGE_TYPE' },
-        ],
-      }),
-    ),
+    // Cost Explorer 一次最多兩個 GroupBy,所以服務與用量類型一起分組。逐日取(共用服務欄要每天的數字);
+    // 逐日 × 兩層分組會分頁,要把 NextPageToken 讀完。
+    (async () => {
+      const pages: Array<{ ResultsByTime?: Array<{ TimePeriod?: { Start?: string }; Groups?: Array<{ Keys?: string[]; Metrics?: Record<string, { Amount?: string; Unit?: string }> }> }> }> = [];
+      let token: string | undefined;
+      do {
+        const r = await client.send(
+          new GetCostAndUsageCommand({
+            TimePeriod: { Start: dailyStart, End: dailyEnd },
+            Granularity: 'DAILY',
+            Metrics: ['UnblendedCost', 'UsageQuantity'],
+            Filter,
+            GroupBy: [
+              { Type: 'DIMENSION', Key: 'SERVICE' },
+              { Type: 'DIMENSION', Key: 'USAGE_TYPE' },
+            ],
+            ...(token ? { NextPageToken: token } : {}),
+          }),
+        );
+        pages.push(r);
+        token = r.NextPageToken;
+      } while (token && pages.length < 20);
+      return { ResultsByTime: pages.flatMap((p) => p.ResultsByTime ?? []) };
+    })(),
   ]);
   // Bedrock 對照(失敗不影響其他數字)。
   const bedrock = opts.bedrockRegion
@@ -491,6 +527,7 @@ export async function getRealCost(
       usageMap.set(k, cur);
     }
   }
+  const shared = sharedFromUsage(byUsageResp.ResultsByTime ?? []);
   const byUsageType = [...usageMap.values()]
     .map((u) => ({ ...u, quantity: round4(u.quantity), amountUsd: round4(u.amountUsd) }))
     // 先按金額排,金額同為 0(免費額度內)時按數量排 —— 使用者想看的是「誰在動」。
@@ -548,9 +585,86 @@ export async function getRealCost(
     byMonth,
     byDay,
     byUsageType,
+    shared,
     projectFilter: { key: projectKey, value: projectValue },
     ...(includedServices.length ? { includedServices } : {}),
     ...(bedrock ? { bedrock } : {}),
+  };
+}
+
+// ───────────────────────── 共用服務(不隨任務、不分攤)─────────────────────────
+
+/** 共用服務的類別(費用分析頁「共用服務」欄)。 */
+export type SharedCategory = 'nat' | 'uitars' | 'kbVectors' | 'storage' | 'platform';
+
+export interface SharedCost {
+  totalUsd: number;
+  /** 日期(Cost Explorer 日界線,UTC)→ 當日共用服務費用。 */
+  byDay: Record<string, number>;
+  byCategory: Array<{ key: SharedCategory; usd: number; usageTypes: Array<{ service: string; usageType: string; usd: number; quantity: number; unit: string }> }>;
+}
+
+/**
+ * 帳單的一個用量類型屬於「任務自己的費用」還是「共用服務」。
+ * 任務自己的費用已經在逐任務明細裡依實際用量算過(真機分鐘、執行容器 / 主機時數、NAT 資料量、
+ * runner 寫的 S3 請求),這裡排除,避免同一筆錢在兩處出現。
+ */
+export function classifyUsage(service: string, usageType: string): 'job' | SharedCategory {
+  const s = service.toLowerCase();
+  const u = usageType;
+  if (s.includes('device farm')) return 'job';
+  if (s.includes('gamelift')) return 'job';
+  if (s.includes('elastic container service') || /Fargate/i.test(u)) return 'job';
+  if (/NatGateway-Bytes/i.test(u)) return 'job';
+  if (/NatGateway-Hours/i.test(u)) return 'nat';
+  if (s.includes('sagemaker')) return 'uitars';
+  if (/Vectors/i.test(u)) return 'kbVectors';
+  if (s.includes('elastic compute cloud') && (/BoxUsage|EBS:VolumeUsage|EBS:SnapshotUsage/i.test(u))) return 'job';
+  if (s.includes('simple storage service')) {
+    if (/TimedStorage/i.test(u)) return 'storage';
+    if (/Requests-Tier[12]/i.test(u)) return 'job';
+  }
+  return 'platform';
+}
+
+type CeDaily = Array<{ TimePeriod?: { Start?: string }; Groups?: Array<{ Keys?: string[]; Metrics?: Record<string, { Amount?: string; Unit?: string }> }> }>;
+
+/** 從「逐日 × 服務 × 用量類型」的帳單算出共用服務的每日金額與類別明細。 */
+export function sharedFromUsage(results: CeDaily): SharedCost {
+  const byDay: Record<string, number> = {};
+  const cats = new Map<SharedCategory, Map<string, { service: string; usageType: string; usd: number; quantity: number; unit: string }>>();
+  let total = 0;
+  for (const r of results) {
+    const date = r.TimePeriod?.Start ?? '';
+    for (const g of r.Groups ?? []) {
+      const service = g.Keys?.[0] ?? '';
+      const usageType = g.Keys?.[1] ?? '';
+      const usd = Number(g.Metrics?.['UnblendedCost']?.Amount ?? '0');
+      const qty = Number(g.Metrics?.['UsageQuantity']?.Amount ?? '0');
+      const unit = g.Metrics?.['UsageQuantity']?.Unit ?? '';
+      const cat = classifyUsage(service, usageType);
+      if (cat === 'job' || !(usd > 0)) continue;
+      byDay[date] = (byDay[date] ?? 0) + usd;
+      total += usd;
+      const m = cats.get(cat) ?? new Map();
+      const k = `${service}\u0000${usageType}`;
+      const cur = m.get(k) ?? { service, usageType, usd: 0, quantity: 0, unit };
+      cur.usd += usd;
+      cur.quantity += qty;
+      m.set(k, cur);
+      cats.set(cat, m);
+    }
+  }
+  const order: SharedCategory[] = ['nat', 'uitars', 'kbVectors', 'storage', 'platform'];
+  return {
+    totalUsd: round4(total),
+    byDay: Object.fromEntries(Object.entries(byDay).map(([d, v]) => [d, round4(v)])),
+    byCategory: order
+      .filter((k) => cats.has(k))
+      .map((k) => {
+        const rows = [...cats.get(k)!.values()].map((x) => ({ ...x, usd: round4(x.usd), quantity: round4(x.quantity) })).sort((a, b) => b.usd - a.usd);
+        return { key: k, usd: round4(rows.reduce((s, x) => s + x.usd, 0)), usageTypes: rows };
+      }),
   };
 }
 

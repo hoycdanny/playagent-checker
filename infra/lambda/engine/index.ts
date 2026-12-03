@@ -1,4 +1,5 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { buildCostPlan, kbQueryCost, writeCostPlan, type KbQueryCost } from './costPlan.js';
 import { STSClient } from '@aws-sdk/client-sts';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { appCredentialsSecretName } from '../api/appCredentialsStore.js';
@@ -38,6 +39,8 @@ const TENANT_ROLE_ARN = process.env.TENANT_ROLE_ARN ?? '';
 const sts = new STSClient({ region: REGION });
 // 共用知識庫(shared/*)用引擎自身角色讀取(唯讀),不經租戶隔離角色。
 const sharedS3 = new S3Client({ region: REGION });
+/** 這次 handler 呼叫中發生的知識庫查詢費用(Lambda 一個執行環境一次只處理一個事件;handler 開頭清空)。 */
+let kbQueryLog: KbQueryCost[] = [];
 // App 憑證:engine 只讀 secret 以「列出 key 名」注入 context(值不進 context/log,見 readAppCredentialKeys)。
 const secretsClient = new SecretsManagerClient({ region: REGION });
 
@@ -383,6 +386,16 @@ async function retrieveReference(
   const blocks: string[] = [];
   for (const rec of recs) {
     if (!rec?.bedrockKbId) continue;
+    // 記下這次查詢的費用(embedding + S3 Vectors),寫進 cost-plan.json 的任務前費用。
+    let docsBytes = 0;
+    if (rec.docsPrefix) {
+      // 文件大小只用來估掃描量;讀不到就當 0(查詢請求與 embedding 費用照算)。
+      try {
+        const ls = await sharedS3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: rec.docsPrefix, MaxKeys: 1000 }));
+        docsBytes = (ls.Contents ?? []).reduce((s, o) => s + (o.Size ?? 0), 0);
+      } catch { /* 無列出權限 */ }
+    }
+    kbQueryLog.push(kbQueryCost(rec.id, rec.name, caseTask, docsBytes));
     const snippets = await retrieveFromKb(rec.bedrockKbId, caseTask).catch(() => []);
     if (snippets.length > 0) {
       blocks.push(`## ${rec.name}\n${snippets.map((s) => `- ${s}`).join('\n')}`);
@@ -406,6 +419,7 @@ export async function handler(event: EngineEvent): Promise<void> {
   // 成本護欄(Req 7):執行前解析各 Seat 生效模型的單價並固化快照。
   // Fail Closed —— 任一 Seat 模型查不到價,在任何執行花費前落 error,絕不以 $0 起跑。
   const budgetUsd = event.budgetUsd ?? DEFAULT_BUDGET_USD;
+  kbQueryLog = [];
   let snapshot: ExecutionConfigSnapshot;
   try {
     const defaults = defaultSeatSelection();
@@ -436,6 +450,25 @@ export async function handler(event: EngineEvent): Promise<void> {
     snapshot.seats.find((s) => s.seat === 'vlm')?.modelId ?? event.vlmModel;
   const seatModel = (seat: 'agent' | 'subagent'): string | undefined =>
     snapshot.seats.find((s) => s.seat === seat)?.modelId;
+
+  /**
+   * 計價計畫(cost-plan.json):單價 + 預算 + 執行資源啟動時間 + 任務前的知識庫查詢費用。
+   * runner 依它計量並執行預算閘口;API 依它算費用明細。寫入失敗不擋執行(只是看不到明細、不擋預算)。
+   */
+  const savePlan = async (startedAt: Date, extra: { instanceType?: string; keepAlive?: boolean } = {}) => {
+    try {
+      await writeCostPlan(s3, BUCKET, event.tenantId, event.jobId, buildCostPlan({
+        backend: event.backend,
+        budgetUsd,
+        models: [resolvedVlmModel, seatModel('agent'), seatModel('subagent')],
+        startedAt,
+        kbQueries: kbQueryLog,
+        ...extra,
+      }));
+    } catch (e) {
+      console.error('cost-plan 寫入失敗(不影響執行)', e);
+    }
+  };
 
   // 組裝 Knowledge/Memory 上下文(Req 9),固化供審計。失敗不擋執行。
   try {
@@ -469,6 +502,7 @@ export async function handler(event: EngineEvent): Promise<void> {
       const { url, task, network } = await resolveWebTarget(s3, BUCKET, event.tenantId, event.jobId);
       const meta = await readJobMeta(s3, BUCKET, event.tenantId, event.jobId);
       const { startWebRun } = await import('./webHost.js');
+      await savePlan(new Date());
       await startWebRun({
         tenantId: event.tenantId,
         jobId: event.jobId,
@@ -498,7 +532,8 @@ export async function handler(event: EngineEvent): Promise<void> {
       const meta = await readJobMeta(s3, BUCKET, event.tenantId, event.jobId);
       const { EmulatorHostControl } = await import('./emulatorHost.js');
       const host = new EmulatorHostControl();
-      const { instanceId } = await host.provisionHost(
+      const hostStartedAt = new Date();
+      const { instanceId, instanceType } = await host.provisionHost(
         {
           tenantId: event.tenantId,
           jobId: event.jobId,
@@ -513,6 +548,8 @@ export async function handler(event: EngineEvent): Promise<void> {
         },
         'emulator',
       );
+      // 主機開機要好幾分鐘,runner 開跑時這份早就寫好了;機型以實際起成功的為準(可能是回落機型)。
+      await savePlan(hostStartedAt, instanceType ? { instanceType } : {});
       // 記錄已起主機(供審計/回收追蹤);狀態維持 running,主機終態會覆蓋。
       await writeStatus(s3, BUCKET, event.tenantId, {
         jobId: event.jobId,
@@ -535,6 +572,7 @@ export async function handler(event: EngineEvent): Promise<void> {
       } else {
         const { startDeviceFarmRun } = await import('./deviceFarmHost.js');
         const platform = meta.platform === 'ios' ? 'ios' : 'android';
+        await savePlan(new Date());
         // engine 只起 Fargate task(不 block);讀 APK/上傳 Device Farm/開真機 session 等重活
         // 都在 task 內的 runner 做(engine 512MB/5 分撐不住數百 MB APK)。終態由 runner 寫回。
         await startDeviceFarmRun({
@@ -584,6 +622,7 @@ export async function handler(event: EngineEvent): Promise<void> {
         });
       } else {
         const { startWindowsRun } = await import('./windowsHost.js');
+        const glsStartedAt = new Date();
         const run = await startWindowsRun(
           {
             tenantId: event.tenantId,
@@ -604,6 +643,7 @@ export async function handler(event: EngineEvent): Promise<void> {
         );
         // 使用者要求超過一小時、但保活沒有啟動時要說出來。不說的話畫面上寫著「最長 60 分鐘」
         // 而使用者選的是 6 小時,看起來像設定沒生效 —— 其實是這個部署還沒有保活 task。
+        await savePlan(glsStartedAt, run.keepAlive ? { keepAlive: true } : {});
         const askedMinutes = (meta.maxHours ?? 1) * 60;
         const note = run.keepAlive
           ? '(長時保活已啟動)'

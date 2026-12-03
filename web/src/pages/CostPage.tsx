@@ -56,17 +56,29 @@ interface TaskCostRow {
   modelUsd: number;
   deviceUsd: number;
   deviceMinutes: number;
+  /** 執行環境(Fargate / EC2 / GameLift)。舊版 API 沒有 → 0。 */
+  runtimeUsd?: number;
+  /** 資料:知識庫查詢 + 網路(NAT)+ S3 請求。 */
+  dataUsd?: number;
   totalUsd: number;
   estimated?: boolean;
+}
+
+type SharedCategory = 'nat' | 'uitars' | 'kbVectors' | 'storage' | 'platform';
+interface SharedCost {
+  totalUsd: number;
+  byDay: Record<string, number>;
+  byCategory: Array<{ key: SharedCategory; usd: number; usageTypes: Array<{ service: string; usageType: string; usd: number; quantity: number; unit: string }> }>;
 }
 
 interface DailyCost {
   from: string;
   to: string;
-  days: Array<{ date: string; totalUsd: number; modelUsd: number; deviceUsd: number; runs: number; byApp: Record<string, number> }>;
+  days: Array<{ date: string; totalUsd: number; modelUsd: number; deviceUsd: number; runtimeUsd?: number; dataUsd?: number; sharedUsd?: number | null; runs: number; byApp: Record<string, number> }>;
   tasks?: TaskCostRow[];
-  byApp: Array<{ appId: string; totalUsd: number; modelUsd: number; deviceUsd: number; deviceMinutes: number; runs: number }>;
-  totals: { totalUsd: number; modelUsd: number; deviceUsd: number; deviceMinutes: number; runs: number };
+  byApp: Array<{ appId: string; totalUsd: number; modelUsd: number; deviceUsd: number; runtimeUsd?: number; dataUsd?: number; deviceMinutes: number; runs: number }>;
+  totals: { totalUsd: number; modelUsd: number; deviceUsd: number; runtimeUsd?: number; dataUsd?: number; sharedUsd?: number | null; deviceMinutes: number; runs: number };
+  shared?: SharedCost | null;
   deviceDataAvailable: boolean;
   unattributed?: { deviceUsd: number; deviceMinutes: number; sessions: number };
   pricing: { deviceFarmUsdPerMinute: number };
@@ -75,9 +87,28 @@ interface CostResponse { real: RealCost; estimated: EstimatedCost; daily?: Daily
 
 const T = {
   intro: [
-    '依天、依測試的應用統計測試花費。每次測試的費用 = AI 模型費用(token × 單價)+ Device Farm 真機實際計量分鐘 × US$0.17。',
-    'Testing spend by day and by app under test. Each run = AI model cost (tokens × price) + Device Farm metered device minutes × US$0.17.', '依天、依测试的应用统计测试花费。每次测试的费用 = AI 模型费用(token × 单价)+ Device Farm 真机实际计量分钟 × US$0.17。', '日別・テスト対象アプリ別のテスト費用を集計します。1 回のテストの費用 = AI モデル費用(トークン × 単価)+ Device Farm 実機の実測分数 × US$0.17。', '일별·테스트 대상 앱별 테스트 비용을 집계합니다. 한 번의 테스트 비용 = AI 모델 비용(토큰 × 단가) + Device Farm 실제 기기의 실측 분 × US$0.17.',
+    '依天、依測試的應用統計測試花費。每次測試的費用 = AI 模型 + Device Farm 真機計量分鐘 + 執行環境(Fargate / EC2 / GameLift)+ 資料(網路、S3 請求、知識庫查詢)。平台共用服務另列一欄,不分攤到測試。',
+    'Testing spend by day and by app under test. Each run = AI models + Device Farm metered minutes + runtime (Fargate / EC2 / GameLift) + data (network, S3 requests, knowledge-base queries). Shared platform services are a separate column and are not split into runs.', '依天、依测试的应用统计测试花费。每次测试的费用 = AI 模型 + Device Farm 真机计量分钟 + 执行环境(Fargate / EC2 / GameLift)+ 数据(网络、S3 请求、知识库查询)。平台共用服务另列一栏,不分摊到测试。', '日別・テスト対象アプリ別のテスト費用を集計します。1 回のテストの費用 = AI モデル + Device Farm 実機の計測分数 + 実行環境(Fargate / EC2 / GameLift)+ データ(ネットワーク、S3 リクエスト、ナレッジベース検索)。プラットフォーム共通サービスは別の列に表示し、テストには配分しません。', '일별·테스트 대상 앱별 테스트 비용을 집계합니다. 한 번의 테스트 비용 = AI 모델 + Device Farm 실기기 계량 분 + 실행 환경(Fargate / EC2 / GameLift) + 데이터(네트워크, S3 요청, 지식 베이스 조회). 플랫폼 공용 서비스는 별도 열로 표시하며 테스트에 배분하지 않습니다.',
   ],
+  runtime: ['執行環境', 'Runtime', '执行环境', '実行環境', '실행 환경'],
+  data: ['網路與資料', 'Network & data', '网络与数据', 'ネットワークとデータ', '네트워크·데이터'],
+  shared: ['共用服務', 'Shared services', '共用服务', '共用サービス', '공용 서비스'],
+  sharedSub: ['AWS 帳單,不分攤', 'AWS bill, not split', 'AWS 账单,不分摊', 'AWS 請求、配分なし', 'AWS 청구, 배분 안 함'],
+  sharedNA: ['無法讀取', 'Unavailable', '无法读取', '取得不可', '읽을 수 없음'],
+  colRuntime: ['執行環境', 'Runtime', '执行环境', '実行環境', '실행 환경'],
+  colData: ['網路與資料', 'Network & data', '网络与数据', 'ネットワーク・データ', '네트워크·데이터'],
+  colShared: ['共用服務', 'Shared', '共用服务', '共用サービス', '공용 서비스'],
+  sharedTitle: ['共用服務(不隨測試、不分攤)', 'Shared services (not per run, not split)', '共用服务(不随测试、不分摊)', '共用サービス(テストごとではなく、配分なし)', '공용 서비스(테스트별 아님, 배분 안 함)'],
+  sharedHint: [
+    '平台一直開著的服務,不管跑幾次測試都會收費,所以不算進任何一次測試或預算。金額取自 AWS Cost Explorer 實際帳單(約晚 24 小時,日期為 UTC)。',
+    'Always-on platform services billed regardless of how many runs you do, so they are not counted in any run or budget. Amounts come from the actual AWS Cost Explorer bill (about 24 h delay, UTC days).', '平台一直开着的服务,不管跑几次测试都会收费,所以不算进任何一次测试或预算。金额取自 AWS Cost Explorer 实际账单(约晚 24 小时,日期为 UTC)。', 'テスト回数に関係なく課金される常時稼働のサービスのため、どのテストにも予算にも含めません。金額は AWS Cost Explorer の実際の請求から取得しています(約 24 時間遅れ、日付は UTC)。', '테스트 횟수와 관계없이 과금되는 상시 가동 서비스이므로 어떤 테스트나 예산에도 포함하지 않습니다. 금액은 AWS Cost Explorer 실제 청구에서 가져옵니다(약 24시간 지연, 날짜는 UTC).',
+  ],
+  sh_nat: ['NAT Gateway 時數', 'NAT Gateway hours', 'NAT Gateway 时数', 'NAT Gateway の時間料金', 'NAT Gateway 시간 요금'],
+  sh_uitars: ['UI-TARS 常駐 GPU(SageMaker)', 'UI-TARS always-on GPU (SageMaker)', 'UI-TARS 常驻 GPU(SageMaker)', 'UI-TARS 常時稼働 GPU(SageMaker)', 'UI-TARS 상시 GPU(SageMaker)'],
+  sh_kbVectors: ['知識庫向量(S3 Vectors 儲存、寫入與查詢)', 'Knowledge-base vectors (S3 Vectors storage, writes and queries)', '知识库向量(S3 Vectors 存储、写入与查询)', 'ナレッジベースのベクトル(S3 Vectors の保存・書き込み・検索)', '지식 베이스 벡터(S3 Vectors 저장·쓰기·조회)'],
+  sh_storage: ['檔案儲存(S3 月費:App 檔、截圖、影片、報告)', 'File storage (S3 monthly: app files, screenshots, video, reports)', '文件存储(S3 月费:App 文件、截图、视频、报告)', 'ファイル保存(S3 月額:アプリ、スクリーンショット、動画、レポート)', '파일 저장(S3 월 요금: 앱 파일, 스크린샷, 영상, 보고서)'],
+  sharedBedrockNote: ['知識庫建立索引時的文件 embedding 走 Amazon Bedrock,屬帳號共用帳單,見「AWS 帳單」分頁的 Bedrock 對照。', 'Document embedding during knowledge-base indexing runs on Amazon Bedrock, which is billed account-wide; see the Bedrock section of the AWS bill tab.', '知识库建立索引时的文件 embedding 走 Amazon Bedrock,属账号共用账单,见“AWS 账单”分页的 Bedrock 对照。', 'ナレッジベースのインデックス作成時の文書埋め込みは Amazon Bedrock で行われ、アカウント共通の請求になります。「AWS 請求」タブの Bedrock 欄を参照してください。', '지식 베이스 인덱싱 시 문서 임베딩은 Amazon Bedrock에서 실행되며 계정 공용 청구입니다. "AWS 청구" 탭의 Bedrock 항목을 참고하세요.'],
+  sh_platform: ['平台服務(Lambda、API、CloudFront、資料庫、日誌等)', 'Platform (Lambda, API, CloudFront, database, logs, …)', '平台服务(Lambda、API、CloudFront、数据库、日志等)', 'プラットフォーム(Lambda、API、CloudFront、データベース、ログなど)', '플랫폼(Lambda, API, CloudFront, 데이터베이스, 로그 등)'],
   tabTest: ['測試費用(依應用)', 'Testing cost (by app)', '测试费用(依应用)', 'テスト費用(アプリ別)', '테스트 비용(앱별)'],
   tabReal: ['AWS 帳單(實際)', 'AWS bill (actual)', 'AWS 账单(实际)', 'AWS 請求(実績)', 'AWS 청구(실제)'],
   range: ['區間', 'Range', '区间', '期間', '기간'],
@@ -133,8 +164,8 @@ const T = {
   colQty: ['數量', 'Quantity', '数量', '数量', '수량'],
   colUnit: ['單位', 'Unit', '单位', '単位', '단위'],
   method: [
-    '計算方式:模型費用以每次任務的 token 用量 × 官方單價估算;真機費用取 Device Farm 每個 session 的實際計量分鐘(session 由任務建立,名稱帶任務編號),× US$0.17/分鐘。日期以台北時間、任務建立時間為準。不含 Fargate、S3、API 等基礎設施(見「AWS 帳單」分頁)。',
-    'Method: model cost = tokens per run × list price; device cost = each Device Farm session’s actual metered minutes (sessions are named after the run) × US$0.17/min. Days use Taipei time of run creation. Infrastructure (Fargate, S3, API) is excluded — see the AWS bill tab.', '计算方式:模型费用以每次任务的 token 用量 × 官方单价估算;真机费用取 Device Farm 每个 session 的实际计量分钟(session 由任务创建,名称带任务编号),× US$0.17/分钟。日期以台北时间、任务创建时间为准。不含 Fargate、S3、API 等基础设施(见「AWS 账单」分页)。', '計算方法:モデル費用は 1 回のタスクあたりのトークン使用量 × 公式単価で推定します。実機費用は Device Farm の各セッションの実測分数(セッションはタスクが作成し、名前にタスク番号を含む)× US$0.17/分です。日付はタスク作成時刻の台北時間基準です。Fargate、S3、API などのインフラは含みません(「AWS 請求」タブを参照)。', '계산 방법: 모델 비용은 작업당 토큰 사용량 × 공식 단가로 추정합니다. 기기 비용은 Device Farm 각 세션의 실측 분(세션은 작업이 생성하며 이름에 작업 번호 포함) × US$0.17/분입니다. 날짜는 작업 생성 시각의 타이베이 시간 기준입니다. Fargate, S3, API 등 인프라는 포함하지 않습니다(\'AWS 청구\' 탭 참조).',
+    '計算方式:模型 = 每次測試的 token × 官方單價;真機 = Device Farm 每個 session 的 AWS 計量分鐘(session 名稱帶任務編號)× US$0.17/分鐘;執行環境 = 啟動到結束的時間 × 官方時薪(Fargate / EC2 按秒計、最低 1 分鐘);網路與資料 = 執行器量到的 NAT 流量、S3 請求次數與知識庫查詢 × 官方單價。計量功能上線前的舊測試只有時間估算。測試費用的日期以台北時間、任務建立時間為準;共用服務來自 AWS 帳單,日期為 UTC,所以同一天的兩欄可能差幾小時。',
+    'Method: models = tokens per run × list price; device = each Device Farm session’s AWS metered minutes (sessions are named after the run) × US$0.17/min; runtime = start-to-end time × official hourly rate (Fargate / EC2 bill per second, 1-minute minimum); network & data = NAT traffic, S3 requests and knowledge-base queries measured by the runner × list price. Runs from before cost metering only have a time-based estimate. Run costs use the Taipei date of run creation; shared services come from the AWS bill on UTC days, so the two columns of the same day can be a few hours apart.', '计算方式:模型 = 每次测试的 token × 官方单价;真机 = Device Farm 每个 session 的 AWS 计量分钟(session 名称带任务编号)× US$0.17/分钟;执行环境 = 启动到结束的时间 × 官方时薪(Fargate / EC2 按秒计、最低 1 分钟);网络与数据 = 执行器量到的 NAT 流量、S3 请求次数与知识库查询 × 官方单价。计量功能上线前的旧测试只有时间估算。测试费用的日期以台北时间、任务创建时间为准;共用服务来自 AWS 账单,日期为 UTC,所以同一天的两栏可能差几小时。', '計算方法:モデル = テストごとのトークン × 公式単価、実機 = Device Farm 各セッションの AWS 計測分数(セッション名にタスク番号を含む)× US$0.17/分、実行環境 = 起動から終了までの時間 × 公式の時間単価(Fargate / EC2 は秒単位課金・最低 1 分)、ネットワークとデータ = ランナーが計測した NAT 通信量・S3 リクエスト数・ナレッジベース検索 × 公式単価。費用計測の導入前のテストは時間による推定のみです。テスト費用の日付はタスク作成時刻の台北時間、共用サービスは AWS 請求の UTC 日付のため、同じ日の 2 列は数時間ずれることがあります。', '계산 방법: 모델 = 테스트별 토큰 × 공식 단가, 실기기 = Device Farm 각 세션의 AWS 계량 분(세션 이름에 작업 번호 포함) × US$0.17/분, 실행 환경 = 시작~종료 시간 × 공식 시간 요금(Fargate / EC2는 초 단위, 최소 1분), 네트워크·데이터 = 러너가 측정한 NAT 트래픽·S3 요청 수·지식 베이스 조회 × 공식 단가. 비용 계량 도입 전의 테스트는 시간 기반 추정만 있습니다. 테스트 비용 날짜는 작업 생성 시각의 타이베이 시간, 공용 서비스는 AWS 청구의 UTC 날짜이므로 같은 날의 두 열이 몇 시간 어긋날 수 있습니다.',
   ],
   deviceMissing: ['無法讀取 Device Farm 用量,真機費用暫未計入。', 'Device Farm usage could not be read; device cost is not included.', '无法读取 Device Farm 用量,真机费用暂未计入。', 'Device Farm の使用量を読み取れないため、実機費用は含まれていません。', 'Device Farm 사용량을 읽을 수 없어 기기 비용이 포함되지 않았습니다.'],
   unattributed: ['另有 {n} 個非任務的 Device Farm session(手動測試等)共 {m} 分鐘、{usd},不歸屬任何應用(僅管理員可見)。', '{n} non-run Device Farm session(s) (manual tests etc.) used {m} min, {usd}; not attributed to any app (admins only).', '另有 {n} 个非任务的 Device Farm session(手动测试等)共 {m} 分钟、{usd},不归属任何应用(仅管理员可见)。', 'このほか、タスクに属さない Device Farm セッション(手動テストなど)が {n} 件あり、合計 {m} 分、{usd}。どのアプリにも帰属しません(管理者のみ表示)。', '이 외에 작업에 속하지 않는 Device Farm 세션(수동 테스트 등) {n}개가 총 {m}분, {usd} 사용되었으며 어느 앱에도 귀속되지 않습니다(관리자에게만 표시).'],
@@ -216,8 +247,16 @@ export default function CostPage() {
     const apps = appFilter === 'all' ? daily.byApp : daily.byApp.filter((a) => a.appId === appFilter);
     const ids = new Set(apps.map((a) => a.appId));
     const totals = apps.reduce(
-      (s, a) => ({ totalUsd: s.totalUsd + a.totalUsd, modelUsd: s.modelUsd + a.modelUsd, deviceUsd: s.deviceUsd + a.deviceUsd, deviceMinutes: s.deviceMinutes + a.deviceMinutes, runs: s.runs + a.runs }),
-      { totalUsd: 0, modelUsd: 0, deviceUsd: 0, deviceMinutes: 0, runs: 0 },
+      (s, a) => ({
+        totalUsd: s.totalUsd + a.totalUsd,
+        modelUsd: s.modelUsd + a.modelUsd,
+        deviceUsd: s.deviceUsd + a.deviceUsd,
+        runtimeUsd: s.runtimeUsd + (a.runtimeUsd ?? 0),
+        dataUsd: s.dataUsd + (a.dataUsd ?? 0),
+        deviceMinutes: s.deviceMinutes + a.deviceMinutes,
+        runs: s.runs + a.runs,
+      }),
+      { totalUsd: 0, modelUsd: 0, deviceUsd: 0, runtimeUsd: 0, dataUsd: 0, deviceMinutes: 0, runs: 0 },
     );
     const rows = daily.days.map((d) => {
       const byApp = Object.fromEntries(Object.entries(d.byApp).filter(([k]) => ids.has(k)));
@@ -234,9 +273,13 @@ export default function CostPage() {
   const typeSeries: StackSeries[] = [
     { key: 'model', label: tx('model', lang), color: SERIES_COLORS[0]! },
     { key: 'device', label: tx('device', lang), color: SERIES_COLORS[2]! },
+    { key: 'runtime', label: tx('runtime', lang), color: SERIES_COLORS[1]! },
+    { key: 'data', label: tx('data', lang), color: SERIES_COLORS[3]! },
   ];
   // 依費用類型堆疊只在「全部應用」時精確(每日模型/真機拆分是全應用彙總)。
-  const typeValues = (daily?.days ?? []).map((d) => ({ model: d.modelUsd, device: d.deviceUsd }));
+  const typeValues = (daily?.days ?? []).map((d) => ({ model: d.modelUsd, device: d.deviceUsd, runtime: d.runtimeUsd ?? 0, data: d.dataUsd ?? 0 }));
+  const shared = daily?.shared ?? null;
+  const sharedTotal = daily?.totals.sharedUsd;
 
   const realServices = useMemo(() => {
     const totals = new Map<string, number>();
@@ -290,8 +333,18 @@ export default function CostPage() {
               <div className="cost__kpi cost__kpi--main"><span>{tx('total', lang)}</span><strong>{usd(view.totals.totalUsd)}</strong><small>{daily.from} ~ {daily.to}</small></div>
               <div className="cost__kpi"><span>{tx('model', lang)}</span><strong>{usd(view.totals.modelUsd)}</strong></div>
               <div className="cost__kpi"><span>{tx('device', lang)}</span><strong>{usd(view.totals.deviceUsd)}</strong><small>{tx('minutes', lang).replace('{n}', view.totals.deviceMinutes.toFixed(1))}</small></div>
+              <div className="cost__kpi"><span>{tx('runtime', lang)}</span><strong>{usd(view.totals.runtimeUsd)}</strong></div>
+              <div className="cost__kpi"><span>{tx('data', lang)}</span><strong>{usd(view.totals.dataUsd)}</strong></div>
               <div className="cost__kpi"><span>{tx('runs', lang)}</span><strong>{view.totals.runs}</strong></div>
               <div className="cost__kpi"><span>{tx('perRun', lang)}</span><strong>{view.totals.runs ? usd(view.totals.totalUsd / view.totals.runs) : '—'}</strong></div>
+              {/* 共用服務:不隨任務、不分攤,所以不算在「區間總費用」裡;只在全部應用時顯示。 */}
+              {appFilter === 'all' && (
+                <div className="cost__kpi cost__kpi--shared">
+                  <span>{tx('shared', lang)}</span>
+                  <strong>{typeof sharedTotal === 'number' ? usd(sharedTotal) : tx('sharedNA', lang)}</strong>
+                  <small>{tx('sharedSub', lang)}</small>
+                </div>
+              )}
             </div>
             {!daily.deviceDataAvailable && <p className="cost__note cost__note--warn" role="status">{tx('deviceMissing', lang)}</p>}
 
@@ -324,6 +377,8 @@ export default function CostPage() {
                         <th scope="col" className="num">{tx('colMinutes', lang)}</th>
                         <th scope="col" className="num">{tx('colModel', lang)}</th>
                         <th scope="col" className="num">{tx('colDevice', lang)}</th>
+                        <th scope="col" className="num">{tx('colRuntime', lang)}</th>
+                        <th scope="col" className="num">{tx('colData', lang)}</th>
                         <th scope="col" className="num">{tx('colTotal', lang)}</th>
                         <th scope="col" className="num">{tx('colAvg', lang)}</th>
                         <th scope="col">{tx('colShare', lang)}</th>
@@ -344,6 +399,8 @@ export default function CostPage() {
                             <td className="num">{a.deviceMinutes.toFixed(1)}</td>
                             <td className="num">{usd(a.modelUsd)}</td>
                             <td className="num">{usd(a.deviceUsd)}</td>
+                            <td className="num">{usd(a.runtimeUsd ?? 0)}</td>
+                            <td className="num">{usd(a.dataUsd ?? 0)}</td>
                             <td className="num"><strong>{usd(a.totalUsd)}</strong></td>
                             <td className="num">{a.runs ? usd(a.totalUsd / a.runs) : '—'}</td>
                             <td>
@@ -380,6 +437,8 @@ export default function CostPage() {
                         <th scope="col" className="num">{tx('colMinutes', lang)}</th>
                         <th scope="col" className="num">{tx('colModel', lang)}</th>
                         <th scope="col" className="num">{tx('colDevice', lang)}</th>
+                        <th scope="col" className="num">{tx('colRuntime', lang)}</th>
+                        <th scope="col" className="num">{tx('colData', lang)}</th>
                         <th scope="col" className="num">{tx('colTotal', lang)}</th>
                       </tr>
                     </thead>
@@ -404,6 +463,8 @@ export default function CostPage() {
                             {r.estimated && <small> {tx('estTag', lang)}</small>}
                           </td>
                           <td className="num">{usd(r.deviceUsd)}</td>
+                          <td className="num">{usd(r.runtimeUsd ?? 0)}</td>
+                          <td className="num">{usd(r.dataUsd ?? 0)}</td>
                           <td className="num"><strong>{usd(r.totalUsd)}</strong></td>
                         </tr>
                       ))}
@@ -430,11 +491,14 @@ export default function CostPage() {
                       <th scope="col" className="num">{tx('colRuns', lang)}</th>
                       {appFilter === 'all' && <th scope="col" className="num">{tx('colModel', lang)}</th>}
                       {appFilter === 'all' && <th scope="col" className="num">{tx('colDevice', lang)}</th>}
+                      {appFilter === 'all' && <th scope="col" className="num">{tx('colRuntime', lang)}</th>}
+                      {appFilter === 'all' && <th scope="col" className="num">{tx('colData', lang)}</th>}
                       <th scope="col" className="num">{tx('colTotal', lang)}</th>
+                      {appFilter === 'all' && <th scope="col" className="num" title={tx('sharedHint', lang)}>{tx('colShared', lang)}</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {[...view.rows].reverse().filter((r) => r.total > 0).map((row) => {
+                    {[...view.rows].reverse().filter((r) => r.total > 0 || (appFilter === 'all' && (daily.days.find((x) => x.date === r.date)?.sharedUsd ?? 0) > 0)).map((row) => {
                       const d = daily.days.find((x) => x.date === row.date)!;
                       return (
                         <tr key={d.date}>
@@ -442,7 +506,12 @@ export default function CostPage() {
                           <td className="num">{appFilter === 'all' ? d.runs : '—'}</td>
                           {appFilter === 'all' && <td className="num">{usd(d.modelUsd)}</td>}
                           {appFilter === 'all' && <td className="num">{usd(d.deviceUsd)}</td>}
+                          {appFilter === 'all' && <td className="num">{usd(d.runtimeUsd ?? 0)}</td>}
+                          {appFilter === 'all' && <td className="num">{usd(d.dataUsd ?? 0)}</td>}
                           <td className="num"><strong>{usd(row.total)}</strong></td>
+                          {appFilter === 'all' && (
+                            <td className="num cost__shared-cell">{typeof d.sharedUsd === 'number' ? usd(d.sharedUsd) : '—'}</td>
+                          )}
                         </tr>
                       );
                     })}
@@ -450,6 +519,47 @@ export default function CostPage() {
                 </table>
               </div>
             </details>
+
+            {/* 共用服務:平台一直開著的費用(AWS 實際帳單),不算進任何一次測試或預算。 */}
+            {appFilter === 'all' && (
+              <div className="cost__card">
+                <h2 className="cost__section-title">
+                  {tx('sharedTitle', lang)}{shared ? ` · ${usd(shared.totalUsd)}` : ''}
+                </h2>
+                <p className="cost__muted">{tx('sharedHint', lang)}</p>
+                {shared && shared.byCategory.length > 0 ? (
+                  <div className="cost__table-wrap">
+                    <table className="cost__table">
+                      <thead>
+                        <tr>
+                          <th scope="col">{tx('colShared', lang)}</th>
+                          <th scope="col">{tx('colUsageType', lang)}</th>
+                          <th scope="col" className="num">{tx('colTotal', lang)}</th>
+                        </tr>
+                      </thead>
+                      {shared.byCategory.map((c) => (
+                        <tbody key={c.key}>
+                          <tr className="cost__shared-cat">
+                            <th scope="rowgroup" colSpan={2}>{tx(`sh_${c.key}` as keyof typeof T, lang)}</th>
+                            <td className="num"><strong>{usd(c.usd)}</strong></td>
+                          </tr>
+                          {c.usageTypes.slice(0, 8).map((u) => (
+                            <tr key={`${u.service}-${u.usageType}`}>
+                              <td className="cost__muted cost__ellipsis" title={u.service}>{u.service}</td>
+                              <td className="cost__mono" title={`${u.quantity.toLocaleString()} ${u.unit}`}>{u.usageType}</td>
+                              <td className="num">{usd(u.usd)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      ))}
+                    </table>
+                  </div>
+                ) : (
+                  <p className="cost__muted">{shared ? tx('noData', lang) : tx('unavailable', lang)}</p>
+                )}
+                <p className="cost__muted">{tx('sharedBedrockNote', lang)}</p>
+              </div>
+            )}
 
             {data?.estimated && data.estimated.byModel.length > 0 && (
               <div className="cost__card">

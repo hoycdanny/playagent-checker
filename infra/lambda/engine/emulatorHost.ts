@@ -118,7 +118,7 @@ export class EmulatorHostControl implements HostControl {
   async provisionHost(
     spec: EmulatorAcquireSpec,
     _kind: ProvisionedKind,
-  ): Promise<{ instanceId: string; endpoint: string }> {
+  ): Promise<{ instanceId: string; endpoint: string; instanceType?: string }> {
     if (!SUBNET_ID || !SG_ID || !HOST_PROFILE_ARN) {
       throw new Error(
         'emulator 主機環境未配置(需 DEVICE_SUBNET_ID / EMULATOR_HOST_SG_ID / EMULATOR_HOST_PROFILE_ARN)',
@@ -213,7 +213,8 @@ export class EmulatorHostControl implements HostControl {
         const instanceId = res.Instances?.[0]?.InstanceId;
         if (!instanceId) throw new Error('RunInstances 未回傳 instanceId');
         if (si > 0) console.log(`emulator: ${subnetId} 起機成功(前面的子網容量不足)`);
-        return { instanceId, endpoint: `ec2:${instanceId}` };
+        // instanceType:實際起成功的機型(可能是回落機型),任務費用依它計價。
+        return { instanceId, endpoint: `ec2:${instanceId}`, instanceType };
       } catch (err) {
         if (!isCapacityError(err)) throw err;
         // 錯誤訊息要說出「哪個機型在哪個子網失敗」。只寫機型的話,看到「全部無容量」

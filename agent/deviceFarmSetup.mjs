@@ -164,7 +164,7 @@ export async function downloadArtifactToTmp(s3, bucket, key, platform) {
  * 上傳本地暫存 app 檔到專案(串流 PUT,不整包進記憶體);同內容已上傳則複用。
  * @param artifact { path, sha256, size } 來自 downloadArtifactToTmp
  */
-export async function uploadAppFromFile(projectArn, artifact, fileStem, platform, client) {
+export async function uploadAppFromFile(projectArn, artifact, fileStem, platform, client, onS3Bytes) {
   const type = appUploadType(platform);
   const ext = platform === 'ios' ? '.ipa' : '.apk';
   const fileName = `${fileStem}.${artifact.sha256.slice(0, 6)}${ext}`;
@@ -190,6 +190,8 @@ export async function uploadAppFromFile(projectArn, artifact, fileStem, platform
     },
   });
   if (!resp.ok) throw new Error(`上傳 PUT 失敗: ${resp.status}`);
+  // 上傳網址是同區的 S3 → 走 VPC 的 S3 Gateway Endpoint,不經 NAT(費用計量要扣掉這段流量)。
+  try { onS3Bytes?.(artifact.size); } catch { /* ignore */ }
 
   for (let i = 0; i < 90; i++) {
     await sleep(2000);
@@ -311,6 +313,7 @@ export async function setupDeviceFarmSession(deps, params) {
 
   await phase('download');
   const artifact = await downloadArtifactToTmp(s3, params.bucket, params.artifactKey, platform);
+  try { params.onS3Bytes?.(artifact.size); } catch { /* ignore */ }
   // 若下載回來的是 XAPK / split bundle(Android 專用),先合併成單一 universal APK 再上傳,
   // 否則 Device Farm 的 aapt badging 會失敗(ANDROID_APP_AAPT_DEBUG_BADGING_FAILED)。
   // 合併後改用合併檔上傳;原始 XAPK 與合併檔都在 finally 清掉。
@@ -360,7 +363,7 @@ export async function setupDeviceFarmSession(deps, params) {
   try {
     await phase('upload', { sizeMB: uploadArtifact.size ? Math.round(uploadArtifact.size / 1024 / 1024) : undefined });
     const projectArn = await getOrCreateProject(projectName, dfClient);
-    const appArn = await uploadAppFromFile(projectArn, uploadArtifact, params.appId, platform, dfClient);
+    const appArn = await uploadAppFromFile(projectArn, uploadArtifact, params.appId, platform, dfClient, params.onS3Bytes);
     await phase('device', { deviceStatus: 'PENDING' });
     const session = await createSession(dfClient, {
       projectArn,

@@ -86,6 +86,19 @@ import { generateInsights } from './report/insights.js';
 import { GEN_LOCALES, cacheSuffix, parseGenLocale, type GenLocale } from './genLocale.js';
 import { CATALOG, modelsForSeat, type Seat, type Channel, type CoordSystem } from './modelCatalog.js';
 import { isPriceable, resolvePrice } from './pricing.js';
+import { buildEstimate, loadJobCost } from './jobCost.js';
+
+/** 只讀 job.json 的 backend(費用路由判斷要不要查 Device Farm);找不到任務回 null。 */
+async function readJobJsonBackend(s3: import('@aws-sdk/client-s3').S3Client, bucket: string, tenantId: string, jobId: string): Promise<string | null> {
+  try {
+    const { GetObjectCommand } = await import('@aws-sdk/client-s3');
+    const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: `tenants/${tenantId}/jobs/${jobId}/job.json` }));
+    const j = JSON.parse((await r.Body?.transformToString()) ?? '{}') as { backend?: string };
+    return j.backend ?? 'unknown';
+  } catch {
+    return null;
+  }
+}
 import type { ScannedModel } from './modelScan.js';
 import { MODEL_SEATS, validSeatsFor, type ModelSeat, type ModelAdminConfig, type ModelAdminEntry } from './modelAdminStore.js';
 import type { DraftAcceptanceItem, DraftOptions } from './draft.js';
@@ -1078,6 +1091,27 @@ export async function handleRequest(
         return json(200, trend);
       }
 
+      case 'GET /cost/estimate': {
+        // 提交表單的費用預估:執行環境官方費率 + 這個 App 最近 20 次同執行環境任務的實際總額。
+        const backend = req.query?.['backend'] ?? '';
+        const appId = req.query?.['app'] ?? '';
+        if (!['devicefarm', 'web', 'emulator', 'windows'].includes(backend)) return json(400, { error: 'backend 不正確' });
+        const s3 = await deps.getTenantS3(tenant.tenantId);
+        const { items: tasks } = await listJobs(s3, deps.bucket, tenant.tenantId, verdictOpts(deps, s3, tenant.tenantId));
+        const TERMINAL_STATES = new Set(['pass', 'fail', 'error', 'cancelled', 'budget_exceeded', 'dead']);
+        const recent = tasks
+          .filter((t) => t.backend === backend && (!appId || t.appId === appId) && TERMINAL_STATES.has(t.state))
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .slice(0, 20);
+        const deviceSessions = backend === 'devicefarm' && recent.length && deps.listDeviceSessions
+          ? await deps.listDeviceSessions().catch(() => null)
+          : null;
+        const views = (await Promise.all(recent.map((t) =>
+          loadJobCost(s3, deps.bucket, tenant.tenantId, t.jobId, { withStorage: false, deviceSessions }).catch(() => null),
+        ))).filter((v): v is NonNullable<typeof v> => v !== null);
+        return json(200, buildEstimate(backend, appId, views));
+      }
+
       case 'GET /cost': {
         // 費用分析(方案 C):AWS 真實成本(Cost Explorer)+ 系統內任務估算成本對照。
         // 估算成本:由本租戶任務清單彙整(依應用/模型/月)。
@@ -1091,9 +1125,24 @@ export async function handleRequest(
         ]);
         const estimated = aggregateEstimatedCost(tasks);
         const rawDays = Number(req.query?.['days']);
+        const nDays = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(366, rawDays) : 30;
+        // 區間內每個任務的執行環境 + 資料費用(cost-plan / usage;舊任務以時間估算)。模型與真機分鐘
+        // 沿用既有算法(billableSpendUsd、Device Farm 計量分鐘),這裡只補「其餘」避免重複計算。
+        const sinceMs = Date.now() - (nDays + 1) * 86_400_000;
+        const inWindow = tasks.filter((t) => Date.parse(t.createdAt) >= sinceMs);
+        const extra = new Map<string, { runtimeUsd: number; dataUsd: number }>();
+        for (let i = 0; i < inWindow.length; i += 16) {
+          await Promise.all(inWindow.slice(i, i + 16).map(async (t) => {
+            const v = await loadJobCost(s3, deps.bucket, tenant.tenantId, t.jobId, { withStorage: false, deviceSessions: null }).catch(() => null);
+            if (!v) return;
+            const sum = (cats: string[]) => v.lines.filter((l) => cats.includes(l.category)).reduce((s, l) => s + l.usd, 0);
+            extra.set(t.jobId, { runtimeUsd: sum(['runtime']), dataUsd: sum(['kb', 'network', 'requests']) });
+          }));
+        }
         const daily = buildDailyCost(tasks, sessions, {
-          days: Number.isFinite(rawDays) && rawDays > 0 ? rawDays : 30,
+          days: nDays,
           includeUnattributed: isAdmin(req.claims),
+          extra,
         });
 
         // 真實成本:呼叫 Cost Explorer(可能未啟用/無權限/未注入)——失敗時回 available:false,
@@ -1133,6 +1182,13 @@ export async function handleRequest(
             note: 'Cost Explorer 未設定',
           };
         }
+
+        // 共用服務欄:Cost Explorer 實際帳單中「不屬於任何任務」的部分(NAT 時數、UI-TARS、知識庫向量、
+        // 儲存、Lambda/API/CloudFront 等),逐日放進同一張表。讀不到帳單時為 null(前端顯示「無法讀取」)。
+        const shared = real.available ? (real.shared ?? null) : null;
+        for (const d of daily.days) d.sharedUsd = shared ? (shared.byDay[d.date] ?? 0) : null;
+        daily.totals.sharedUsd = shared ? Math.round(daily.days.reduce((s, d) => s + (d.sharedUsd ?? 0), 0) * 100) / 100 : null;
+        daily.shared = shared;
 
         return json(200, { real, estimated, daily });
       }
@@ -2010,6 +2066,22 @@ export async function handleRequest(
             latest: mediaMatch[2] === 'audio' ? 1 : 2,
           });
           return json(200, res);
+        }
+        // 動態路由:GET /tasks/{id}/cost(費用明細:模型 / 執行環境 / 真機 / 知識庫 / 網路 / S3 請求 / 儲存)
+        const costMatch = req.method === 'GET' && /^\/tasks\/([^/]+)\/cost$/.exec(req.path);
+        if (costMatch) {
+          const jobId = costMatch[1]!;
+          if (!isValidJobId(jobId)) return json(400, { error: 'jobId 格式不正確' });
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          // 真機分鐘只對 Device Farm 任務需要;列 session 是帳號層 API(慢),其他執行環境不叫。
+          const job = await readJobJsonBackend(s3, deps.bucket, tenant.tenantId, jobId);
+          if (!job) return json(404, { error: '找不到任務' });
+          const deviceSessions = job === 'devicefarm' && deps.listDeviceSessions
+            ? await deps.listDeviceSessions().catch(() => null)
+            : undefined;
+          const view = await loadJobCost(s3, deps.bucket, tenant.tenantId, jobId, { ...(deviceSessions !== undefined ? { deviceSessions } : {}) });
+          if (!view) return json(404, { error: '找不到任務' });
+          return json(200, view);
         }
         // 動態路由:GET /tasks/{id}/logs(每步完整互動 log:模型/請求摘要/原始回應/錯誤,供除錯)
         const logsMatch = req.method === 'GET' && /^\/tasks\/([^/]+)\/logs$/.exec(req.path);

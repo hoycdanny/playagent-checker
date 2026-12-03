@@ -157,7 +157,7 @@ const zhHant: GuideContent = {
       steps: [
         { title: '送出', body: '選案例、執行環境(見上方「執行環境怎麼選」),以及要測的版本。Device Farm 可指定機型;Android 容器與 Windows 可選最長執行時數;Windows 可選解析度。' },
         { title: '模型', body: '三個座位可各自換模型,預設是決策 Nova Lite、畫面分析 Claude Sonnet 4.6、輔助 Nova Micro。下拉選單會標價格與推薦星號。UI-TARS 只有在管理員開啟時才會出現。' },
-        { title: '上限', body: '「步數上限」與「預算上限」都建議設定。花費達到預算就停止(狀態 budget_exceeded);不設代表沒有上限。' },
+        { title: '上限', body: '「步數上限」與「預算上限」都建議設定。預算算的是這次測試自己的全部費用(AI 模型、執行環境、真機分鐘、網路、S3 請求、知識庫查詢),不含平台共用服務與檔案保存月費;每一步開始前檢查,達到就停止並寫出報告(狀態 budget_exceeded)。不設代表沒有上限。表單下方的「預估費用」會列出執行資源費率、最高花費與這個 App 過去的實際花費。' },
         { title: '知識庫', body: '可複選知識庫(例如 Slot + RTP)。App 的預設知識庫與類型內建知識會自動帶入。' },
         { title: '即時畫面', body: '任務詳情頁上方的時間軸顯示開機各階段與耗時。開好後可看即時畫面,點畫面可放大到新視窗(適合雙螢幕)。' },
         { title: '與控制遊戲 Agent 互動', body: '執行中在即時畫面上點一下或拖一下,按「直接點這裡」/「直接照這樣拖」,系統會馬上在裝置上執行(不經 AI),並把座標告訴控制遊戲 Agent。也可以打字告訴 Agent 該怎麼做,它下一步照做。勾「記住」會把提示存進這款 App 的記憶,之後的任務也會用到。' },
@@ -173,7 +173,7 @@ const zhHant: GuideContent = {
         { title: '判定', body: '每個判定條件各自標通過或失敗,並附上證據截圖與 AI 的理由。fail 通常是被測 App 或案例的問題;error 通常是環境或基礎設施的問題。' },
         { title: '軌跡與截圖', body: '逐步列出 AI 看到的畫面、決定的動作與結果。真機任務有整場錄影(含聲音),點某一步可直接跳到那一段。' },
         { title: '導覽圖', body: '這次走過的畫面與轉移,同時會累積進記憶地圖。' },
-        { title: '成本', body: '顯示預算上限、實際花費與各模型的 token 用量。' },
+        { title: '成本', body: '任務詳情的「費用明細」逐項列出 AI 模型、執行環境、Device Farm 真機分鐘、網路、S3 請求與知識庫查詢,每項附用量、官方單價與依據(AWS 計量 / 實際量測 / 估算);執行中每 30 秒更新。檔案儲存另列每月費用。' },
         { title: '多語', body: '報告的 AI 敘述可切換語言。' },
       ],
     },
@@ -239,7 +239,7 @@ const zhHant: GuideContent = {
       steps: [
         { title: '遊戲一開就閃退(Android 容器)', body: '多半是遊戲有反模擬器檢查。打開任務的「裝置 log」看最後的錯誤,改用 Android 真機測。' },
         { title: '畫面一直不動,任務變 error', body: '安裝卡住、App 凍結或碰到驗證碼時,系統會先等待,畫面長時間完全沒變才結束任務,避免在計費的真機上空轉。' },
-        { title: '任務變 budget_exceeded', body: '花費達到你設定的預算上限。調高預算或減少步數後重跑。' },
+        { title: '任務變 budget_exceeded', body: '這次測試的費用達到你設定的預算上限。打開「費用明細」看錢花在哪一項,再調高預算或減少步數後重跑。' },
         { title: 'AI 一直點錯位置', body: '在即時畫面上點正確位置按「直接點這裡」,並勾「記住」;或在案例中把按鈕的位置與外觀描述得更具體。仍不準時,可請管理員暫時開啟 UI-TARS(真機任務)。' },
         { title: '選單裡沒有 UI-TARS', body: '代表 UI-TARS 目前是關閉的,請管理員到「系統管理」開啟。' },
         { title: '看不到成員管理 / 系統管理', body: '這兩頁只有管理員看得到;剛被設為管理員的話請登出再登入。' },
@@ -268,7 +268,7 @@ const zhHant: GuideContent = {
     '測試案例草擬與試算表匯入使用 Claude Sonnet 4.5。知識庫的 PDF 檢索另用 Amazon Titan Text Embeddings v2(1024 維)產生向量、以 Amazon Bedrock Knowledge Bases + S3 Vectors 儲存與檢索。',
   costTitle: '費用與成本護欄',
   costBody:
-    '沒有任務時,平台本身每月大約只要 US$2~5(主要是 S3 與映像儲存),因為沒有常駐主機。費用主要來自執行期間:AI 模型 token(以預設模型跑一次 26 步、轉 10 次的拉霸測試不到 US$0.80)、Device Farm 真機每分鐘 US$0.17、Android 容器主機每小時約 US$0.17。唯一的大筆選用費用是 UI-TARS GPU(開著約每天 US$62.5),預設關閉。每個任務可設步數與預算上限;執行前先鎖定各 Seat 的單價快照(查不到價就拒絕執行),花費達上限即停止,報告會顯示實際花費與 token 用量。',
+    '沒有任務時,平台本身每月大約只要 US$2~5(主要是 S3 與映像儲存),因為沒有常駐主機。費用主要來自執行期間:AI 模型 token(以預設模型跑一次 26 步、轉 10 次的拉霸測試不到 US$0.80)、Device Farm 真機每分鐘 US$0.17、Android 容器主機每小時約 US$0.17。唯一的大筆選用費用是 UI-TARS GPU(開著約每天 US$62.5),預設關閉。每個任務可設步數與預算上限;執行前先鎖定各 Seat 的單價快照(查不到價就拒絕執行),這次測試的總費用達上限即停止。任務詳情的「費用明細」逐項列出每一筆錢;「費用分析」頁另有「共用服務」欄,列出不隨任務的平台固定費用(AWS 實際帳單)。',
   detailsTitle: '技術名詞、模型、費用與各功能操作',
   featuresTitle: '各功能操作',
   glossaryTitle: '技術名詞',
@@ -383,7 +383,7 @@ const en: GuideContent = {
       steps: [
         { title: 'Submit', body: 'Pick the case, the runtime (see "Choosing a runtime"), and the version to test. Device Farm lets you pick a device model; Android container and Windows let you set the maximum hours; Windows lets you pick a resolution.' },
         { title: 'Models', body: 'Each of the three seats can use a different model. Defaults: decision Nova Lite, screen analysis Claude Sonnet 4.6, helper Nova Micro. Menus show prices and recommendation stars. UI-TARS appears only while an admin has it on.' },
-        { title: 'Limits', body: 'Set both a step limit and a budget. The run stops when spend reaches the budget (state budget_exceeded); leaving them empty means no limit.' },
+        { title: 'Limits', body: 'Set both a step limit and a budget. The budget covers this run\'s own total cost (AI models, runtime, device minutes, network, S3 requests, knowledge-base queries), excluding shared platform services and monthly file storage. It is checked before every step; when reached, the run stops and writes its report (state budget_exceeded). Leaving it empty means no limit. The Estimated cost box under the form shows the runtime rate, the maximum and what this app has actually cost before.' },
         { title: 'Knowledge bases', body: 'Multi-select (e.g. Slot + RTP). The app\'s default knowledge bases and genre built-ins are added automatically.' },
         { title: 'Live screen', body: 'The timeline above the screen shows each boot stage and its time. Once up, you see the live screen; click it to open a larger window (good for a second monitor).' },
         { title: 'Interact with the game-control Agent', body: 'While it runs, click or drag on the live screen and press "Tap here now" / "Drag like this now": the device does it right away (no AI) and the coordinates are passed to the game-control Agent. You can also type what the Agent should do; it follows on its next step. Tick Remember to save the hint into this app\'s memory for later runs.' },
@@ -399,7 +399,7 @@ const en: GuideContent = {
         { title: 'Verdicts', body: 'Each assertion is marked pass or fail with evidence screenshots and the AI\'s reasoning. fail usually points to the app or the case; error usually points to the environment or infrastructure.' },
         { title: 'Trace and screenshots', body: 'Step by step: what the AI saw, what it did, and the result. Real-device runs include a full recording with sound; click a step to jump there.' },
         { title: 'Navigation graph', body: 'Screens and transitions from this run, also merged into the memory map.' },
-        { title: 'Cost', body: 'Budget, actual spend, and token usage per model.' },
+        { title: 'Cost', body: 'The task\'s cost breakdown lists AI models, runtime, Device Farm minutes, network, S3 requests and knowledge-base queries, each with usage, official unit price and basis (AWS metered / measured / estimated). It updates every 30 s while running. File storage is shown separately as a monthly cost.' },
         { title: 'Languages', body: 'Switch the language of the AI narrative.' },
       ],
     },
@@ -464,7 +464,7 @@ const en: GuideContent = {
       steps: [
         { title: 'The game closes right away (Android container)', body: 'Usually an anti-emulator check. Open the task\'s device logs to see the last error, and test on an Android real device instead.' },
         { title: 'The screen never changes and the task ends in error', body: 'For a stuck install, a frozen app, or a captcha, the system waits first and ends the run only when the screen has not changed for a long time, so it does not loop on a billed device.' },
-        { title: 'The task ends in budget_exceeded', body: 'Spend reached your budget. Raise the budget or lower the steps and rerun.' },
+        { title: 'The task ends in budget_exceeded', body: 'This run\'s cost reached your budget. Open the cost breakdown to see where it went, then raise the budget or lower the steps and rerun.' },
         { title: 'The AI keeps tapping the wrong spot', body: 'Click the right spot on the live screen, press "Tap here now", and tick Remember; or describe the button\'s position and look more precisely in the case. If it is still off, ask an admin to turn on UI-TARS for real-device runs.' },
         { title: 'UI-TARS is not in the menu', body: 'It is turned off; ask an admin to turn it on in System admin.' },
         { title: 'No Members / System admin pages', body: 'They are for admins only; if you were just made an admin, log out and back in.' },
@@ -493,7 +493,7 @@ const en: GuideContent = {
     'Test case drafting and spreadsheet import use Claude Sonnet 4.5. Knowledge-base PDF retrieval uses Amazon Titan Text Embeddings v2 (1024-dim) with Amazon Bedrock Knowledge Bases + S3 Vectors.',
   costTitle: 'Costs and guardrails',
   costBody:
-    'With no tasks running, the platform itself costs only about US$2–5 per month (mostly S3 and image storage) because nothing is always on. Spend comes from runs: model tokens (a 26-step, 10-spin slot test on the default models cost under US$0.80), Device Farm at US$0.17 per device minute, and the Android container host at about US$0.17/hour. The one large optional cost is the UI-TARS GPU (about US$62.5/day while on), which is off by default. Each task can have a step limit and a budget; a price snapshot is locked per seat before running (unknown price → refused), the run stops at the budget, and the report shows actual spend and tokens.',
+    'With no tasks running, the platform itself costs only about US$2–5 per month (mostly S3 and image storage) because nothing is always on. Spend comes from runs: model tokens (a 26-step, 10-spin slot test on the default models cost under US$0.80), Device Farm at US$0.17 per device minute, and the Android container host at about US$0.17/hour. The one large optional cost is the UI-TARS GPU (about US$62.5/day while on), which is off by default. Each task can have a step limit and a budget; a price snapshot is locked per seat before running (unknown price → refused), and the run stops when its total cost reaches the budget. The task\'s cost breakdown itemises every charge; the Cost page has a separate Shared services column for always-on platform costs (actual AWS bill).',
   detailsTitle: 'Terms, models, costs and how-tos',
   featuresTitle: 'Using each page',
   glossaryTitle: 'Terms',

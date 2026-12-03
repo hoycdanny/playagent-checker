@@ -38,6 +38,7 @@ import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructur
 import { opFromCmd } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { createClipRecorder } from './webClipRecorder.mjs';
+import { createCostMeter, loadCostPlan } from './costMeter.mjs';
 
 const START_URL = process.env.PA_URL || 'https://example.com';
 const JOB = process.env.PA_JOB;
@@ -76,6 +77,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAGICK = magickAvailable();
 
 async function s3put(key, body, contentType) {
+  meter?.countPut(typeof body === 'string' ? Buffer.byteLength(body) : (body?.length ?? 0));
   await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: body, ContentType: contentType }));
 }
 function pngSize(buf) {
@@ -208,6 +210,29 @@ const VLM_RETRY_FALLBACK = process.env.PA_VLM_FALLBACK
 // 每次呼叫依「實際模型」記帳(含重問、備援模型、快取 token)→ report.tokensByModel。
 const vlmLedger = createUsageLedger();
 
+// ── 任務花費計量(見 costMeter.mjs;與 explorationRunner 同一套)。
+let meter = null;
+let teamForCost = null;
+let usageTimer = null;
+const tokensForCost = () => mergeByModel(vlmLedger.byModel(), teamForCost?.tokensByModel?.() ?? {});
+async function writeUsage() {
+  if (!meter) return;
+  const body = JSON.stringify(meter.usage());
+  meter.countPut(Buffer.byteLength(body));
+  await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${PREFIX}/usage.json`, Body: body, ContentType: 'application/json' })).catch(() => {});
+}
+async function startCostMeter() {
+  const plan = await loadCostPlan(async () => {
+    const r = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: `${PREFIX}/cost-plan.json` }));
+    return r.Body.transformToString();
+  });
+  meter = createCostMeter({ plan, tokensByModel: tokensForCost });
+  console.log(`[cost] ${plan ? `計價計畫已載入(預算 ${meter.budgetUsd === null ? '不設' : `US$${meter.budgetUsd}`})` : '沒有計價計畫(舊版 engine),只記用量、不擋預算'}`);
+  usageTimer = setInterval(() => { void writeUsage(); }, 30_000);
+  if (usageTimer.unref) usageTimer.unref();
+  await writeUsage();
+}
+
 async function decide(system, messages, modelId = VLM) {
   pruneImages(messages, 2);
   if (totalImageBytes(messages) > 1_500_000) pruneImages(messages, 1);
@@ -269,6 +294,7 @@ function pageIdFromName(name, idx) {
 }
 
 async function main() {
+  await startCostMeter().catch((e) => console.warn('[cost] 計量啟動失敗(不影響測試):', e?.message || e));
   // 測試憑證:啟動時載入本 App 憑證表到記憶體(值不寫回任何地方);實際替換在 type 那一刻。
   let appCredentials = {};
   try { appCredentials = await loadAppCredentials(); } catch (e) { console.warn('[secrets] 載入憑證例外(略過):', e?.message || e); }
@@ -361,6 +387,7 @@ async function main() {
       locale: LOCALE,
     })
     : null;
+  teamForCost = team;
   if (team) console.log(`[team] 決策 Agent=${AGENT_MODEL || '(未啟用)'} 輔助 Agent=${SUBAGENT_MODEL || '(未啟用)'}`);
   const stepPlans = new Map(); // 步驟 index → 決策 Agent 這一步的決定
   let teamPending = null;      // 輔助 Agent 對上一步的背景核對(不擋主迴圈)
@@ -499,6 +526,13 @@ async function main() {
 
   for (let i = 0; i < MAX_STEPS; i++) {
     if (await cancelRequested()) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
+    // 預算閘口:這個任務自己的花費(模型 + 執行環境 + 網路 + S3 請求 + 知識庫查詢)達上限就收尾。
+    if (meter?.overBudget()) {
+      finalState = 'budget_exceeded';
+      finalMsg = `已達預算上限 US$${meter.budgetUsd}(目前約 US$${meter.spend().total.toFixed(4)}),已停止測試並寫出報告。`;
+      console.log(`[cost] ${finalMsg}`);
+      break;
+    }
 
     // ── 接管模式:測試人員自己操作,AI 完全不介入(不呼叫 VLM → 沒有 5~10 秒延遲、不計費)。
     // 沒有待辦操作時原地等 250ms 再看一次,並把 i 退回去 —— 空等不該消耗步數上限。
@@ -1008,6 +1042,12 @@ async function main() {
     generatedAt: new Date().toISOString(),
   };
   await s3put(`${PREFIX}/report.json`, JSON.stringify(report), 'application/json').catch(() => {});
+  // 費用定案(執行環境算到這一刻;task 停止前還有幾秒收尾,金額以 AWS 帳單為準)。
+  if (meter) {
+    meter.end();
+    if (usageTimer) clearInterval(usageTimer);
+    await writeUsage();
+  }
   await writeStatus(finalState, finalMsg, steps.length);
   await client.quit().catch(() => {});
 }

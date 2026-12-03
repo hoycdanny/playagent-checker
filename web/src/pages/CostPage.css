@@ -280,3 +280,9 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+/* 共用服務:不屬於任何測試,用虛線框與其他 KPI 區分 */
+.cost__kpi--shared { border-style: dashed; background: transparent; }
+.cost__shared-cell { color: var(--text-secondary); border-left: 1px dashed var(--border); }
+.cost__shared-cat th,
+.cost__shared-cat td { font-weight: 600; background: color-mix(in srgb, var(--brand) 5%, transparent); }

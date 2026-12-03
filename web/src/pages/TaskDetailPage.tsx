@@ -32,6 +32,7 @@ import { MemoryUsagePanel, StepMemoryChips } from '../components/tasks/MemoryUsa
 // 數據分析 / Token 用量:原本是「完整日誌」裡的子分頁,現在是這一層的分頁。
 import { LiveAnalysisView, analysisHint } from '../components/tasks/LiveAnalysisView.tsx';
 import { UsageView, usageHint } from '../components/tasks/UsageView.tsx';
+import { JobCostPanel, useJobCost } from '../components/tasks/JobCostPanel.tsx';
 import { pick5 } from '../i18n/locale5.ts';
 import { kbDisplayName } from '../components/kb/builtinKbText.ts';
 import './ListPage.css';
@@ -409,6 +410,8 @@ export default function TaskDetailPage() {
   const midTab: FeedTab = isChatTab(activePane) ? 'moment' : activePane;
   const rightTab: ChatTab = isChatTab(activePane) ? activePane : 'ask';
   const pickTab = (k: PaneTab) => setPanePicked(k);
+  // 這次測試的費用明細(執行中每 30 秒更新;頁首的金額與「Token 用量」分頁共用)。
+  const jobCost = useJobCost(jobId, isLive);
   const tabBar = (tabs: readonly PaneTab[]) => (
     <div className="dstage__tabs" role="tablist">
       {tabs.map((k) => {
@@ -505,7 +508,7 @@ export default function TaskDetailPage() {
             {stepNo > 0 ? ` · ${pt('progress', lang).replace('{n}', String(stepNo))}` : ''}
             {message ? ` — ${stripStepPrefix(message)}` : ''}
           </span>
-          <TaskInfoStrip meta={meta} kbNames={kbNames} />
+          <TaskInfoStrip meta={meta} kbNames={kbNames} {...(jobCost.view ? { totalUsd: jobCost.view.totalUsd } : {})} onCostClick={() => pickTab('usage')} />
           <span className="detail__head-end">
             {/* 版面:自動跟著被測 App 的直 / 橫向切換;也可以手動固定。 */}
             <label className="detail__orient" title={pt('layoutHint', lang)}>
@@ -755,6 +758,8 @@ export default function TaskDetailPage() {
           ) : midTab === 'usage' ? (
             // Token 用量:每個 Agent 的 token 與估算費用(summaryTraces 外層已讀好,不重讀)。
             <div className="dstage__panel">
+              {/* 這次測試的完整費用(模型 / 真機 / 執行環境 / 知識庫 / 網路 / S3 請求 / 儲存月費)。 */}
+              <JobCostPanel view={jobCost.view} error={jobCost.error} locale={locale} />
               <p className="devlogs__muted">{usageHint(locale)}</p>
               <UsageView
                 traces={summaryTraces}

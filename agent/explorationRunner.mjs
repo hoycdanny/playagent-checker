@@ -34,6 +34,7 @@ import { BedrockRuntimeClient, InvokeModelCommand, ConverseCommand } from '@aws-
 import { applyEdits, createOperatorChannel, hintsPromptSection, loadAppMemory, operatorTurnNote, routesPromptSection, routeTurnNote, screenHintsFor, operatorGestureCmd, operatorDirectNote, POINT_ONLY_TEXT, DRAG_ONLY_TEXT } from './operatorMemory.mjs';
 import { foldSystemIntoFirstUser, isRoleAlternationError } from './converseShape.mjs';
 import { accumulate, addUsage, createUsageLedger, mergeByModel, usageFromAnthropic, usageFromConverse } from './tokenUsage.mjs';
+import { createCostMeter, loadCostPlan } from './costMeter.mjs';
 import {
   DeviceFarmClient,
   StopRemoteAccessSessionCommand,
@@ -198,10 +199,12 @@ async function stopSelfOwnedSession() {
   if (!selfOwnedSessionArn) return;
   const arn = selfOwnedSessionArn;
   selfOwnedSessionArn = null;
+  meter?.deviceEnded();
   await dfClient.send(new StopRemoteAccessSessionCommand({ arn })).catch(() => {});
 }
 
 async function s3put(key, body, contentType) {
+  meter?.countPut(typeof body === 'string' ? Buffer.byteLength(body) : (body?.length ?? 0));
   await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: body, ContentType: contentType }));
 }
 
@@ -586,6 +589,30 @@ const VLM_FALLBACK = process.env.PA_VLM_FALLBACK
 // 視覺 Agent 每次呼叫依「實際模型」記帳(含解析失敗重問、備援模型、快取 token)→ report.tokensByModel。
 const vlmLedger = createUsageLedger();
 
+// ── 任務花費計量(見 costMeter.mjs):main 開頭讀 engine 寫的 cost-plan.json 後建立。
+// usage.json 每 30 秒覆寫一次(任務詳情的費用明細即時更新),結束時再寫一次定案。
+let meter = null;
+let teamForCost = null;
+let usageTimer = null;
+const tokensForCost = () => mergeByModel(vlmLedger.byModel(), teamForCost?.tokensByModel?.() ?? {});
+async function writeUsage() {
+  if (!meter) return;
+  const body = JSON.stringify(meter.usage());
+  meter.countPut(Buffer.byteLength(body));
+  await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${PREFIX}/usage.json`, Body: body, ContentType: 'application/json' })).catch(() => {});
+}
+async function startCostMeter() {
+  const plan = await loadCostPlan(async () => {
+    const r = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: `${PREFIX}/cost-plan.json` }));
+    return r.Body.transformToString();
+  });
+  meter = createCostMeter({ plan, tokensByModel: tokensForCost });
+  console.log(`[cost] ${plan ? `計價計畫已載入(預算 ${meter.budgetUsd === null ? '不設' : `US$${meter.budgetUsd}`})` : '沒有計價計畫(舊版 engine),只記用量、不擋預算'}`);
+  usageTimer = setInterval(() => { void writeUsage(); }, 30_000);
+  if (usageTimer.unref) usageTimer.unref();
+  await writeUsage();
+}
+
 async function decide(system, messages, modelId = VLM) {
   // 預設保留最近 2 張圖;但再加一道保險:若總圖量仍逼近模型 body 上限(~2MB),就降到只留最新 1 張,
   // 避免像大廳這種細節多的畫面兩張疊起來撐爆(Failed to buffer request body: length limit exceeded)。
@@ -812,6 +839,7 @@ function pageIdFromName(name, idx) {
 }
 
 async function main() {
+  await startCostMeter().catch((e) => console.warn('[cost] 計量啟動失敗(不影響測試):', e?.message || e));
   // 測試憑證:啟動時把本 App 的憑證表載入記憶體(值不寫回任何地方)。實際替換在 type 到裝置那一刻。
   let appCredentials = {};
   try { appCredentials = await loadAppCredentials(); } catch (e) { console.warn('[secrets] 載入憑證例外(略過):', e?.message || e); }
@@ -856,6 +884,8 @@ async function main() {
     const session = await setupDeviceFarmSession(
       { dfClient, s3 },
       {
+        // APK 下載(從我們的 S3)與上傳(Device Farm 的 S3)都走 S3 Gateway Endpoint,不經 NAT。
+        onS3Bytes: (b) => meter?.countGet(b),
         onPhase: async (p, info) => {
           if (p === 'device' && !segStartedAt) segStartedAt = Date.now();
           const changed = boot.phase !== p || (info?.deviceStatus && info.deviceStatus !== boot.deviceStatus);
@@ -898,6 +928,8 @@ async function main() {
   }
 
   if (!segStartedAt) segStartedAt = Date.now();
+  // Device Farm 從開 session 起按裝置分鐘計費(換段接續的空檔極短,當成連續)。
+  if (SESSION_ARN) meter?.deviceStarted(segStartedAt);
   const setSessionBoot = () => {
     boot.session = { segment, maxSegments, startedAt: new Date(segStartedAt).toISOString(), wrapAt: new Date(segStartedAt + WRAP_MIN * 60_000).toISOString(), wrapMin: WRAP_MIN };
   };
@@ -1356,6 +1388,7 @@ async function main() {
       externalProgress: Boolean(scriptTracker), locale: LOCALE,
     })
     : null;
+  teamForCost = team;
   console.log('Agent 協作', team ? `決策=${AGENT_MODEL || '停用'} 輔助=${SUBAGENT_MODEL || '停用'}` : '停用(只用視覺 Agent)');
   // 腳本清單一開始就給前端(全部未完成);決策 Agent 每步更新進度。
   if (team?.enabled.agent || scriptTracker) updateScriptProgress(team);
@@ -1740,6 +1773,13 @@ async function main() {
     curStep = i;
     // 取消旗標檢查。
     if (await cancelRequested()) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
+    // 預算閘口:這個任務自己的花費(模型 + 執行環境 + 真機 + 網路 + S3 請求 + 知識庫查詢)達上限就收尾。
+    if (meter?.overBudget()) {
+      finalState = 'budget_exceeded';
+      finalMsg = `已達預算上限 US$${meter.budgetUsd}(目前約 US$${meter.spend().total.toFixed(4)}),已停止測試並寫出報告。`;
+      console.log(`[cost] ${finalMsg}`);
+      break;
+    }
 
     // ── 接管模式:測試人員自己操作裝置,AI 完全不介入(不呼叫 VLM)。
     // 沒有待辦操作時原地等 250ms 再看一次,並把 i 退回去 —— 空等不該消耗步數上限。
@@ -3632,6 +3672,13 @@ async function main() {
     tokensByModel: mergeByModel(vlmLedger.byModel(), team?.tokensByModel?.() ?? {}),
     generatedAt: new Date().toISOString() };
   await s3put(`${PREFIX}/report.json`, JSON.stringify(report), 'application/json').catch(() => {});
+  // 費用定案:真機在這之前已釋放(或此刻視為結束),執行環境算到這一刻。
+  if (meter) {
+    meter.deviceEnded();
+    meter.end();
+    if (usageTimer) clearInterval(usageTimer);
+    await writeUsage();
+  }
   await writeStatus(finalState, finalMsg, steps.length);
   // 解除流量塑形。主機隨任務結束自我終結,所以這主要是為了快照打包與日誌收尾
   // 不要在劣化的網路下進行;清不掉不影響任務結果。

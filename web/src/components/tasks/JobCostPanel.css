@@ -1,0 +1,171 @@
+/* 任務費用明細(任務詳情「Token 用量」分頁最上方) */
+.jcost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.jcost__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.jcost__head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.jcost__total {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.jcost__state {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.jcost__state.is-live {
+  color: var(--brand);
+}
+.jcost__budget {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.jcost__bar {
+  position: relative;
+  flex: 1 1 120px;
+  max-width: 260px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.jcost__bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--brand);
+}
+.jcost__bar > span.is-high {
+  background: var(--danger, #dc2626);
+}
+.jcost__stopped {
+  color: var(--danger, #dc2626);
+  font-weight: 600;
+}
+.jcost__table-wrap {
+  overflow-x: auto;
+}
+.jcost__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.jcost__table th,
+.jcost__table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.jcost__table .is-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.jcost__cat th,
+.jcost__cat td {
+  padding-top: 8px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+}
+.jcost__label {
+  display: block;
+}
+.jcost__detail {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  word-break: break-word;
+}
+.jcost__unit {
+  color: var(--text-tertiary);
+}
+.jcost__src {
+  margin-left: 4px;
+  color: var(--text-tertiary);
+  text-decoration: none;
+}
+.jcost__src:hover,
+.jcost__src:focus-visible {
+  color: var(--brand);
+}
+.jcost__basis {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: help;
+  border: 1px solid var(--border);
+}
+.jcost__basis.is-metered {
+  color: #047857;
+  border-color: #6ee7b7;
+}
+.jcost__basis.is-measured {
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+.jcost__basis.is-estimated {
+  color: #b45309;
+  border-color: #fcd34d;
+}
+.jcost__table tfoot th,
+.jcost__table tfoot td {
+  border-bottom: none;
+  font-size: 13px;
+}
+.jcost__storage {
+  margin: 0;
+  font-size: 12px;
+}
+.jcost__notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.jcost__muted {
+  margin: 0;
+  color: var(--text-tertiary);
+}
+
+/* 提交表單的預估費用 */
+.tform__estimate {
+  margin: var(--space-2) 0 0;
+}
+.jcost__est {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--space-3);
+  margin: 0;
+  font-size: 12px;
+}
+.jcost__est dt {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.jcost__est dd {
+  margin: 0;
+}
+.jcost__notes--plain {
+  padding-left: 0;
+}
