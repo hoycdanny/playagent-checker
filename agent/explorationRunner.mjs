@@ -1402,9 +1402,9 @@ async function main() {
   bootPhase('run');
   await writeStatus('running', 'AI 探索執行中', 0);
 
-  // ── 即時畫面串流(真機):背景以 ~2.5fps 額外截圖覆寫 live 幀。
+  // ── 即時畫面串流(真機):背景以最多 2fps 額外截圖覆寫 live 幀。
   // Appium 單一 session 不可並發:用 in-flight 旗標,若主迴圈或上一張仍在截圖就跳過這輪。
-  // 真機 takeScreenshot 是 WebDriver 往返(較慢),故頻率保守(每 400ms 嘗試一次)。
+  // 真機 takeScreenshot 是 WebDriver 往返(較慢),故頻率保守(每 500ms 嘗試一次)。
   const LIVE_KEY = `${PREFIX}/live`;
   // Fu Xing Gao Zhao 3 逐局盤面證據:直接分析 Android screenrecord 影片(10 FPS),不依賴慢速 Appium 截圖或 VLM wait。
   // 底層模組可換 profile 擴充其他機台;第一版只對已確認的 4.6.8 機台啟用。
@@ -1448,7 +1448,8 @@ async function main() {
     } catch { /* 幀丟失不影響 */ }
     finally { liveBusy = false; }
   };
-  let liveTimer = setInterval(liveTick, 400);
+  // 最多每秒 2 張(每張一次 S3 PUT);影片正常時上面已降到每 5 秒一張。
+  let liveTimer = setInterval(liveTick, 500);
   if (liveTimer.unref) liveTimer.unref();
 
   // 即時數值把關(疑似讀錯 / 投注額變更)。

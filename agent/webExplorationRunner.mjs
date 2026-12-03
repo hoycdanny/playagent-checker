@@ -416,10 +416,12 @@ async function main() {
 
   await writeStatus('running', 'AI 網頁探索執行中', 0);
 
-  // ── 即時畫面串流:CDP screencast 連續 JPEG 幀 → 覆寫 live.jpg(節流 ~8fps)。
+  // ── 即時畫面串流:CDP screencast 連續 JPEG 幀 → 覆寫 live.jpg(節流 2fps)。
   // 只保留最新幀、以 in-flight 旗標避免上傳堆積;與逐步截圖/決策互不干擾。
+  // 每張都是一次 S3 PUT(US$0.005/千次):8fps ≈ US$0.144/小時,比容器本身還貴;2fps ≈ US$0.036/小時。
+  // 回放用的 mp4 分段(下方 clips)照樣錄完整的 screencast,不受這個節流影響。
   const LIVE_KEY = `${PREFIX}/live`;
-  const LIVE_MIN_INTERVAL_MS = 120; // ~8fps 上限
+  const LIVE_MIN_INTERVAL_MS = 500; // 2fps 上限
   let liveLatest = null; // 最新一幀 base64(尚未上傳)
   let liveUploading = false;
   let liveLastAt = 0;
