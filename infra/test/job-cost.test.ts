@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { RUNTIME_PRICES, ec2UsdPerHour, fargateUsdPerHour, gameliftUsdPerHour } from '../lambda/api/runtimePricing.js';
 import { buildCostPlan, kbQueryCost, runtimeFor } from '../lambda/engine/costPlan.js';
 import { buildEstimate, computeJobCost } from '../lambda/api/jobCost.js';
-import { classifyUsage, sharedFromUsage } from '../lambda/api/cost.js';
+import { classifyUsage, sharedFromUsage, windowShared } from '../lambda/api/cost.js';
 // @ts-expect-error 無 .d.ts 的 .mjs 匯入
 const cm = await import('../../agent/costMeter.mjs');
 
@@ -188,5 +188,19 @@ describe('共用服務分類', () => {
     ]);
     expect(s.byDay['2026-12-01']).toBeCloseTo(1.1, 6);
     expect(s.byCategory.map((c) => c.key)).toEqual(['nat', 'platform']);
+  });
+
+  test('依頁面區間重算:KPI、逐日與類別明細一致', () => {
+    const g = (d: string, nat: string, lambda: string) => ({ TimePeriod: { Start: d }, Groups: [
+      { Keys: ['EC2 - Other', 'USW2-NatGateway-Hours'], Metrics: { UnblendedCost: { Amount: nat }, UsageQuantity: { Amount: '24', Unit: 'Hrs' } } },
+      { Keys: ['AWS Lambda', 'USW2-Lambda-GB-Second'], Metrics: { UnblendedCost: { Amount: lambda }, UsageQuantity: { Amount: '100' } } },
+    ] });
+    const all = sharedFromUsage([g('2026-11-20', '1.08', '0.5'), g('2026-12-01', '1.08', '0.02'), g('2026-12-02', '1.08', '0')]);
+    expect(all.totalUsd).toBeCloseTo(3.76, 6);
+    const w = windowShared(all, '2026-11-26', '2026-12-02');
+    expect(w.totalUsd).toBeCloseTo(2.18, 6);
+    expect(Object.keys(w.byDay)).toEqual(['2026-12-01', '2026-12-02']);
+    expect(w.byCategory.reduce((s, c) => s + c.usd, 0)).toBeCloseTo(w.totalUsd, 6);
+    expect(w.byCategory.find((c) => c.key === 'nat')!.usageTypes[0]!.quantity).toBe(48);
   });
 });

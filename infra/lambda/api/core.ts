@@ -152,7 +152,7 @@ import {
   type Hasher,
 } from './devices.js';
 import { readCaseTrend } from './trends.js';
-import { aggregateEstimatedCost, buildDailyCost, DEVICE_FARM_USD_PER_MIN, type DeviceSessionUsage, type RealCost } from './cost.js';
+import { aggregateEstimatedCost, buildDailyCost, DEVICE_FARM_USD_PER_MIN, windowShared, type DeviceSessionUsage, type RealCost } from './cost.js';
 import { parseCase, runStats, type CaseOverviewItem } from './caseOverview.js';
 import type { TaskListItem } from './tasks.js';
 import {
@@ -1185,7 +1185,15 @@ export async function handleRequest(
 
         // 共用服務欄:Cost Explorer 實際帳單中「不屬於任何任務」的部分(NAT 時數、UI-TARS、知識庫向量、
         // 儲存、Lambda/API/CloudFront 等),逐日放進同一張表。讀不到帳單時為 null(前端顯示「無法讀取」)。
-        const shared = real.available ? (real.shared ?? null) : null;
+        // 只取頁面區間內的日子(Cost Explorer 查的區間可能比較長),KPI / 逐日欄 / 類別明細才會一致;
+        // 逐日明細只用來重算,不回給前端。
+        const shared = real.available && real.shared
+          ? (() => {
+              const w = windowShared(real.shared, daily.from, daily.to);
+              return { ...w, byCategory: w.byCategory.map((c) => ({ ...c, usageTypes: c.usageTypes.map(({ byDay: _d, ...u }) => u) })) };
+            })()
+          : null;
+        if (real.shared) delete real.shared;
         for (const d of daily.days) d.sharedUsd = shared ? (shared.byDay[d.date] ?? 0) : null;
         daily.totals.sharedUsd = shared ? Math.round(daily.days.reduce((s, d) => s + (d.sharedUsd ?? 0), 0) * 100) / 100 : null;
         daily.shared = shared;

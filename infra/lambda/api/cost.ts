@@ -601,7 +601,17 @@ export interface SharedCost {
   totalUsd: number;
   /** 日期(Cost Explorer 日界線,UTC)→ 當日共用服務費用。 */
   byDay: Record<string, number>;
-  byCategory: Array<{ key: SharedCategory; usd: number; usageTypes: Array<{ service: string; usageType: string; usd: number; quantity: number; unit: string }> }>;
+  byCategory: Array<{ key: SharedCategory; usd: number; usageTypes: SharedUsageRow[] }>;
+}
+
+export interface SharedUsageRow {
+  service: string;
+  usageType: string;
+  usd: number;
+  quantity: number;
+  unit: string;
+  /** 逐日(UTC)金額與數量,供依頁面區間重算。 */
+  byDay?: Record<string, { usd: number; quantity: number }>;
 }
 
 /**
@@ -632,7 +642,7 @@ type CeDaily = Array<{ TimePeriod?: { Start?: string }; Groups?: Array<{ Keys?: 
 /** 從「逐日 × 服務 × 用量類型」的帳單算出共用服務的每日金額與類別明細。 */
 export function sharedFromUsage(results: CeDaily): SharedCost {
   const byDay: Record<string, number> = {};
-  const cats = new Map<SharedCategory, Map<string, { service: string; usageType: string; usd: number; quantity: number; unit: string }>>();
+  const cats = new Map<SharedCategory, Map<string, SharedUsageRow>>();
   let total = 0;
   for (const r of results) {
     const date = r.TimePeriod?.Start ?? '';
@@ -648,9 +658,13 @@ export function sharedFromUsage(results: CeDaily): SharedCost {
       total += usd;
       const m = cats.get(cat) ?? new Map();
       const k = `${service}\u0000${usageType}`;
-      const cur = m.get(k) ?? { service, usageType, usd: 0, quantity: 0, unit };
+      const cur = m.get(k) ?? { service, usageType, usd: 0, quantity: 0, unit, byDay: {} as Record<string, { usd: number; quantity: number }> };
       cur.usd += usd;
       cur.quantity += qty;
+      const dd = cur.byDay[date] ?? { usd: 0, quantity: 0 };
+      dd.usd += usd;
+      dd.quantity += qty;
+      cur.byDay[date] = dd;
       m.set(k, cur);
       cats.set(cat, m);
     }
@@ -665,6 +679,37 @@ export function sharedFromUsage(results: CeDaily): SharedCost {
         const rows = [...cats.get(k)!.values()].map((x) => ({ ...x, usd: round4(x.usd), quantity: round4(x.quantity) })).sort((a, b) => b.usd - a.usd);
         return { key: k, usd: round4(rows.reduce((s, x) => s + x.usd, 0)), usageTypes: rows };
       }),
+  };
+}
+
+/**
+ * 只留 [from, to] 這幾天(YYYY-MM-DD,含頭尾)的共用服務,讓費用分析頁的 KPI、逐日欄與類別明細
+ * 用同一個區間(Cost Explorer 查的區間可能比頁面選的天數長)。
+ */
+export function windowShared(shared: SharedCost, from: string, to: string): SharedCost {
+  const inWin = (d: string) => d >= from && d <= to;
+  const byDay = Object.fromEntries(Object.entries(shared.byDay).filter(([d]) => inWin(d)));
+  const byCategory = shared.byCategory
+    .map((c) => {
+      const usageTypes = c.usageTypes
+        .map((u) => {
+          const days = Object.entries(u.byDay ?? {}).filter(([d]) => inWin(d));
+          return {
+            ...u,
+            usd: round4(days.reduce((s, [, v]) => s + v.usd, 0)),
+            quantity: round4(days.reduce((s, [, v]) => s + v.quantity, 0)),
+            byDay: Object.fromEntries(days),
+          };
+        })
+        .filter((u) => u.usd > 0)
+        .sort((a, b) => b.usd - a.usd);
+      return { key: c.key, usd: round4(usageTypes.reduce((s, u) => s + u.usd, 0)), usageTypes };
+    })
+    .filter((c) => c.usd > 0);
+  return {
+    totalUsd: round4(Object.values(byDay).reduce((s, v) => s + v, 0)),
+    byDay,
+    byCategory,
   };
 }
 
