@@ -795,5 +795,40 @@ export class ExecutionStack extends Stack {
       },
       targets: [new targets.LambdaFunction(runnerWatchFn, { retryAttempts: 4 })],
     });
+
+    // ───────────────────────────────────────────────────────────────────────
+    // WindowsWatch:GameLift Streams session 失敗(例如 placementTimeout:AWS 沒有可用的 GPU 主機)
+    // 或在回報前結束時,把仍在 running 的 Windows 任務落成 error 並寫出原因。每 5 分鐘一次。
+    // ───────────────────────────────────────────────────────────────────────
+    const windowsWatchFn = new NodejsFunction(this, 'WindowsWatchFn', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      entry: path.join(currentDir, '..', 'lambda', 'engine', 'windowsWatch.ts'),
+      handler: 'handler',
+      timeout: Duration.seconds(60),
+      memorySize: 256,
+      environment: {
+        DATA_BUCKET: props.dataBucket.bucketName,
+        TENANT_ROLE_ARN: props.tenantRole.roleArn,
+        WINDOWS_GLS_PARAM_PREFIX: glsParamPrefix,
+      },
+      bundling: { format: OutputFormat.ESM, target: 'node22' },
+    });
+    windowsWatchFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['sts:AssumeRole', 'sts:TagSession'],
+      resources: [props.tenantRole.roleArn],
+    }));
+    windowsWatchFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['gameliftstreams:ListStreamSessions'],
+      resources: [`arn:aws:gameliftstreams:${this.region}:${this.account}:*`],
+    }));
+    windowsWatchFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetParameters', 'ssm:GetParameter'],
+      resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter${glsParamPrefix}/*`],
+    }));
+    new events.Rule(this, 'WindowsWatchSchedule', {
+      description: 'PlayAgent: mark Windows jobs as error when their GameLift Streams session failed or ended without a result',
+      schedule: events.Schedule.rate(Duration.minutes(5)),
+      targets: [new targets.LambdaFunction(windowsWatchFn, { retryAttempts: 1 })],
+    });
   }
 }

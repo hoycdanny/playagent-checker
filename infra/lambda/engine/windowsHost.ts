@@ -138,7 +138,7 @@ export function buildEnv(spec: WindowsRunSpec, dataRegion: string): Record<strin
   return env;
 }
 
-async function readIds(): Promise<{ applicationId: string; streamGroupId: string }> {
+export async function readIds(): Promise<{ applicationId: string; streamGroupId: string }> {
   const ssm = new SSMClient({ region: REGION });
   const names = [`${PARAM_PREFIX}/applicationId`, `${PARAM_PREFIX}/streamGroupId`];
   const r = await ssm.send(new GetParametersCommand({ Names: names }));
