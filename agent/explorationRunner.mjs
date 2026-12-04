@@ -47,6 +47,8 @@ import { createSession, setupDeviceFarmSession } from './deviceFarmSetup.mjs';
 import { createObsGuard } from './obsGuard.mjs';
 import { createLiveVideo, recordSize } from './liveVideo.mjs';
 import { createWindowsCapture } from './windowsCapture.mjs';
+import { createWindowsRecorder } from './windowsRecorder.mjs';
+import { createWindowsLogs } from './windowsLogs.mjs';
 import { createSlotVideoCapture } from './slotVideoCapture.mjs';
 import { createSpinSettle } from './spinSettle.mjs';
 import { createMediaRecorder } from './mediaAudio.mjs';
@@ -1035,9 +1037,14 @@ async function main() {
   let perfShell = perfMon ? await perfMon.start() : false;
   if (perfShell) activePerfMon = perfMon;
   // 真機 log(任務詳情頁「裝置 Log」可展開查看):需要 mobile: shell。
-  const makeDevLogs = () => (PLATFORM === 'android' && perfShell && process.env.PA_DEVLOGS !== '0'
+  // Windows:沒有 logcat,改收 runner console + 遊戲程序狀態 + Windows 事件記錄(見 windowsLogs.mjs)。
+  // 只建一次:它會攔 console,換新連線時重建會重複攔。
+  const winLogs = DRIVER === 'windows' && process.env.PA_DEVLOGS !== '0'
+    ? createWindowsLogs({ client, put: (k, b, t) => s3put(k, b, t), prefix: PREFIX })
+    : null;
+  const makeDevLogs = () => (winLogs ?? (PLATFORM === 'android' && perfShell && process.env.PA_DEVLOGS !== '0'
     ? createDeviceLogs({ client, put: s3put, prefix: PREFIX, pkg: effectivePkg, log: (m) => console.log(m) })
-    : null);
+    : null));
   let devLogs = makeDevLogs();
   let devLogsPending = null;
   // 【聲音】Windows 主機讀得到系統輸出的音量峰值(WASAPI;見 windowsClient 的 audioSample)。
@@ -1075,7 +1082,7 @@ async function main() {
     }
   }
   console.log('聲音判斷', soundProbe ? '啟用(WASAPI 音量峰值,每步取樣)' : '停用');
-  console.log('真機 log 收集', devLogs ? '啟用(每步 logcat + 音效播放狀態)' : '停用');
+  console.log('真機 log 收集', winLogs ? '啟用(每步 runner log + 遊戲程序狀態 + Windows 事件記錄)' : devLogs ? '啟用(每步 logcat + 音效播放狀態)' : '停用');
   console.log('效能監測', perfShell ? `adb shell(每 ${PERF_EVERY} 步取樣)` : perfMon ? 'Appium getPerformanceData(僅 CPU/記憶體)' : '停用');
   let launchInfo = null;
 
@@ -1108,6 +1115,19 @@ async function main() {
       log: (m) => console.log(m),
     });
   const recordingEnabled = PLATFORM === 'android' && process.env.PA_AUDIO !== '0';
+  if (DRIVER === 'windows' && process.env.PA_AUDIO !== '0') {
+    // Windows:整場錄影(畫面 gdigrab + 聲音 WASAPI loopback),產出與 Android 相同的 audio/rec-N.mp4 + levels.json。
+    recorder = createWindowsRecorder({
+      ffmpeg: process.env.PA_FFMPEG || '',
+      client,
+      put: s3put,
+      prefix: PREFIX,
+      maxSec: Number(process.env.PA_RECORD_MAX_SEC) || 1200,
+      log: (m) => console.log(m),
+    });
+    if (await recorder.start()) activeRecorder = recorder;
+    else recorder = null;
+  }
   if (recordingEnabled) {
     recorder = makeRecorder(null);
     if (await recorder.start()) { activeRecorder = recorder; await sleep(1500); } // 等權限畫面收掉再啟動遊戲

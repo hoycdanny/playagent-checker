@@ -20,10 +20,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** 跑 ffmpeg 取每 0.1 秒的 RMS(dB);失敗回 null。 */
-export function analyzeLevels(file, timeoutMs = 30_000) {
+export function analyzeLevels(file, timeoutMs = 30_000, bin = 'ffmpeg') {
   return new Promise((resolve) => {
     execFile(
-      'ffmpeg',
+      bin,
       ['-hide_banner', '-nostats', '-i', file, '-vn', '-ac', '1', '-ar', '44100',
         '-af', 'asetnsamples=n=4410:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-',
         '-f', 'null', '-'],

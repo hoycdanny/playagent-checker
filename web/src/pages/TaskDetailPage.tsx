@@ -283,7 +283,8 @@ export default function TaskDetailPage() {
   const hasTakeover = steps.some((s) => s.takeover === true || s.by === 'operator');
   const stepNo = latestStep ? latestStep.index + 1 : 0;
   // 遊戲音效音量時間軸(Device Farm 真機才有):標出每一步有沒有音效。
-  const audioLevels = useAudioLevels(jobId, isLive, backend === 'devicefarm');
+  // Windows 主機也錄整場(畫面 + WASAPI loopback 聲音),產出同一份 audio/levels.json。
+  const audioLevels = useAudioLevels(jobId, isLive, backend === 'devicefarm' || backend === 'windows');
   const hasAudio = !!audioLevels && audioLevels.chunks.length > 0;
   // 測試結束後的整場錄影(含聲音)回放;點執行軌跡的「回放」跳到那一步。
   const hasRecording = !isLive && !!audioLevels?.chunks.some((c) => typeof c.url === 'string' && c.dur > 0);

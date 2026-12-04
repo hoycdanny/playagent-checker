@@ -401,6 +401,28 @@ export class WindowsClient {
     return null;
   }
 
+  /** 目前追蹤中的遊戲程序名稱(不含 .exe)。 */
+  get appNames() { return [...this.#appNames]; }
+
+  /** WASAPI loopback 開始錄到 WAV(整場錄影的聲音軌)。回 WinHelper 的 JSON 字串解析後的物件。 */
+  async recStart(path) {
+    return JSON.parse(String(await this.#call('recstart', { path: String(path) }, 15_000)));
+  }
+  async recStop() {
+    return JSON.parse(String(await this.#call('recstop', {}, 15_000)));
+  }
+  /** 遊戲程序狀態(CPU 秒數、記憶體、執行緒、控制代碼、是否無回應)。 */
+  async procInfo(names = this.appNames) {
+    if (!names.length) return [];
+    const r = await this.#call('procinfo', { names }, 15_000);
+    return Array.isArray(r) ? r : r ? [r] : [];
+  }
+  /** Windows 事件記錄(應用程式 / 系統)的錯誤與警告,since 之後的。 */
+  async events(since) {
+    const r = await this.#call('events', since ? { since } : {}, 20_000);
+    return Array.isArray(r) ? r : r ? [r] : [];
+  }
+
   /**
    * 預設輸出端點的音量峰值(0~1)。回 null = 這台機器問不到音量。
    *

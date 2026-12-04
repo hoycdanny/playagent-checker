@@ -647,3 +647,230 @@ public static class WinHelper
         }
     }
 }
+
+// ── WASAPI loopback 錄音(整場錄影的聲音軌)──────────────────────────────────
+//
+// 為什麼自己寫:ffmpeg 在 Windows 只能經 dshow 收音,而 dshow 沒有 loopback(要錄「播放出去」
+// 的聲音得裝虛擬音訊驅動,stream session 裡裝不了)。WASAPI 的共享模式本身就支援 loopback
+// (AUDCLNT_STREAMFLAGS_LOOPBACK),不需要任何驅動。
+//
+// 輸出:16-bit PCM WAV(取樣率 / 聲道沿用系統混音格式)。系統沒有在出聲時 loopback 不會交付
+// 封包,所以依「經過的牆鐘時間」補靜音 —— 不補的話 WAV 會比影片短,影音一路錯位。
+
+[ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioClient
+{
+    [PreserveSig] int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+    [PreserveSig] int GetBufferSize(out uint frames);
+    [PreserveSig] int GetStreamLatency(out long latency);
+    [PreserveSig] int GetCurrentPadding(out uint padding);
+    [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+    [PreserveSig] int GetMixFormat(out IntPtr format);
+    [PreserveSig] int GetDevicePeriod(out long defPeriod, out long minPeriod);
+    [PreserveSig] int Start();
+    [PreserveSig] int Stop();
+    [PreserveSig] int Reset();
+    [PreserveSig] int SetEventHandle(IntPtr handle);
+    [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+}
+
+[ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioCaptureClient
+{
+    [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+    [PreserveSig] int ReleaseBuffer(uint frames);
+    [PreserveSig] int GetNextPacketSize(out uint frames);
+}
+
+public static class LoopbackRecorder
+{
+    static Thread worker;
+    static volatile bool running;
+    static string error = "";
+    static long framesWritten, framesPadded;
+    static int rate, channels;
+
+    const int AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
+    const int AUDCLNT_BUFFERFLAGS_SILENT = 0x2;
+
+    static string Json(bool ok, string extra)
+    {
+        return "{\"ok\":" + (ok ? "true" : "false") + extra + "}";
+    }
+
+    /// 開始錄到 path(WAV)。已在錄就回錯誤(呼叫端要先 Stop)。
+    public static string Start(string path)
+    {
+        if (running) return Json(false, ",\"why\":\"already-recording\"");
+        error = ""; framesWritten = 0; framesPadded = 0; rate = 0; channels = 0;
+        var ready = new ManualResetEvent(false);
+        running = true;
+        worker = new Thread(() => Run(path, ready));
+        worker.IsBackground = true;
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+        // 等裝置初始化完成(或失敗),才回報結果。
+        ready.WaitOne(5000);
+        if (!running || error.Length > 0) { running = false; return Json(false, ",\"why\":" + Quote(error.Length > 0 ? error : "init-timeout")); }
+        return Json(true, ",\"rate\":" + rate + ",\"channels\":" + channels);
+    }
+
+    /// 停止並把 WAV 標頭補完整。回傳實際錄到 / 補靜音的秒數。
+    public static string Stop()
+    {
+        if (worker == null) return Json(false, ",\"why\":\"not-recording\"");
+        running = false;
+        worker.Join(5000);
+        worker = null;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        double secs = rate > 0 ? (double)framesWritten / rate : 0;
+        double pad = rate > 0 ? (double)framesPadded / rate : 0;
+        return Json(error.Length == 0, ",\"seconds\":" + secs.ToString("0.000", ci) + ",\"padded\":" + pad.ToString("0.000", ci)
+            + ",\"rate\":" + rate + ",\"channels\":" + channels + (error.Length > 0 ? ",\"why\":" + Quote(error) : ""));
+    }
+
+    static string Quote(string s)
+    {
+        return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "'") + "\"";
+    }
+
+    static void Run(string path, ManualResetEvent ready)
+    {
+        FileStream fs = null;
+        BinaryWriter w = null;
+        IAudioClient client = null;
+        try
+        {
+            var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+            IMMDevice dev;
+            int hr = en.GetDefaultAudioEndpoint(0, 0, out dev);
+            if (hr != 0 || dev == null) throw new Exception("no-endpoint(hr=" + hr + ")");
+            var iid = typeof(IAudioClient).GUID;
+            object o;
+            hr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+            if (hr != 0 || o == null) throw new Exception("activate-failed(hr=" + hr + ")");
+            client = (IAudioClient)o;
+            IntPtr fmt;
+            hr = client.GetMixFormat(out fmt);
+            if (hr != 0) throw new Exception("mixformat-failed(hr=" + hr + ")");
+            int tag = Marshal.ReadInt16(fmt, 0) & 0xFFFF;
+            channels = Marshal.ReadInt16(fmt, 2);
+            rate = Marshal.ReadInt32(fmt, 4);
+            int block = Marshal.ReadInt16(fmt, 12);
+            int bits = Marshal.ReadInt16(fmt, 14);
+            bool isFloat = tag == 3 || (tag == 0xFFFE && Marshal.ReadInt32(fmt, 24) == 3);
+            if (!(isFloat && bits == 32) && bits != 16) throw new Exception("unsupported-format(tag=" + tag + ",bits=" + bits + ")");
+            hr = client.Initialize(0, AUDCLNT_STREAMFLAGS_LOOPBACK, 10000000, 0, fmt, IntPtr.Zero);
+            if (hr != 0) throw new Exception("initialize-failed(hr=0x" + hr.ToString("X8") + ")");
+            var ciid = typeof(IAudioCaptureClient).GUID;
+            object co;
+            hr = client.GetService(ref ciid, out co);
+            if (hr != 0 || co == null) throw new Exception("capture-client-failed(hr=" + hr + ")");
+            var cap = (IAudioCaptureClient)co;
+
+            fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+            w = new BinaryWriter(fs);
+            WriteHeader(w, rate, channels, 0);
+            hr = client.Start();
+            if (hr != 0) throw new Exception("start-failed(hr=" + hr + ")");
+            var sw = Stopwatch.StartNew();
+            ready.Set();
+
+            var silence = new byte[channels * 2 * 480];
+            while (running)
+            {
+                Thread.Sleep(10);
+                uint packet;
+                bool got = false;
+                while (cap.GetNextPacketSize(out packet) == 0 && packet > 0)
+                {
+                    IntPtr data; uint frames, flags; ulong dp, qp;
+                    if (cap.GetBuffer(out data, out frames, out flags, out dp, out qp) != 0) break;
+                    got = true;
+                    int n = (int)frames * channels;
+                    if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || data == IntPtr.Zero)
+                    {
+                        WriteZeros(w, n * 2, silence);
+                    }
+                    else if (isFloat)
+                    {
+                        var f = new float[n];
+                        Marshal.Copy(data, f, 0, n);
+                        var b = new byte[n * 2];
+                        for (int i = 0; i < n; i++)
+                        {
+                            float v = f[i];
+                            if (v > 1f) v = 1f; else if (v < -1f) v = -1f;
+                            short s = (short)(v * 32767f);
+                            b[2 * i] = (byte)(s & 0xFF); b[2 * i + 1] = (byte)((s >> 8) & 0xFF);
+                        }
+                        w.Write(b);
+                    }
+                    else
+                    {
+                        var b = new byte[(int)frames * block];
+                        Marshal.Copy(data, b, 0, b.Length);
+                        w.Write(b);
+                    }
+                    framesWritten += frames;
+                    cap.ReleaseBuffer(frames);
+                }
+                // 沒有封包(系統靜音):補到「牆鐘時間 - 50 ms」,留一點餘裕給還在路上的封包。
+                if (!got)
+                {
+                    long expected = (long)((sw.Elapsed.TotalSeconds - 0.05) * rate);
+                    long missing = expected - framesWritten;
+                    if (missing > rate / 10)
+                    {
+                        WriteZeros(w, (int)missing * channels * 2, silence);
+                        framesWritten += missing;
+                        framesPadded += missing;
+                    }
+                }
+            }
+            client.Stop();
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+            running = false;
+            ready.Set();
+        }
+        finally
+        {
+            if (w != null)
+            {
+                try
+                {
+                    w.Flush();
+                    long dataLen = fs.Length - 44;
+                    fs.Seek(0, SeekOrigin.Begin);
+                    WriteHeader(w, rate, channels, (int)Math.Min(dataLen, int.MaxValue));
+                    w.Flush();
+                }
+                catch { }
+                try { w.Close(); } catch { }
+            }
+        }
+    }
+
+    static void WriteZeros(BinaryWriter w, int bytes, byte[] buf)
+    {
+        while (bytes > 0)
+        {
+            int k = Math.Min(bytes, buf.Length);
+            w.Write(buf, 0, k);
+            bytes -= k;
+        }
+    }
+
+    static void WriteHeader(BinaryWriter w, int rate, int ch, int dataLen)
+    {
+        w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + dataLen);
+        w.Write(Encoding.ASCII.GetBytes("WAVE"));
+        w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16);
+        w.Write((short)1); w.Write((short)ch); w.Write(rate);
+        w.Write(rate * ch * 2); w.Write((short)(ch * 2)); w.Write((short)16);
+        w.Write(Encoding.ASCII.GetBytes("data")); w.Write(dataLen);
+    }
+}

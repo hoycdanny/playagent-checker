@@ -1,4 +1,4 @@
-# Windows 主機 helper 程序:載入 WinHelper.cs,從 stdin 一行一個 JSON 指令,stdout 一行一個 JSON 回應。
+﻿# Windows 主機 helper 程序:載入 WinHelper.cs,從 stdin 一行一個 JSON 指令,stdout 一行一個 JSON 回應。
 # 由 windowsClient.mjs 啟動(必須在互動式桌面的 session 裡執行,才有畫面與輸入)。
 # 指令:{ "id":1, "cmd":"shot|click|drag|type|key|size|launch|kill|running|foreground|fgname|focus|rect|audio", ... }
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,27 @@ while ($true) {
       'audiotest' { [WinHelper]::AudioSelfTest() }
       # 音訊診斷:列出所有輸出端點與程序層級 session,播測試音前後各量一輪(自我檢查失敗時才跑)。
       'audiodiag' { [WinHelper]::AudioDiagnose() }
+      # 整場錄影的聲音軌:WASAPI loopback 錄到 WAV(windowsRecorder.mjs 再與畫面合成 mp4)。
+      'recstart' { [LoopbackRecorder]::Start([string]$a.path) }
+      'recstop' { [LoopbackRecorder]::Stop() }
+      # 程序狀態快照(每步一次,進「完整日誌」):CPU、記憶體、執行緒、控制代碼、是否無回應。
+      'procinfo' {
+        $names = @($a.names)
+        $out = @()
+        foreach ($n in $names) {
+          foreach ($p in @(Get-Process -Name ([string]$n) -ErrorAction SilentlyContinue)) {
+            $out += @{ name = $p.ProcessName; pid = $p.Id; cpuSec = [math]::Round($p.TotalProcessorTime.TotalSeconds, 2); wsMB = [math]::Round($p.WorkingSet64 / 1MB, 1); privMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1); threads = $p.Threads.Count; handles = $p.HandleCount; responding = $p.Responding; title = $p.MainWindowTitle }
+          }
+        }
+        ,$out
+      }
+      # Windows 事件記錄(應用程式 / 系統)中的錯誤與警告:遊戲當掉(Application Error / WER)、
+      # 驅動與 DirectX 問題都在這裡。since = 上一輪的時間(ISO),只取新的。
+      'events' {
+        $since = if ($a.since) { [datetime]::Parse([string]$a.since).ToLocalTime() } else { (Get-Date).AddMinutes(-10) }
+        $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application', 'System'; Level = 1, 2, 3; StartTime = $since } -MaxEvents 200 -ErrorAction SilentlyContinue)
+        ,@($ev | ForEach-Object { @{ t = $_.TimeCreated.ToUniversalTime().ToString('o'); level = $_.Level; log = $_.LogName; source = $_.ProviderName; id = $_.Id; msg = ("$($_.Message)" -replace '\s+', ' ').Substring(0, [math]::Min(600, ("$($_.Message)" -replace '\s+', ' ').Length)) } })
+      }
       'quit' { exit 0 }
       default { throw "unknown cmd $($req.cmd)" }
     }

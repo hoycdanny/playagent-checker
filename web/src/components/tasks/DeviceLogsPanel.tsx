@@ -386,7 +386,7 @@ export function DeviceLogsPanel({ jobId, isLive, device = true, browser = false,
   const tabs: Tab[] = device
     ? ['logcat', 'audio', ...agentTabs]
     : browser ? ['console', ...agentTabs]
-    : host ? ['host', ...agentTabs]
+    : host ? ['host', 'audio', ...agentTabs]
     : agentTabs;
   // 頁面剛載入時還不知道是哪種任務(device / browser / host 會從 false 變 true):
   // 使用者沒點過分頁前,預設跟著任務類型走。
