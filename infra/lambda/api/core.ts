@@ -203,7 +203,7 @@ import { genreBuiltinKbId, explorationGoalForGenre, isBuiltinKbId } from './buil
 import { buildStructuredReport, type EngineJob, type EngineKb } from './report/engine.js';
 import { addKbRefs, getKbUsage, removeKbRefs, syncAppKbRefs, tenantUsageMap } from './kbRefs.js';
 import { defaultControlsFor, describeControlCatalog, parseCaseControls, parseCaseKeys, reconcileControlsWithText, sanitizeControls } from './controlSchemes.js';
-import { isScriptedCase } from './scriptedCase.js';
+import { isScriptedCase, withAssertionItems } from './scriptedCase.js';
 import { ASK_MODELS, AskValidationError, askTask, cleanQuestion, clearAskHistory, readAskHistory } from './taskAsk.js';
 import { OverrideValidationError, appendOverride, clearOverrides, composeHintText, parseRememberContext, readOverrides, validateOverrideInput } from './reportOverrides.js';
 import { describeProfile } from './report/profiles.js';
@@ -2760,6 +2760,11 @@ async function handleSubmitTask(
   // 「以測項為主」:結構化測項(items:)、分步驟的 task 或有驗收條件(assertions:)→ 標記 scripted,
   // 交給引擎 → runner 逐項判定、全部達成就結束,知識庫只用來看懂畫面(見 scriptedCase.ts)。
   const scripted = isScriptedCase(caseYamlText, caseTask);
+  // 驗收條件逐條判定:task 只有一段文字時,把 assertions 接成後續的編號測項(runner 逐項確認)。
+  // 以前只把 task 當成 1 個測項,驗收條件完全沒被檢查(job-mvn5ayh7:遊戲沒開、畫面全黑仍判 pass)。
+  if (caseTask && caseYamlText && !/^items:\s*$/m.test(caseYamlText)) {
+    caseTask = withAssertionItems(caseTask, parseCase(caseYamlText).assertions);
+  }
   // exploration 任務且案例未指定 task 時,依 App 類型組出「自主探索目標」,
   // 讓探索有語意(走遍該類型關鍵畫面)而非泛用亂逛。
   if (!caseTask && input.category === 'exploration') {

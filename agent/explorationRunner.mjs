@@ -1203,6 +1203,9 @@ async function main() {
   // 局數沒達標的「完成」宣告最多攔這麼多次;再來就以失敗收尾(而不是無止盡攔下去燒預算)。
   const SPIN_DONE_REJECT_CAP = Math.max(1, Number(process.env.PA_SPIN_DONE_REJECTS) || 3);
   let spinDoneRejects = 0;
+  // 畫面全黑時的「完成」宣告:先攔幾次讓過場結束,仍全黑就判失敗(黑畫面不是完成的證據)。
+  const BLANK_DONE_REJECT_CAP = 3;
+  let blankDoneRejects = 0;
   // 停輪判定要盯的區域(每步依截圖方向更新;影片判定與截圖退路共用同一組)。
   let spinRois = SPIN_CROPS_PORTRAIT;
   /**
@@ -3095,6 +3098,23 @@ async function main() {
           step.action = 'wait'; step.override = 'reject_done'; step.thinking = cmd.thinking; delete step.expect;
           controlNote = `【系統計數】目前只完成 ${rtpLoop.paid}/${rtpLoop.target} 局付費 SPIN。局數由系統計數,不是你自己數的 —— 還沒達標就不能 done。回到拉霸主盤面讓系統繼續轉;若畫面真的被擋住無法進入遊戲,就說明被什麼擋住,不要宣告完成。`;
           stuckCount = 0;
+        } else if (blankScreen && blankDoneRejects < BLANK_DONE_REJECT_CAP) {
+          // 【全黑畫面不算完成】最後一張截圖幾乎全黑 → 看不到任何證據,不能判通過。
+          // job-mvn5ayh7(新楓之谷):只裝好了 Games Manager,啟動的 GGMWebStart.exe 沒有視窗,
+          // 畫面全黑,AI 卻以「黑畫面是安裝後的過場」判了 pass。先等幾步讓真正的過場結束。
+          blankDoneRejects++;
+          cmd.action = 'wait'; cmd.duration = 3;
+          cmd.x = undefined; cmd.y = undefined; cmd.x2 = undefined; cmd.y2 = undefined;
+          cmd.thinking = `[拒絕假完成] 畫面全黑,看不到完成的證據(第 ${blankDoneRejects} 次攔截,先等待)。` + String(cmd.thinking || '');
+          cmd.override = 'reject_done';
+          step.action = 'wait'; step.override = 'reject_done'; step.thinking = cmd.thinking; delete step.expect;
+          controlNote = '【系統】目前畫面整片是黑的,看不到任何能證明測項完成的內容。黑畫面不是完成的證據:若遊戲應該已經啟動,畫面上要看得到遊戲視窗或啟動器;看不到就說明卡在哪裡,不要宣告完成。';
+          stuckCount = 0;
+        } else if (blankScreen) {
+          finalState = 'fail';
+          finalMsg = `畫面持續全黑(已等待 ${blankDoneRejects} 次),看不到遊戲或任何完成證據,無法判定通過。最後的判斷:${String(cmd.thinking || '').replace(/^\[拒絕假完成\][^。]*。/, '').slice(0, 200)}`;
+          console.log(`[全黑畫面] ${finalMsg}`);
+          break;
         } else {
           if (vd) step.doneCheck = vd;
           // 攔了 SPIN_DONE_REJECT_CAP 次還是進不去:這是失敗,不是通過(以客觀局數為準)。

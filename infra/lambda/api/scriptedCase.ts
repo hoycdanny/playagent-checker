@@ -34,6 +34,17 @@ export function caseHasAssertions(yaml: string): boolean {
  * 案例是否「以測項為主」:結構化測項(items:)、分步驟的 task、或有驗收條件(assertions:)。
  * 是的話 runner 逐項判定、全部達成就結束,知識庫只用來看懂畫面。
  */
+/**
+ * 把驗收條件接成測項。task 已經是分步驟的腳本 → 不動(那種案例的 assertions 通常就是逐步的預期結果,
+ * 再接一次會重複);task 只有一段文字 → 變成「1. task」+「2. 確認:條件」…,runner 會逐項判定。
+ */
+export function withAssertionItems(task: string, assertions: string[]): string {
+  const checks = assertions.map((a) => a.trim()).filter(Boolean);
+  if (!checks.length || taskHasSteps(task)) return task;
+  const head = task.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(' ');
+  return [`1. ${head}`, ...checks.map((a, i) => `${i + 2}. 確認:${a}`)].join('\n');
+}
+
 export function isScriptedCase(yaml: string, task: string | undefined): boolean {
   return /^items:\s*$/m.test(yaml) || taskHasSteps(task) || caseHasAssertions(yaml);
 }

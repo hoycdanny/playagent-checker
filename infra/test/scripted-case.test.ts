@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { caseHasAssertions, isScriptedCase, stripTestFocus, taskHasSteps } from '../lambda/api/scriptedCase.js';
+import { caseHasAssertions, isScriptedCase, stripTestFocus, taskHasSteps, withAssertionItems } from '../lambda/api/scriptedCase.js';
 import { extractCaseTask } from '../lambda/api/core.js';
 import { getBuiltinKnowledgeBase } from '../lambda/api/builtinKnowledgeBases.js';
 import { createScriptTracker, itemBudgetFor } from '../../agent/scriptTracker.mjs';
@@ -136,5 +136,20 @@ describe('agentTeam externalProgress', () => {
     expect(r).not.toBeNull();
     expect(team.scriptStep).toBe(4);
     expect(r.decision.scriptStep).toBe(4);
+  });
+});
+
+describe('驗收條件接成測項(withAssertionItems)', () => {
+  test('單段 task + assertions → 編號測項,runner 拆得出每一條', async () => {
+    const task = withAssertionItems('找到並執行桌面板遊戲的exe安裝檔,完成安裝流程', ['安裝程式成功啟動', '安裝完成後遊戲應用程式可執行']);
+    expect(task).toBe('1. 找到並執行桌面板遊戲的exe安裝檔,完成安裝流程\n2. 確認:安裝程式成功啟動\n3. 確認:安裝完成後遊戲應用程式可執行');
+    // @ts-expect-error 無 .d.ts 的 .mjs 匯入
+    const at = await import('../../agent/agentTeam.mjs');
+    expect(at.scriptSteps(task)).toHaveLength(3);
+  });
+  test('已經分步驟的 task 不動;沒有 assertions 也不動', () => {
+    const steps = '1. 進大廳\n2. 轉一次';
+    expect(withAssertionItems(steps, ['看到派彩'])).toBe(steps);
+    expect(withAssertionItems('進大廳', [])).toBe('進大廳');
   });
 });
