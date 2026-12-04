@@ -77,6 +77,7 @@ const T = {
   devicePending: ['Device Farm 的計量分鐘在 session 結束後幾分鐘內才會出現,目前先以開始到結束的時間估算。', 'Device Farm metered minutes appear a few minutes after the session ends; estimated from start-to-end time for now.', 'Device Farm 的计量分钟在 session 结束后几分钟内才会出现,目前先以开始到结束的时间估算。', 'Device Farm の計測分数はセッション終了の数分後に反映されます。現在は開始〜終了の時間で推定しています。', 'Device Farm 계량 분은 세션 종료 몇 분 후에 반영됩니다. 현재는 시작~종료 시간으로 추정합니다.'],
   deviceUnavailable: ['無法讀取 Device Farm 用量,真機費用暫未列出。', 'Device Farm usage could not be read; device cost is not shown yet.', '无法读取 Device Farm 用量,真机费用暂未列出。', 'Device Farm の使用量を読み取れないため、実機費用はまだ表示されていません。', 'Device Farm 사용량을 읽을 수 없어 기기 비용이 아직 표시되지 않습니다.'],
   unpriced: ['查無單價的模型:{m}(金額以 0 計,請通知管理員)', 'Model without a price: {m} (counted as 0; please tell an admin)', '查无单价的模型:{m}(金额以 0 计,请通知管理员)', '単価が見つからないモデル:{m}(0 として計算。管理者に連絡してください)', '단가가 없는 모델: {m}(0으로 계산, 관리자에게 알려 주세요)'],
+  notStarted: ['執行主機沒有開機(例如 AWS 當下沒有可用的主機),主機沒分配到就不計費,所以沒有執行環境費用。', 'The runtime host never started (for example AWS had no host available); unallocated hosts are not billed, so there is no runtime cost.', '执行主机没有开机(例如 AWS 当下没有可用的主机),主机没分配到就不计费,所以没有执行环境费用。', '実行ホストが起動しませんでした(例:AWS に空きホストがなかった)。割り当てられていないホストは課金されないため、実行環境の費用はありません。', '실행 호스트가 시작되지 않았습니다(예: AWS에 사용 가능한 호스트가 없음). 할당되지 않은 호스트는 과금되지 않으므로 실행 환경 비용이 없습니다.'],
   netUnmeasured: ['這個執行環境無法量測網路流量。', 'Network traffic cannot be measured in this runtime.', '这个执行环境无法量测网络流量。', 'この実行環境ではネットワーク通信量を計測できません。', '이 실행 환경에서는 네트워크 트래픽을 측정할 수 없습니다.'],
   loading: ['讀取費用中…', 'Loading cost…', '读取费用中…', '費用を読み込み中…', '비용 불러오는 중…'],
   error: ['無法讀取費用明細', 'Could not load the cost breakdown', '无法读取费用明细', '費用明細を読み込めません', '비용 내역을 불러올 수 없습니다'],
@@ -237,6 +238,7 @@ export function JobCostPanel({ view, error, locale }: { view: JobCostView | null
         {(view.notes.includes('device-minutes-pending') || view.notes.includes('device-minutes-live')) && <li>{tx('devicePending')}</li>}
         {view.notes.includes('device-minutes-unavailable') && <li>{tx('deviceUnavailable')}</li>}
         {view.notes.includes('network-unmeasured') && <li>{tx('netUnmeasured')}</li>}
+        {view.notes.includes('runtime-not-started') && <li>{tx('notStarted')}</li>}
         {unpriced.length > 0 && <li>{tx('unpriced').replace('{m}', unpriced.join(', '))}</li>}
         <li>{tx('sharedNote')}</li>
         <li>{tx('priceNote').replace('{date}', view.pricesRetrieved)}</li>

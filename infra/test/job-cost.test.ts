@@ -126,6 +126,13 @@ describe('任務費用明細', () => {
     expect(v.notes).toContain('legacy-runtime-estimate');
     expect(v.measured).toBe(false);
   });
+  test('主機從沒開機就結束(placementTimeout):執行環境不列金額並註明', () => {
+    const plan = buildCostPlan({ backend: 'windows', budgetUsd: 2, models: [], startedAt: new Date('2026-12-04T02:14:53Z') });
+    const v = computeJobCost({ jobId: 'j', backend: 'windows', state: 'error', statusUpdatedAt: '2026-12-04T02:28:22Z', plan, usage: null, bootTimes: [] });
+    expect(v.lines).toHaveLength(0);
+    expect(v.totalUsd).toBe(0);
+    expect(v.notes).toContain('runtime-not-started');
+  });
   test('Windows 不經 NAT,不列網路', () => {
     const plan = buildCostPlan({ backend: 'windows', budgetUsd: null, models: [], startedAt: new Date('2026-12-02T00:00:00Z') });
     const v = computeJobCost({ jobId: 'j', backend: 'windows', state: 'running', plan, usage: { net: null, s3: { puts: 1 } }, now: new Date('2026-12-02T01:00:00Z') });

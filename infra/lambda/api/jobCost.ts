@@ -135,7 +135,12 @@ export function computeJobCost(inp: JobCostInput): JobCostView {
   let parts: Array<RuntimePart> = [];
   let start = NaN;
   let rtBasisNote = '';
-  if (plan) {
+  // 任務已結束、執行主機卻從沒開機(沒有 usage.json、也沒有任何開機時間點):例如 AWS 沒有可用的
+  // GPU 主機(placementTimeout)、容器拉不到映像。主機沒分配到就不計費,執行環境不列金額。
+  const neverStarted = Boolean(plan) && !usage && !running && !(inp.bootTimes ?? []).some((x) => Number.isFinite(t(x)));
+  if (neverStarted) {
+    notes.push('runtime-not-started');
+  } else if (plan) {
     parts = plan.runtime.parts?.length ? plan.runtime.parts : [plan.runtime];
     start = t(plan.runtime.startedAt);
   } else {
