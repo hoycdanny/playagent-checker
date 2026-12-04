@@ -193,12 +193,29 @@ public static class WinHelper
         }
     }
 
-    /// 按一個虛擬鍵(VK code,例:0x1B = Esc、0x0D = Enter)。
-    public static void Key(int vk)
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+    const int KEYEVENTF_EXTENDEDKEY = 0x0001;
+
+    /// 方向鍵、Insert/Delete/Home/End/PageUp/PageDown 等是「延伸鍵」,掃描碼要帶 E0 前綴旗標。
+    static bool IsExtended(int vk)
     {
-        var down = new INPUT { type = 1 }; down.u.ki.wVk = (ushort)vk;
-        var up = new INPUT { type = 1 }; up.u.ki.wVk = (ushort)vk; up.u.ki.dwFlags = KEYEVENTF_KEYUP;
-        Send(down, up);
+        return (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == 0x5B || vk == 0x5C || vk == 0x6F || vk == 0x90 || vk == 0xA3 || vk == 0xA5;
+    }
+
+    /// 按一個虛擬鍵(VK code,例:0x1B = Esc、0x0D = Enter),按住 holdMs 毫秒後放開。
+    ///
+    /// 2026-12-04(SuperTux,SDL2):原本只送 wVk、掃描碼 0、按下與放開同一次 SendInput ——
+    /// 用掃描碼判鍵的遊戲(SDL、DirectInput、Unity 新輸入系統)完全收不到,世界地圖上按 Enter 沒反應。
+    /// 現在同時帶 VK 與對應的掃描碼,並真的按住一小段時間(逐幀輪詢鍵盤狀態的遊戲才看得到)。
+    public static void Key(int vk, int holdMs = 80)
+    {
+        ushort scan = (ushort)MapVirtualKey((uint)vk, 0);
+        int ext = IsExtended(vk) ? KEYEVENTF_EXTENDEDKEY : 0;
+        var down = new INPUT { type = 1 }; down.u.ki.wVk = (ushort)vk; down.u.ki.wScan = scan; down.u.ki.dwFlags = ext;
+        var up = new INPUT { type = 1 }; up.u.ki.wVk = (ushort)vk; up.u.ki.wScan = scan; up.u.ki.dwFlags = ext | KEYEVENTF_KEYUP;
+        Send(down);
+        Thread.Sleep(Math.Max(20, Math.Min(10000, holdMs)));
+        Send(up);
     }
 
     /// 某個程序(含子程序同名)最大的可見視窗;找不到回 Zero。

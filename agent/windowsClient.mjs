@@ -306,7 +306,14 @@ export class WindowsClient {
       case 'key': {
         const vk = vkOf(cmd.key);
         if (!vk) throw new Error(`不支援的按鍵:${cmd.key}`);
-        return this.#call('key', { vk });
+        // holdMs:按住多久(平台遊戲往右走要按住方向鍵);repeat:連按幾次(選單往下移幾格)。
+        const ms = Math.max(50, Math.min(5000, Number(cmd.holdMs) || 80));
+        const times = Math.max(1, Math.min(20, Math.round(Number(cmd.repeat) || 1)));
+        for (let k = 0; k < times; k++) {
+          await this.#call('key', { vk, ms }, ms + 15_000);
+          if (k < times - 1) await sleep(80);
+        }
+        return undefined;
       }
       case 'back':
         return this.#call('key', { vk: VK.esc });

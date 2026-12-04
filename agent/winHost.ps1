@@ -22,7 +22,7 @@ while ($true) {
       'click' { [WinHelper]::Click([int]$a.x, [int]$a.y); $true }
       'drag' { [WinHelper]::Drag([int]$a.x, [int]$a.y, [int]$a.x2, [int]$a.y2, [int]$a.ms); $true }
       'type' { [WinHelper]::TypeText([string]$a.text); $true }
-      'key' { [WinHelper]::Key([int]$a.vk); $true }
+      'key' { $hold = if ($a.ms) { [int]$a.ms } else { 80 }; [WinHelper]::Key([int]$a.vk, $hold); $true }
       'launch' {
         $p = Start-Process -FilePath ([string]$a.exe) -WorkingDirectory (Split-Path ([string]$a.exe)) -PassThru
         $p.Id
