@@ -1,5 +1,6 @@
 import {
   GameLiftStreamsClient,
+  GetStreamGroupCommand,
   StartStreamSessionCommand,
   TerminateStreamSessionCommand,
 } from '@aws-sdk/client-gameliftstreams';
@@ -163,6 +164,12 @@ export function wantsKeepAlive(maxMinutes: number | undefined, configured: boole
   return raw * 60 > MAX_UNATTENDED_SECONDS && configured;
 }
 
+/** 可用地區排序:與資料同區的主要地區優先,其餘照原順序(去重、去空值)。 */
+export function orderLocations(names: string[], primary: string): string[] {
+  const uniq = [...new Set(names.filter(Boolean))];
+  return uniq.includes(primary) ? [primary, ...uniq.filter((n) => n !== primary)] : uniq;
+}
+
 /** 開 session(不等 ACTIVE;host.ps1 會自己寫 status)。回傳 session ARN 與實際上限分鐘數。 */
 export async function startWindowsRun(spec: WindowsRunSpec, dataRegion: string): Promise<{ arn: string; minutes: number; display: { width: number; height: number }; keepAlive: boolean }> {
   if (!ROLE_ARN) throw new Error('Windows 主機角色未配置(WINDOWS_GLS_ROLE_ARN)');
@@ -174,10 +181,16 @@ export async function startWindowsRun(spec: WindowsRunSpec, dataRegion: string):
   // 其他後端與沒有保活的 Windows 任務完全不受影響。
   const leaseKey = `${spec.prefix}/lease.json`;
   const gl = new GameLiftStreamsClient({ region: REGION });
+  // 主機群組有多個地區時依序嘗試(主要地區優先):單一地區沒有空的 GPU 主機時(placementTimeout),
+  // 換另一個地區還有機會開得起來。讀不到就交給 GameLift 用預設(只有主要地區)。
+  const locations = await gl.send(new GetStreamGroupCommand({ Identifier: streamGroupId }))
+    .then((g) => orderLocations((g.LocationStates ?? []).filter((l) => l.Status === 'ACTIVE').map((l) => l.LocationName ?? ''), REGION))
+    .catch(() => [] as string[]);
   const res = await gl.send(
     new StartStreamSessionCommand({
       Identifier: streamGroupId,
       ApplicationIdentifier: applicationId,
+      ...(locations.length > 1 ? { Locations: locations } : {}),
       Protocol: 'WebRTC',
       SignalRequest: 'NO_CLIENT_CONNECTION',
       Description: spec.jobId,

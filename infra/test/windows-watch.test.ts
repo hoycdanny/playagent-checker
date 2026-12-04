@@ -65,3 +65,12 @@ describe('sweep', () => {
     expect(JSON.parse(f.store.get(f.key)!).state).toBe('running');
   });
 });
+
+describe('orderLocations(多地區備援)', () => {
+  test('主要地區優先,其餘照原順序,去重去空值', async () => {
+    const { orderLocations } = await import('../lambda/engine/windowsHost.js');
+    expect(orderLocations(['us-east-2', 'us-west-2', '', 'us-east-2'], 'us-west-2')).toEqual(['us-west-2', 'us-east-2']);
+    expect(orderLocations(['us-east-2'], 'us-west-2')).toEqual(['us-east-2']);
+    expect(orderLocations([], 'us-west-2')).toEqual([]);
+  });
+});

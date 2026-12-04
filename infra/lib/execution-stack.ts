@@ -410,7 +410,7 @@ export class ExecutionStack extends Stack {
       resources: [`arn:aws:secretsmanager:*:${this.account}:secret:playagent/tenant/*`],
     }));
     this.engineFn.addToRolePolicy(new iam.PolicyStatement({
-      actions: ['gameliftstreams:StartStreamSession', 'gameliftstreams:GetStreamSession', 'gameliftstreams:TerminateStreamSession'],
+      actions: ['gameliftstreams:StartStreamSession', 'gameliftstreams:GetStreamSession', 'gameliftstreams:TerminateStreamSession', 'gameliftstreams:GetStreamGroup'],
       resources: [`arn:aws:gameliftstreams:${this.region}:${this.account}:*`],
     }));
     this.engineFn.addToRolePolicy(new iam.PolicyStatement({
