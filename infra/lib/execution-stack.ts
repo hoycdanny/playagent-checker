@@ -818,7 +818,7 @@ export class ExecutionStack extends Stack {
       resources: [props.tenantRole.roleArn],
     }));
     windowsWatchFn.addToRolePolicy(new iam.PolicyStatement({
-      actions: ['gameliftstreams:ListStreamSessions'],
+      actions: ['gameliftstreams:ListStreamSessions', 'gameliftstreams:GetStreamSession'],
       resources: [`arn:aws:gameliftstreams:${this.region}:${this.account}:*`],
     }));
     windowsWatchFn.addToRolePolicy(new iam.PolicyStatement({

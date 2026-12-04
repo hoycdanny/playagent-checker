@@ -1,6 +1,6 @@
 import { STSClient } from '@aws-sdk/client-sts';
 import type { S3Client } from '@aws-sdk/client-s3';
-import { GameLiftStreamsClient, ListStreamSessionsCommand } from '@aws-sdk/client-gameliftstreams';
+import { GameLiftStreamsClient, GetStreamSessionCommand, ListStreamSessionsCommand } from '@aws-sdk/client-gameliftstreams';
 import { readStatus, writeStatus } from '../api/status.js';
 import { assumeTenantS3 } from '../api/tenantCredentials.js';
 import { readIds } from './windowsHost.js';
@@ -96,16 +96,30 @@ export async function handler(): Promise<void> {
     return;
   }
   const gl = new GameLiftStreamsClient({ region: REGION });
-  const sessions: SessionInfo[] = [];
+  // ListStreamSessions 的摘要沒有 Description(= jobId)與 StatusReason,
+  // 所以先用摘要的時間篩出候選,再逐一 GetStreamSession 取完整資料。
+  const now = Date.now();
+  const candidates: string[] = [];
   for (const status of ['ERROR', 'TERMINATED'] as const) {
     let token: string | undefined;
     let pages = 0;
     do {
       const r = await gl.send(new ListStreamSessionsCommand({ Identifier: streamGroupId, Status: status, ...(token ? { NextToken: token } : {}) }));
-      sessions.push(...(r.Items ?? []));
+      for (const it of r.Items ?? []) {
+        const age = now - (it.LastUpdatedAt?.getTime() ?? 0);
+        if (it.Arn && age >= 2 * 60_000 && age <= 90 * 60_000) candidates.push(it.Arn);
+      }
       token = r.NextToken;
       pages++;
     } while (token && pages < 5);
+  }
+  const sessions: SessionInfo[] = [];
+  for (const arn of candidates.slice(0, 40)) {
+    try {
+      sessions.push(await gl.send(new GetStreamSessionCommand({ Identifier: streamGroupId, StreamSessionIdentifier: arn })));
+    } catch (err) {
+      console.log(JSON.stringify({ getSessionFailed: arn, err: err instanceof Error ? err.message : String(err) }));
+    }
   }
   const r = await sweep(sessions, { bucket: BUCKET, s3For: (t) => assumeTenantS3({ sts, roleArn: TENANT_ROLE_ARN, region: REGION }, t) });
   console.log(JSON.stringify({ checked: sessions.length, result: r }));
