@@ -139,16 +139,20 @@ export function buildEnv(spec: WindowsRunSpec, dataRegion: string): Record<strin
   return env;
 }
 
-export async function readIds(): Promise<{ applicationId: string; streamGroupId: string }> {
+export async function readIds(): Promise<{ applicationId: string; streamGroupId: string; preferredLocations: string[] }> {
   const ssm = new SSMClient({ region: REGION });
-  const names = [`${PARAM_PREFIX}/applicationId`, `${PARAM_PREFIX}/streamGroupId`];
+  // locations(選填):逗號分隔的地區優先順序,例「us-east-2,us-west-2」。GameLift 只會在第一個
+  // 「帳面上有容量」的地區排隊,那裡實際沒有 GPU 主機時不會自動換地區(2026-12-04 實測),
+  // 所以某個地區長期缺貨時,用這個參數把有貨的地區排到前面。
+  const names = [`${PARAM_PREFIX}/applicationId`, `${PARAM_PREFIX}/streamGroupId`, `${PARAM_PREFIX}/locations`];
   const r = await ssm.send(new GetParametersCommand({ Names: names }));
   const get = (n: string) => r.Parameters?.find((p) => p.Name === n)?.Value ?? '';
   const applicationId = get(names[0]!), streamGroupId = get(names[1]!);
   if (!applicationId || !streamGroupId) {
     throw new Error(`Windows 環境尚未建立(SSM ${PARAM_PREFIX}/* 不存在);請先執行 worker/windows-host/gamelift/setup.mjs`);
   }
-  return { applicationId, streamGroupId };
+  const preferredLocations = get(names[2]!).split(',').map((s) => s.trim()).filter((s) => /^[a-z]{2}-[a-z]+-\d$/.test(s));
+  return { applicationId, streamGroupId, preferredLocations };
 }
 
 /**
@@ -164,16 +168,20 @@ export function wantsKeepAlive(maxMinutes: number | undefined, configured: boole
   return raw * 60 > MAX_UNATTENDED_SECONDS && configured;
 }
 
-/** 可用地區排序:與資料同區的主要地區優先,其餘照原順序(去重、去空值)。 */
-export function orderLocations(names: string[], primary: string): string[] {
+/**
+ * 可用地區排序:有設定偏好順序(SSM locations)就照它,沒設定則與資料同區的主要地區優先;
+ * 其餘照原順序。只留 ACTIVE 的地區(呼叫端已篩),去重、去空值。
+ */
+export function orderLocations(names: string[], primary: string, preferred: string[] = []): string[] {
   const uniq = [...new Set(names.filter(Boolean))];
-  return uniq.includes(primary) ? [primary, ...uniq.filter((n) => n !== primary)] : uniq;
+  const head = (preferred.length ? preferred : [primary]).filter((n) => uniq.includes(n));
+  return [...new Set([...head, ...uniq])];
 }
 
 /** 開 session(不等 ACTIVE;host.ps1 會自己寫 status)。回傳 session ARN 與實際上限分鐘數。 */
 export async function startWindowsRun(spec: WindowsRunSpec, dataRegion: string): Promise<{ arn: string; minutes: number; display: { width: number; height: number }; keepAlive: boolean }> {
   if (!ROLE_ARN) throw new Error('Windows 主機角色未配置(WINDOWS_GLS_ROLE_ARN)');
-  const { applicationId, streamGroupId } = await readIds();
+  const { applicationId, streamGroupId, preferredLocations } = await readIds();
   const display = normalizeDisplay(spec.display);
   const keepAlive = wantsKeepAlive(spec.maxMinutes, keepAliveConfigured());
   const t = sessionSeconds(spec.maxMinutes, keepAlive);
@@ -184,13 +192,13 @@ export async function startWindowsRun(spec: WindowsRunSpec, dataRegion: string):
   // 主機群組有多個地區時依序嘗試(主要地區優先):單一地區沒有空的 GPU 主機時(placementTimeout),
   // 換另一個地區還有機會開得起來。讀不到就交給 GameLift 用預設(只有主要地區)。
   const locations = await gl.send(new GetStreamGroupCommand({ Identifier: streamGroupId }))
-    .then((g) => orderLocations((g.LocationStates ?? []).filter((l) => l.Status === 'ACTIVE').map((l) => l.LocationName ?? ''), REGION))
+    .then((g) => orderLocations((g.LocationStates ?? []).filter((l) => l.Status === 'ACTIVE').map((l) => l.LocationName ?? ''), REGION, preferredLocations))
     .catch(() => [] as string[]);
   const res = await gl.send(
     new StartStreamSessionCommand({
       Identifier: streamGroupId,
       ApplicationIdentifier: applicationId,
-      ...(locations.length > 1 ? { Locations: locations } : {}),
+      ...(locations.length > 1 || (locations.length === 1 && locations[0] !== REGION) ? { Locations: locations } : {}),
       Protocol: 'WebRTC',
       SignalRequest: 'NO_CLIENT_CONNECTION',
       Description: spec.jobId,

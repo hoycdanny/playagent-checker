@@ -72,5 +72,8 @@ describe('orderLocations(多地區備援)', () => {
     expect(orderLocations(['us-east-2', 'us-west-2', '', 'us-east-2'], 'us-west-2')).toEqual(['us-west-2', 'us-east-2']);
     expect(orderLocations(['us-east-2'], 'us-west-2')).toEqual(['us-east-2']);
     expect(orderLocations([], 'us-west-2')).toEqual([]);
+    // 有偏好順序(主要地區缺貨時)照偏好;偏好裡不是 ACTIVE 的地區略過
+    expect(orderLocations(['us-west-2', 'us-east-2'], 'us-west-2', ['us-east-2', 'us-west-2'])).toEqual(['us-east-2', 'us-west-2']);
+    expect(orderLocations(['us-west-2'], 'us-west-2', ['us-east-2'])).toEqual(['us-west-2']);
   });
 });
