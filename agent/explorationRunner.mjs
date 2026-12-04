@@ -1281,6 +1281,8 @@ async function main() {
   // 15 步足夠「點密碼欄 → 輸入 → 送出」好幾輪;超過就恢復正常判定並要 AI 照缺陷流程處理。
   let blankStreak = 0;
   const BLANK_MAX = Math.max(1, Number(process.env.PA_BLANK_MAX ?? 15));
+  // 非 Android(Windows / iOS):連續這麼多步全黑就以失敗收尾(遊戲沒有任何畫面)。
+  const BLANK_STOP = Math.max(3, Number(process.env.PA_BLANK_STOP ?? 12));
   let stuckCount = 0;
   // 連續幾步「連細粒度訊號都看不到任何變化」。stuckCount 只看 pHash,在填表單這種
   // 「每一步都有效、但 pHash 翻不過 40/1024 門檻」的畫面上會一路累加到硬停止點,
@@ -1892,8 +1894,17 @@ async function main() {
     blankStreak = blankScreen ? blankStreak + 1 : 0;
     // blankGuarded = 「仍在遮黑豁免期內」。超過上限後所有判定恢復正常:一張持續全黑的畫面
     // 若不是密碼欄位造成的,就是真的黑屏/當機,那時該讓卡死偵測與缺陷回報照常運作。
-    const blankFrame = blankScreen && blankStreak <= BLANK_MAX;
-    if (blankScreen && blankStreak === BLANK_MAX + 1) {
+    // 螢幕分享保護只發生在 Android(密碼欄位遮黑)。Windows / iOS 的全黑就是真的什麼都沒顯示 ——
+    // job-mx8h42bz(新楓之谷):Windows 上全黑 25 步,AI 被「密碼欄位遮黑」的提示誤導、卡死偵測被凍住,
+    // 一路燒到預算上限(US$2)。
+    const blankFrame = PLATFORM === 'android' && blankScreen && blankStreak <= BLANK_MAX;
+    if (PLATFORM !== 'android' && blankScreen && blankStreak >= BLANK_STOP) {
+      finalState = 'fail';
+      finalMsg = `畫面已連續 ${blankStreak} 步全黑:遊戲沒有顯示任何視窗(可能沒有啟動、啟動的不是遊戲本體,或卡在背景)。已停止測試,避免繼續花費。`;
+      console.log(`[全黑畫面] ${finalMsg}`);
+      break;
+    }
+    if (PLATFORM === 'android' && blankScreen && blankStreak === BLANK_MAX + 1) {
       console.log(`[螢幕分享保護] 畫面已連續 ${blankStreak} 步全黑,超過豁免上限 ${BLANK_MAX} 步 —— 恢復正常的卡死判定與缺陷回報`);
     }
     // 卡住偵測的計數:遮黑期間一律凍住(不累計也不歸零)。
