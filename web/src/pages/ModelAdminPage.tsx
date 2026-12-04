@@ -24,6 +24,8 @@ interface ModelRow {
   seats: Seat[];
   /** 被標為推薦(金勾勾)的座位。 */
   recommended?: Seat[];
+  /** 有值 = 實呼驗證過本帳號叫不動(原因為英文短句);不開放勾選。 */
+  unavailable?: string;
 }
 interface UnpricedRow {
   modelId: string;
@@ -326,13 +328,16 @@ export default function ModelAdminPage() {
                           {m.image && <span className="modeladmin__tag modeladmin__tag--img">{T.capImage}</span>}
                           {m.text && <span className="modeladmin__tag">{T.capText}</span>}
                           <span className="modeladmin__tag modeladmin__tag--muted">{m.coordSystem === 'pixel' ? T.coordPixel : T.coordNorm}</span>
+                          {m.unavailable && (
+                            <span className="modeladmin__tag modeladmin__tag--warn" title={m.unavailable}>{T.unavailable}</span>
+                          )}
                         </td>
                         <td className="modeladmin__price" title={regionalTip(m.pricing, loc5(locale)) || undefined}>{price(m)}</td>
                         {SEATS.map((s) => (
                           <td key={s} className="modeladmin__c">
                             {(() => {
                               const st = cellState(m.modelId, s);
-                              const allowed = seatAllowed(s, m);
+                              const allowed = seatAllowed(s, m) && !m.unavailable;
                               return (
                                 <button
                                   type="button"
@@ -349,7 +354,7 @@ export default function ModelAdminPage() {
                                   }}
                                   aria-pressed={st !== 'off'}
                                   aria-label={`${m.displayName} ${s} ${st === 'rec' ? T.stateRec : st === 'on' ? T.stateOn : T.stateOff}`}
-                                  title={allowed ? T.cellHint : ''}
+                                  title={allowed ? T.cellHint : m.unavailable ? `${T.unavailable}: ${m.unavailable}` : ''}
                                 >
                                   {allowed ? (st === 'rec' ? '★' : st === 'on' ? '✓' : '') : '–'}
                                 </button>
@@ -435,6 +440,7 @@ function text(locale: string) {
     capText: ['文字', 'Text', '文字', 'テキスト', '텍스트'] as L5,
     coordPixel: ['像素座標', 'pixel coords', '像素座标', 'ピクセル座標', '픽셀 좌표'] as L5,
     coordNorm: ['千分制座標', '0–1000 coords', '千分制座标', '0〜1000 座標', '0–1000 좌표'] as L5,
+    unavailable: ['本帳號目前叫不動', 'Not callable on this account', '本账号目前调用不了', 'このアカウントでは利用不可', '이 계정에서 호출 불가'] as L5,
     unpricedTitle: ['偵測到 {n} 個尚未定價的模型(已隱藏)', '{n} detected models without a price (hidden)', '检测到 {n} 个尚未定价的模型(已隐藏)', '価格未設定のモデル {n} 件を検出(非表示)', '가격 없는 모델 {n}개 감지됨(숨김)'] as L5,
     unpricedNote: [
       '這些模型掃描得到但單價表還沒有,為了讓花費與預算準確,暫時不開放勾選。把官方單價補進 pricing 表後就會自動出現在上方清單。',
@@ -455,6 +461,7 @@ function text(locale: string) {
     thModel: pick(S.thModel, i), thCaps: pick(S.thCaps, i), thPrice: pick(S.thPrice, i),
     colAgent: pick(S.colAgent, i), colVlm: pick(S.colVlm, i), colSub: pick(S.colSub, i), colDraft: pick(S.colDraft, i), colAsk: pick(S.colAsk, i),
     capImage: pick(S.capImage, i), capText: pick(S.capText, i), coordPixel: pick(S.coordPixel, i), coordNorm: pick(S.coordNorm, i),
+    unavailable: pick(S.unavailable, i),
     unpricedTitle: pick(S.unpricedTitle, i), unpricedNote: pick(S.unpricedNote, i),
   };
 }

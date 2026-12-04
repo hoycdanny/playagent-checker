@@ -67,6 +67,7 @@
 }
 .modeladmin__tag--img { background: #dcfce7; color: #166534; }
 .modeladmin__tag--muted { background: transparent; color: var(--muted, #6b7280); border: 1px solid var(--border, #d1d5db); }
+.modeladmin__tag--warn { background: #fef3c7; color: #92400e; cursor: help; }
 
 .modeladmin__unpriced { margin-top: 1.25rem; }
 .modeladmin__unpriced summary { cursor: pointer; font-weight: 600; }

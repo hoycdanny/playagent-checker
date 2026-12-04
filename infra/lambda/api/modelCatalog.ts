@@ -111,6 +111,37 @@ const CATALOG_SPECS: CatalogSpec[] = [
   { modelId: 'meta.llama3-3-70b-instruct-v1:0', displayName: 'Llama 3.3 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
   { modelId: 'meta.llama3-1-70b-instruct-v1:0', displayName: 'Llama 3.1 70B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
   { modelId: 'meta.llama3-1-8b-instruct-v1:0', displayName: 'Llama 3.1 8B', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'], unavailable: 'Legacy model: access revoked for accounts with no usage in the last 30 days' },
+
+  // --- 2026-12 新上架(2026-12-04 us-west-2 逐一實呼:視覺決策、決策 Agent(含 cachePoint 退路)、座標測試)---
+  // 座標系依實測:在 1600x900 截圖上要紅方塊中心,回絕對像素且誤差 < 10 px 的標 pixel;
+  // 其餘標 norm1000(用 0~1000 提示詞再測一次)。Grok / Nova 2 Lite / Magistral / Ministral 8B /
+  // Nemotron Nano 12B 兩種座標都不準(誤差 50~400),仍可坐 vlm,但不建議當「分析畫面」。
+  { modelId: 'anthropic.claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'anthropic.claude-haiku-5-5', displayName: 'Claude Haiku 5.5', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'anthropic.claude-fable-5-2', displayName: 'Claude Fable 5.2', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Requires a non-default data retention mode on the account' },
+  { modelId: 'openai.gpt-5.4', displayName: 'GPT-5.4', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-5.5', displayName: 'GPT-5.5', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-5.6-luna', displayName: 'GPT-5.6 Luna', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-5.6-terra', displayName: 'GPT-5.6 Terra', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-5.6-sol', displayName: 'GPT-5.6 Sol', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6-luna', displayName: 'GPT-6 Luna', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6-sol', displayName: 'GPT-6 Sol', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6-astra', displayName: 'GPT-6 Astra', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6.1-terra', displayName: 'GPT-6.1 Terra', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6.1-sol', displayName: 'GPT-6.1 Sol', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6.2-sol', displayName: 'GPT-6.2 Sol', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'openai.gpt-6.2-astra', displayName: 'GPT-6.2 Astra', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'xai.grok-4.6', displayName: 'Grok 4.6', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'xai.grok-4.7', displayName: 'Grok 4.7', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'amazon.nova-2-lite-v1:0', displayName: 'Nova 2 Lite', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
+  // 這兩個本帳號的跨區推論 tokens/分鐘配額是 0(Service Quotas),一呼叫就 ThrottlingException;
+  // 要用得先申請提高配額(與 Kimi K3 同一種情況)。
+  { modelId: 'moonshotai.kimi-k3.1', displayName: 'Kimi K3.1', regions: ['us-west-2'], coordSystem: 'pixel', seats: ['agent', 'vlm', 'subagent'], unavailable: 'Account quota is 0 tokens per minute for this model (request a Service Quotas increase)' },
+  { modelId: 'zai.glm-5.3', displayName: 'GLM 5.3', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'subagent'], unavailable: 'Account quota is 0 tokens per minute for this model (request a Service Quotas increase)' },
+  { modelId: 'mistral.magistral-small-2509', displayName: 'Magistral Small 1.2', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['agent', 'vlm', 'subagent'] },
+  { modelId: 'mistral.ministral-3-8b-instruct', displayName: 'Ministral 8B 3.0', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['vlm', 'subagent'] },
+  { modelId: 'nvidia.nemotron-nano-12b-v2', displayName: 'Nemotron Nano 12B v2 VL', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['vlm', 'subagent'] },
+  { modelId: 'nvidia.nemotron-nano-9b-v2', displayName: 'Nemotron Nano 9B v2', regions: ['us-west-2'], coordSystem: 'norm1000', seats: ['subagent'] },
 ];
 
 /**
@@ -136,8 +167,25 @@ const PREFIXED_PROVIDERS = new Set(['anthropic', 'amazon', 'meta']);
  */
 const PREFIXED_MODELS = new Set([
   'moonshotai.kimi-k3',
+  'moonshotai.kimi-k3.1',
   'mistral.pixtral-large-2502-v1:0',
   'deepseek.r1-v1:0',
+  // 2026-12 新上架:全部只有 inference profile(us. / global.),gpt-oss 系列仍是 ON_DEMAND。
+  'openai.gpt-5.4',
+  'openai.gpt-5.5',
+  'openai.gpt-5.6-luna',
+  'openai.gpt-5.6-terra',
+  'openai.gpt-5.6-sol',
+  'openai.gpt-6-luna',
+  'openai.gpt-6-sol',
+  'openai.gpt-6-astra',
+  'openai.gpt-6.1-terra',
+  'openai.gpt-6.1-sol',
+  'openai.gpt-6.2-sol',
+  'openai.gpt-6.2-astra',
+  'xai.grok-4.6',
+  'xai.grok-4.7',
+  'zai.glm-5.3',
 ]);
 const REGION_PREFIX = 'us.';
 

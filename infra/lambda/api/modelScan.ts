@@ -11,7 +11,7 @@ import {
   ListFoundationModelsCommand,
   ListInferenceProfilesCommand,
 } from '@aws-sdk/client-bedrock';
-import { channelFromModelId, defaultCoordSystem, type Channel, type CoordSystem } from './modelCatalog.js';
+import { channelFromModelId, defaultCoordSystem, findEntry, type Channel, type CoordSystem } from './modelCatalog.js';
 
 export interface ScannedModel {
   /** 可呼叫 id(ON_DEMAND 用基礎 id;只有 inference profile 的用 us. 前綴)。 */
@@ -28,6 +28,8 @@ export interface ScannedModel {
   text: boolean;
   /** 是否可直接 ON_DEMAND 呼叫(否則走 us. inference profile)。 */
   onDemand: boolean;
+  /** 有值 = 掃描得到但本帳號叫不動(實呼驗證過,原因見靜態目錄);管理頁不開放勾選。 */
+  unavailable?: string;
 }
 
 /** 控制面 client 的最小介面(便於測試注入)。 */
@@ -106,7 +108,9 @@ export async function scanBedrockModels(client: BedrockControl): Promise<Scanned
       displayName: m.modelName || baseId,
       provider: m.providerName || baseId.split('.')[0] || '',
       channel: channelFromModelId(modelId),
-      coordSystem: defaultCoordSystem(modelId),
+      // 靜態目錄有實測值就用它(engine 執行時也是查目錄),沒有才用推斷值。
+      coordSystem: findEntry(modelId)?.coordSystem ?? defaultCoordSystem(modelId),
+      ...(findEntry(modelId)?.unavailable ? { unavailable: findEntry(modelId)!.unavailable! } : {}),
       image,
       text,
       onDemand,

@@ -84,7 +84,7 @@ import {
 } from './takeover.js';
 import { generateInsights } from './report/insights.js';
 import { GEN_LOCALES, cacheSuffix, parseGenLocale, type GenLocale } from './genLocale.js';
-import { CATALOG, modelsForSeat, type Seat, type Channel, type CoordSystem } from './modelCatalog.js';
+import { CATALOG, findEntry, modelsForSeat, type Seat, type Channel, type CoordSystem } from './modelCatalog.js';
 import { isPriceable, resolvePrice } from './pricing.js';
 import { buildEstimate, loadJobCost } from './jobCost.js';
 
@@ -384,13 +384,16 @@ interface ModelListItem {
 /** 把管理頁設定的 entry 轉成下拉項目形狀(座位含 draft,這裡回傳 catalog 的三座位子集供前端)。 */
 function entryToListItem(e: ModelAdminEntry, seat?: ModelSeat): ModelListItem {
   const seats = e.seats.filter((s): s is Seat => s === 'agent' || s === 'vlm' || s === 'subagent');
+  // 靜態目錄是實測值的權威(座標系、叫不叫得動);管理頁設定存的是當時掃描的推斷值,可能已過時。
+  const cat = findEntry(e.modelId);
   return {
     modelId: e.modelId,
     displayName: e.displayName,
     channel: e.channel,
     regions: ['us-west-2'],
-    coordSystem: e.coordSystem,
+    coordSystem: cat?.coordSystem ?? e.coordSystem,
     seats,
+    ...(cat?.unavailable ? { unavailable: cat.unavailable } : {}),
     ...(seat && e.recommended?.includes(seat) ? { recommended: true } : {}),
   };
 }
@@ -757,6 +760,7 @@ export async function handleRequest(
             image: m.image,
             text: m.text,
             onDemand: m.onDemand,
+            ...(m.unavailable ? { unavailable: m.unavailable } : {}),
           };
           if (pricing) {
             models.push({
@@ -796,6 +800,8 @@ export async function handleRequest(
           if (!isPriceable(m.modelId)) {
             return json(400, { error: `模型查無單價,無法啟用(Fail Closed): ${m.modelId}` });
           }
+          // 實呼驗證過叫不動的(配額 0、需要帳號層設定…):勾了也會在任務第一次呼叫模型時失敗。
+          if (m.unavailable) continue;
           // 推薦必須是已勾選座位的子集(沒開放的下拉不能推薦)。
           const rec = validSeatsFor(m.image, m.text, recMap[modelId]).filter((s) => seats.includes(s));
           entries.push({

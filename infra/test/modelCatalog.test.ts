@@ -68,6 +68,14 @@ describe('Model Catalog(Req 8)', () => {
       expect(prefixed('DeepSeek V3.1')).toBe(false);
       expect(prefixed('Kimi K3')).toBe(true);
       expect(prefixed('Kimi K2.5')).toBe(false);
+      // 2026-12 新上架(2026-12-04 實呼):GPT-5.x / 6.x、Grok 只有 profile;gpt-oss、Magistral 是 ON_DEMAND。
+      expect(prefixed('GPT-6.2 Sol')).toBe(true);
+      expect(prefixed('GPT-5.4')).toBe(true);
+      expect(prefixed('gpt-oss-120b')).toBe(false);
+      expect(prefixed('Grok 4.7')).toBe(true);
+      expect(prefixed('Nova 2 Lite')).toBe(true);
+      expect(prefixed('Magistral Small 1.2')).toBe(false);
+      expect(prefixed('Nemotron Nano 12B v2 VL')).toBe(false);
     });
 
     test('沒有任何 id 被加兩層前綴', () => {
