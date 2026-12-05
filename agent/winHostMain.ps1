@@ -42,7 +42,7 @@ function Snap([string]$cmd) {
   實測(棕色塵埃2,BD2StarterSetup.exe):只把 Inno 安裝檔解開、直接跑 Browndust2Starter.exe,
   啟動器只會跳「실행 정보가 없습니다」(沒有執行資訊)—— 少的是安裝程式寫的設定與捷徑。
 #>
-function InstallerShortcuts([string]$under) {
+function InstallerShortcuts([string]$under, [datetime]$since = [datetime]::MinValue) {
   $dirs = @(
     [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
     [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')
@@ -51,6 +51,9 @@ function InstallerShortcuts([string]$under) {
   $out = @()
   foreach ($d in $dirs) {
     foreach ($f in @(Get-ChildItem $d -Recurse -Filter *.lnk -ErrorAction SilentlyContinue)) {
+      # 只看安裝開始之後建的:系統本來就有幾十個捷徑(Edge、PowerShell、記事本…),
+      # 不限時間的話「找不到遊戲的捷徑」會退成「挑到 Edge」。實測踩過。
+      if ($f.LastWriteTime -lt $since -and $f.CreationTime -lt $since) { continue }
       try {
         $l = $sh.CreateShortcut($f.FullName)
         $t = [string]$l.TargetPath
@@ -115,6 +118,37 @@ if ($snapUse -and $snapBase) {
   FlushLog
 }
 
+<#
+  關掉 IE 增強式安全性設定(IE ESC)。
+  
+  Windows Server 預設開著它,會擋掉所有網頁內容 —— 包括遊戲啟動器內嵌的 IE 網頁介面
+  (MFC CDHtmlDialog / WebBrowser 控制項)。實測(棕色塵埃2 啟動器):一開就跳「IE 安全警告」,
+  接著「Failed to run Brown Dust 2 Starter (WEB UI load failed)」,之後每次啟動都只剩
+  「No execution information available」—— 啟動器根本沒有機會顯示安裝按鈕。
+  一般玩家的 Windows 10/11 沒有這個設定,所以這是測試環境造成的差異,不是遊戲的問題。
+  這台 session 是用完即丟的測試機,關掉它沒有長期風險。
+#>
+function DisableIeEsc {
+  try {
+    $ac = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components'
+    foreach ($id in '{A509B1A7-37EF-4b3f-8CFC-4F3A74704073}', '{A509B1A8-37EF-4b3f-8CFC-4F3A74704073}') {
+      if (Test-Path "$ac\$id") { Set-ItemProperty -Path "$ac\$id" -Name IsInstalled -Value 0 -Type DWord -ErrorAction SilentlyContinue }
+    }
+    foreach ($fn in 'IEHardenLMSettings', 'IEHardenUser', 'IEHardenAdmin') {
+      Start-Process -FilePath rundll32.exe -ArgumentList "iesetup.dll,$fn" -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue
+    }
+    $zm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap'
+    Remove-ItemProperty -Path $zm -Name IEHarden -ErrorAction SilentlyContinue
+    $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Internet Explorer\Main'
+    $null = New-Item -Path $pol -Force -ErrorAction SilentlyContinue
+    Set-ItemProperty -Path $pol -Name DisableFirstRunCustomize -Value 1 -Type DWord -ErrorAction SilentlyContinue
+    $left = (Get-ItemProperty -Path $zm -Name IEHarden -ErrorAction SilentlyContinue).IEHarden
+    $adm = (Get-ItemProperty -Path "$ac\{A509B1A7-37EF-4b3f-8CFC-4F3A74704073}" -Name IsInstalled -ErrorAction SilentlyContinue).IsInstalled
+    Log "IE 增強式安全性設定已關閉(Admin IsInstalled=$adm,ZoneMap IEHarden=$(if ($null -eq $left) { '無' } else { $left }))" 'I' 'install'
+  } catch { Log "關閉 IE 增強式安全性設定失敗:$_" 'W' 'install' }
+}
+DisableIeEsc
+
 if (-not $restored) {
   # baseline:安裝之前記下已經存在的東西,之後新出現的就是這個遊戲的(快照的範圍)。
   $b = Snap 'baseline'
@@ -144,18 +178,19 @@ if (-not $restored) {
       $isInno = $ieInfo -match 'Inspecting'
       Log "安裝檔類型:$(if ($isInno) { 'Inno Setup' } else { '非 Inno(試 NSIS 參數)' }) $(($ieInfo -split "`n" | Select-Object -First 1).Trim())" 'I' 'install'
       $timedOut = $false
+      $installStart = (Get-Date).AddSeconds(-5)
       if ($isInno) {
         if (-not (RunInstaller $file @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$work\game") 'Inno /VERYSILENT')) { $timedOut = $true }
       } else {
         if (-not (RunInstaller $file @('/S', "/D=$work\game") 'NSIS /S')) { $timedOut = $true }
       }
-      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '').Count -eq 0 -and $isInno) {
+      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '' $installStart).Count -eq 0 -and $isInno) {
         # 退路:直接解開(安裝程式要互動、要提權、或直接失敗時)。
         $t0 = Get-Date
         & "$root\innoextract.exe" --silent --extract --output-dir "$work\game" $file 2>&1 | Out-String | Set-Variable ieOut
         Log "安裝沒有裝出東西,改用 innoextract 解開:耗時 $([int]((Get-Date) - $t0).TotalSeconds)s,解出 $((GameExes).Count) 個 exe $($ieOut -replace '\s+', ' ')" 'W' 'install'
       }
-      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '').Count -eq 0) {
+      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '' $installStart).Count -eq 0) {
         if ($timedOut) {
           Fail "安裝程式卡住(超過 $installTimeoutSec 秒無反應,已終止)。這個安裝檔可能需要互動或提權;改上傳免安裝的 .zip 可直接跳過安裝。詳見主機 log。"
         }
@@ -164,9 +199,30 @@ if (-not $restored) {
     }
     # 遊戲執行檔:App 識別碼(相對路徑或檔名)> 安裝程式建的捷徑 > 最大的 exe(排除解除安裝 / 安裝 / crash 工具)
     $all = GameExes
-    $links = @(InstallerShortcuts "$work\game")
-    if ($links.Count -eq 0) { $links = @(InstallerShortcuts '') }
+    $since = if ($installStart) { $installStart } else { [datetime]::MinValue }
+    $links = @(InstallerShortcuts "$work\game" $since)
+    if ($links.Count -eq 0 -and $installStart) { $links = @(InstallerShortcuts '' $installStart) }
     foreach ($l in $links) { Log "捷徑:$($l.lnk) → $($l.exe) $($l.args)" 'I' 'install' }
+    <#
+      安裝程式自己啟動的程序(Inno 的 [Run] postinstall):它帶的參數就是正確的啟動方式。
+      
+      實測(棕色塵埃2):安裝程式裝完會自己開啟動器,而那一份才拿得到「執行資訊」;我們再用
+      不帶參數的方式開一次,只會得到「already running」接著「No execution information」。
+      所以把它的命令列記下來、收掉,讓 runner 用同一組參數重新開(之後的重開也一致)。
+    #>
+    $spawned = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$work\game", [StringComparison]::OrdinalIgnoreCase)
+    })
+    $spawnArgs = @{}
+    foreach ($sp in $spawned) {
+      $cl = [string]$sp.CommandLine
+      $exeQ = [regex]::Escape($sp.ExecutablePath)
+      $rest = ($cl -replace "^\s*`"?$exeQ`"?\s*", '').Trim()
+      Log "安裝程式啟動了 $($sp.Name) pid=$($sp.ProcessId) 參數=[$rest]" 'I' 'install'
+      $spawnArgs[$sp.ExecutablePath.ToLower()] = $rest
+      try { Stop-Process -Id $sp.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+    }
+    if ($spawned.Count) { Start-Sleep 2 }
     if ($env:PA_PKG) {
       $lk = $links | Where-Object { (Split-Path $_.exe -Leaf) -ieq (Split-Path $env:PA_PKG -Leaf) } | Select-Object -First 1
       if ($lk) { $game = Get-Item $lk.exe; $launchArgs = $lk.args }
@@ -174,6 +230,11 @@ if (-not $restored) {
     }
     if (-not $game -and $links.Count -gt 0) { $game = Get-Item $links[0].exe; $launchArgs = $links[0].args }
     if (-not $game) { $game = $all | Where-Object { $_.Name -notmatch 'unins|setup|crash|redist|vc_|dxsetup|helper|launcher' } | Sort-Object Length -Descending | Select-Object -First 1 }
+    # 捷徑沒有給參數、而安裝程式啟動同一個 exe 時有帶 → 用安裝程式那組。
+    if ($game -and -not $launchArgs -and $spawnArgs.ContainsKey($game.FullName.ToLower()) -and $spawnArgs[$game.FullName.ToLower()]) {
+      $launchArgs = $spawnArgs[$game.FullName.ToLower()]
+      Log "啟動參數取自安裝程式啟動的那一份:[$launchArgs]" 'I' 'install'
+    }
   } catch { Fail "安裝遊戲失敗:$_" }
 }
 if (-not $game) { Fail '安裝後找不到遊戲執行檔' }
