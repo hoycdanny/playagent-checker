@@ -612,6 +612,116 @@ button.ws__stat:hover {
   margin-left: auto;
 }
 
+/* 快照分頁:獨立一頁,不需要「接在版本底下」的分隔線 */
+.ws__snaps--tab {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.ws__snap-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ws__snap-ok {
+  color: var(--brand);
+  font-weight: 600;
+}
+.ws__snap--col {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ws__snap-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.ws__snap-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-contrast);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ws__snap-meta {
+  flex-wrap: wrap;
+}
+.ws__snap-job {
+  color: var(--brand);
+  font-size: 13px;
+}
+.ws__snap-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.ws__snap-toggle {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ws__snap-toggle:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.ws__snap-detail {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+.ws__snap-block + .ws__snap-block {
+  margin-top: var(--space-4);
+}
+.ws__snap-block h4 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.ws__snap-code,
+.ws__snap-table code,
+.ws__snap-plain code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+.ws__snap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ws__snap-table th,
+.ws__snap-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.ws__snap-table td:not(:first-child),
+.ws__snap-table th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.ws__snap-total td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+.ws__snap-plain {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
 /* 刪除類按鈕(憑證/版本共用) */
 .ws__remove {
   padding: var(--space-2) var(--space-3);

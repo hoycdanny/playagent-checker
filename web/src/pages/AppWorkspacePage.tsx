@@ -68,7 +68,7 @@ interface TaskItem {
 
 const TERMINAL = new Set(['pass', 'fail', 'error', 'cancelled', 'budget_exceeded', 'dead']);
 
-type Tab = 'overview' | 'builds' | 'cases' | 'tasks' | 'reports' | 'memory' | 'knowledge' | 'credentials';
+type Tab = 'overview' | 'builds' | 'cases' | 'tasks' | 'reports' | 'memory' | 'knowledge' | 'credentials' | 'snapshots';
 
 const TABS: { key: Tab; labelKey: MessageKey }[] = [
   { key: 'overview', labelKey: 'workspace.tabOverview' },
@@ -79,6 +79,8 @@ const TABS: { key: Tab; labelKey: MessageKey }[] = [
   { key: 'memory', labelKey: 'workspace.tabMemory' },
   { key: 'knowledge', labelKey: 'workspace.tabKnowledge' },
   { key: 'credentials', labelKey: 'workspace.tabCredentials' },
+  // 快照(可測起點):Android 容器的 /data、Windows 主機安裝好的遊戲。
+  { key: 'snapshots', labelKey: 'workspace.tabSnapshots' },
 ];
 const TAB_KEYS = new Set<string>(TABS.map((x) => x.key));
 
@@ -433,11 +435,6 @@ export default function AppWorkspacePage() {
             tasks={tasks}
             onChanged={(next) => setApp(next as AppRecord)}
           />
-          {/* 快照放在版本底下:一份快照是綁在某個版本上的「已安裝」起點。
-              Android 容器存 /data;Windows 主機存安裝出來的檔案 + 登錄檔。iOS 沒有。 */}
-          {((app?.platform ?? 'android') === 'android' || app?.platform === 'windows') && (
-            <SnapshotsPanel appId={appId} builds={app?.builds ?? []} platform={app?.platform === 'windows' ? 'windows' : 'android'} />
-          )}
         </div>
       )}
 
@@ -481,6 +478,19 @@ export default function AppWorkspacePage() {
 
       {/* 測試憑證(本 App;key-value 存 Secrets Manager,值不回顯) */}
       {tab === 'credentials' && <CredentialsPanel appId={appId} />}
+
+      {/* 快照(可測起點):一份快照綁在某個版本上。Android 容器存 /data;
+          Windows 主機存安裝出來的檔案 + 登錄檔。其他平台顯示說明。 */}
+      {tab === 'snapshots' && (
+        <div className="ws__panel">
+          <SnapshotsPanel
+            appId={appId}
+            builds={app?.builds ?? []}
+            platform={app?.platform ?? 'android'}
+            activeArtifactId={app?.artifactId}
+          />
+        </div>
+      )}
     </section>
   );
 }

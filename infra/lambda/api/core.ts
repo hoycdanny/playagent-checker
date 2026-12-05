@@ -143,7 +143,7 @@ import {
   deleteAppCredential,
   isValidCredentialKey,
 } from './appCredentialsStore.js';
-import { listAppSnapshots, deleteAppSnapshot } from './snapshots.js';
+import { listAppSnapshots, deleteAppSnapshot, getAppSnapshotDetail } from './snapshots.js';
 import {
   registerDevice,
   listDevices,
@@ -1356,6 +1356,13 @@ export async function handleRequest(
           // 扮租戶角色:快照含測試帳號的登入 token(shared_prefs),與 App 憑證同級。
           const snapS3 = await deps.getTenantS3(tenant.tenantId);
           if (req.method === 'GET') {
+            //   GET /apps/{id}/snapshots?name=…  一份快照的內容摘要(位置、登錄、啟動目標、建立任務)
+            const detailName = (req.query?.['name'] ?? '').trim();
+            if (detailName) {
+              const detail = await getAppSnapshotDetail(snapS3, deps.bucket, tenant.tenantId, appId, detailName);
+              if (!detail) return json(404, { error: '找不到這份快照' });
+              return json(200, { detail });
+            }
             const items = await listAppSnapshots(snapS3, deps.bucket, tenant.tenantId, appId);
             return json(200, { items });
           }

@@ -36,6 +36,10 @@ export interface SnapshotInfo {
   updatedAt: string;
   /** Windows:檔案數(清單內容);Android 沒有。 */
   files?: number;
+  /** Windows:最後一次建立 / 重存這份快照的任務。 */
+  jobId?: string;
+  /** Windows:清單裡記的建立時間(updatedAt 是 S3 物件時間,兩者通常相同)。 */
+  createdAt?: string;
 }
 
 export function appSnapshotPrefix(tenantId: string, appId: string): string {
@@ -79,18 +83,115 @@ export function parseSnapshotName(name: string): SnapshotInfo | null {
   return null;
 }
 
-/** Windows 清單裡我們要的欄位(其餘忽略)。 */
-async function readWinManifest(s3: S3Client, bucket: string, key: string): Promise<{ totalBytes?: number; files?: number } | null> {
+/** agent/windowsSnapshot.mjs 寫的清單(只列這裡會用到的欄位)。 */
+interface WinManifest {
+  createdAt?: string;
+  jobId?: string;
+  artifactVersion?: string;
+  launch?: { exe?: string; args?: string };
+  totalBytes?: number;
+  roots?: string[];
+  files?: Array<{ p: string; s: number; m?: number }>;
+  reg?: Array<{ key: string }>;
+}
+
+async function readWinManifestRaw(s3: S3Client, bucket: string, key: string): Promise<WinManifest | null> {
   try {
     const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    const m = JSON.parse(await r.Body!.transformToString()) as { totalBytes?: unknown; files?: unknown };
-    return {
-      totalBytes: Number.isFinite(Number(m.totalBytes)) ? Number(m.totalBytes) : undefined,
-      files: Array.isArray(m.files) ? m.files.length : undefined,
-    };
+    return JSON.parse(await r.Body!.transformToString()) as WinManifest;
   } catch {
     return null;
   }
+}
+
+/** Windows 清單裡列表要的欄位(其餘忽略)。 */
+async function readWinManifest(s3: S3Client, bucket: string, key: string): Promise<{ totalBytes?: number; files?: number; createdAt?: string; jobId?: string } | null> {
+  const m = await readWinManifestRaw(s3, bucket, key);
+  if (!m) return null;
+  return {
+    totalBytes: Number.isFinite(Number(m.totalBytes)) ? Number(m.totalBytes) : undefined,
+    files: Array.isArray(m.files) ? m.files.length : undefined,
+    ...(typeof m.createdAt === 'string' ? { createdAt: m.createdAt } : {}),
+    ...(typeof m.jobId === 'string' && m.jobId ? { jobId: m.jobId } : {}),
+  };
+}
+
+/** 一份快照的內容摘要(快照分頁展開時看的)。 */
+export interface SnapshotDetail {
+  /** 建立(最後一次重存)這份快照的任務。 */
+  jobId?: string;
+  createdAt?: string;
+  /** Windows:還原後啟動什麼。 */
+  launch?: { exe: string; args: string };
+  /** 依位置分組:每個位置幾個檔案、多大。 */
+  locations: Array<{ path: string; files: number; bytes: number }>;
+  /** 登錄機碼(Windows)。 */
+  registry: string[];
+  /** 最大的幾個檔案(看出大小是被什麼撐起來的)。 */
+  largest: Array<{ path: string; bytes: number }>;
+  totalBytes: number;
+  files: number;
+}
+
+/**
+ * 純函式:把 Windows 清單整理成摘要。清單可能有上萬個檔案,不整包回傳給前端。
+ * 檔案歸到「最長符合的根目錄」;找不到根目錄的(舊清單)歸到它自己的上一層。
+ */
+export function summarizeWinManifest(m: WinManifest, largestN = 15): SnapshotDetail {
+  const roots = (m.roots ?? []).filter((r) => typeof r === 'string' && r);
+  const lower = roots.map((r) => r.toLowerCase());
+  const groups = new Map<string, { files: number; bytes: number }>();
+  for (const r of roots) groups.set(r, { files: 0, bytes: 0 });
+  const files = Array.isArray(m.files) ? m.files : [];
+  for (const f of files) {
+    const p = String(f.p ?? '');
+    const pl = p.toLowerCase();
+    let best = -1;
+    for (let i = 0; i < lower.length; i++) {
+      const r = lower[i]!;
+      if ((pl === r || pl.startsWith(`${r}\\`) || pl.startsWith(`${r}/`)) && (best < 0 || r.length > lower[best]!.length)) best = i;
+    }
+    const key = best >= 0 ? roots[best]! : p.replace(/[\\/][^\\/]*$/, '');
+    const g = groups.get(key) ?? { files: 0, bytes: 0 };
+    g.files += 1;
+    g.bytes += Number(f.s) || 0;
+    groups.set(key, g);
+  }
+  const largest = [...files]
+    .sort((a, b) => (Number(b.s) || 0) - (Number(a.s) || 0))
+    .slice(0, largestN)
+    .map((f) => ({ path: String(f.p), bytes: Number(f.s) || 0 }));
+  return {
+    ...(m.jobId ? { jobId: m.jobId } : {}),
+    ...(m.createdAt ? { createdAt: m.createdAt } : {}),
+    ...(m.launch?.exe ? { launch: { exe: String(m.launch.exe), args: String(m.launch.args ?? '') } } : {}),
+    locations: [...groups.entries()]
+      .map(([path, g]) => ({ path, ...g }))
+      .sort((a, b) => b.bytes - a.bytes),
+    registry: (m.reg ?? []).map((r) => String(r.key)).filter(Boolean),
+    largest,
+    totalBytes: Number(m.totalBytes) || files.reduce((a, f) => a + (Number(f.s) || 0), 0),
+    files: files.length,
+  };
+}
+
+/**
+ * 一份快照的內容摘要。名稱不合形狀回 null(與刪除同一個理由:值來自 URL)。
+ * Android 快照是單一 tar.zst,沒有可讀的清單 —— 回 locations 空陣列,前端照實說明。
+ */
+export async function getAppSnapshotDetail(
+  s3: S3Client,
+  bucket: string,
+  tenantId: string,
+  appId: string,
+  name: string,
+): Promise<SnapshotDetail | null> {
+  const info = parseSnapshotName(name);
+  if (!info) return null;
+  if (info.platform !== 'windows') return { locations: [], registry: [], largest: [], totalBytes: 0, files: 0 };
+  const m = await readWinManifestRaw(s3, bucket, `${appSnapshotPrefix(tenantId, appId)}${name}`);
+  if (!m) return null;
+  return summarizeWinManifest(m);
 }
 
 /** 列出某個 App 的快照(新到舊)。 */
@@ -124,6 +225,8 @@ export async function listAppSnapshots(
         const m = await readWinManifest(s3, bucket, o.Key!);
         if (m?.totalBytes !== undefined) item.sizeBytes = m.totalBytes;
         if (m?.files !== undefined) item.files = m.files;
+        if (m?.jobId) item.jobId = m.jobId;
+        if (m?.createdAt) item.createdAt = m.createdAt;
       }
       out.push(item);
     }

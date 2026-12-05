@@ -269,6 +269,26 @@ export type MessageKey =
   | 'workspace.tabReports'
   | 'workspace.tabMemory'
   | 'workspace.tabCredentials'
+  | 'workspace.tabSnapshots'
+  | 'snap.unsupported'
+  | 'snap.summary'
+  | 'snap.activeHas'
+  | 'snap.activeNone'
+  | 'snap.activeBadge'
+  | 'snap.files'
+  | 'snap.createdBy'
+  | 'snap.details'
+  | 'snap.hide'
+  | 'snap.loadingDetail'
+  | 'snap.androidNoManifest'
+  | 'snap.launch'
+  | 'snap.locations'
+  | 'snap.registry'
+  | 'snap.largest'
+  | 'snap.colPath'
+  | 'snap.colFiles'
+  | 'snap.colSize'
+  | 'snap.total'
   | 'workspace.tabBuilds'
   | 'workspace.tabKnowledge'
   | 'workspace.buildsDesc'
@@ -991,6 +1011,26 @@ const zhHant: Catalog = {
   'workspace.tabReports': '測試報告',
   'workspace.tabMemory': '記憶地圖',
   'workspace.tabCredentials': '測試憑證',
+  'workspace.tabSnapshots': "快照",
+  'snap.unsupported': "這個平台({p})沒有快照:只有 Android 容器與 Windows 主機會建立。",
+  'snap.summary': "共 {n} 份,合計 {size}",
+  'snap.activeHas': "使用中的版本「{v}」有快照:勾「從快照開始」的測試會直接從這裡開始。",
+  'snap.activeNone': "使用中的版本「{v}」還沒有快照:下次測試會走完整安裝,符合條件後自動存一份。",
+  'snap.activeBadge': "使用中版本",
+  'snap.files': "{n} 個檔案",
+  'snap.createdBy': "建立任務",
+  'snap.details': "查看內容",
+  'snap.hide': "收合",
+  'snap.loadingDetail': "讀取內容中…",
+  'snap.androidNoManifest': "Android 快照是整份 /data 的封存檔(tar.zst),沒有逐檔清單。",
+  'snap.launch': "還原後啟動",
+  'snap.locations': "檔案位置",
+  'snap.registry': "登錄機碼",
+  'snap.largest': "最大的檔案",
+  'snap.colPath': "位置",
+  'snap.colFiles': "檔案數",
+  'snap.colSize': "大小",
+  'snap.total': "合計",
   'workspace.tabBuilds': "版本",
   'workspace.tabKnowledge': "知識",
   'workspace.buildsDesc': "同一個應用可以保留多個版本的安裝檔。送出測試時預設測「使用中」那一版,也可以挑舊版重跑來比較。",
@@ -1713,6 +1753,26 @@ const en: Catalog = {
   'workspace.tabReports': 'Test Reports',
   'workspace.tabMemory': 'Memory Map',
   'workspace.tabCredentials': 'Test credentials',
+  'workspace.tabSnapshots': "Snapshots",
+  'snap.unsupported': "This platform ({p}) has no snapshots: only the Android container and the Windows host create them.",
+  'snap.summary': "{n} snapshot(s), {size} in total",
+  'snap.activeHas': "The build in use, “{v}”, has a snapshot: runs with “Start from a snapshot” begin from it.",
+  'snap.activeNone': "The build in use, “{v}”, has no snapshot yet: the next run does a full install and saves one when the conditions are met.",
+  'snap.activeBadge': "Build in use",
+  'snap.files': "{n} files",
+  'snap.createdBy': "Created by",
+  'snap.details': "Show contents",
+  'snap.hide': "Hide",
+  'snap.loadingDetail': "Loading contents…",
+  'snap.androidNoManifest': "An Android snapshot is a single archive of /data (tar.zst), so there is no per-file list.",
+  'snap.launch': "Launched after restore",
+  'snap.locations': "File locations",
+  'snap.registry': "Registry keys",
+  'snap.largest': "Largest files",
+  'snap.colPath': "Location",
+  'snap.colFiles': "Files",
+  'snap.colSize': "Size",
+  'snap.total': "Total",
   'workspace.tabBuilds': "Builds",
   'workspace.tabKnowledge': "Knowledge",
   'workspace.buildsDesc': "An app can keep several installer versions. Runs use the active one by default; pick an older build to compare.",
@@ -2439,6 +2499,26 @@ const zhHans: Catalog = {
   'workspace.tabReports': '测试报告',
   'workspace.tabMemory': '记忆地图',
   'workspace.tabCredentials': '测试凭证',
+  'workspace.tabSnapshots': "快照",
+  'snap.unsupported': "这个平台({p})没有快照:只有 Android 容器与 Windows 主机会建立。",
+  'snap.summary': "共 {n} 份,合计 {size}",
+  'snap.activeHas': "使用中的版本「{v}」有快照:勾「从快照开始」的测试会直接从这里开始。",
+  'snap.activeNone': "使用中的版本「{v}」还没有快照:下次测试会走完整安装,符合条件后自动存一份。",
+  'snap.activeBadge': "使用中版本",
+  'snap.files': "{n} 个文件",
+  'snap.createdBy': "建立任务",
+  'snap.details': "查看内容",
+  'snap.hide': "收起",
+  'snap.loadingDetail': "读取内容中…",
+  'snap.androidNoManifest': "Android 快照是整份 /data 的归档文件(tar.zst),没有逐文件清单。",
+  'snap.launch': "还原后启动",
+  'snap.locations': "文件位置",
+  'snap.registry': "注册表项",
+  'snap.largest': "最大的文件",
+  'snap.colPath': "位置",
+  'snap.colFiles': "文件数",
+  'snap.colSize': "大小",
+  'snap.total': "合计",
   'workspace.tabBuilds': "版本",
   'workspace.tabKnowledge': "知识",
   'workspace.buildsDesc': "同一个应用可以保留多个版本的安装包。送出测试时默认测「使用中」那一版,也可以挑旧版重跑来比较。",
@@ -3160,6 +3240,26 @@ const ja: Catalog = {
   'workspace.tabReports': 'テストレポート',
   'workspace.tabMemory': '記憶マップ',
   'workspace.tabCredentials': 'テスト認証情報',
+  'workspace.tabSnapshots': "スナップショット",
+  'snap.unsupported': "このプラットフォーム({p})にはスナップショットがありません。作成するのは Android コンテナと Windows ホストだけです。",
+  'snap.summary': "{n} 件、合計 {size}",
+  'snap.activeHas': "使用中のビルド「{v}」にはスナップショットがあります。「スナップショットから開始」の実行はここから始まります。",
+  'snap.activeNone': "使用中のビルド「{v}」にはまだスナップショットがありません。次回は通常のインストールを行い、条件を満たすと自動で保存します。",
+  'snap.activeBadge': "使用中のビルド",
+  'snap.files': "{n} ファイル",
+  'snap.createdBy': "作成したタスク",
+  'snap.details': "内容を表示",
+  'snap.hide': "閉じる",
+  'snap.loadingDetail': "内容を読み込み中…",
+  'snap.androidNoManifest': "Android のスナップショットは /data 全体のアーカイブ(tar.zst)なので、ファイルごとの一覧はありません。",
+  'snap.launch': "復元後に起動",
+  'snap.locations': "ファイルの場所",
+  'snap.registry': "レジストリキー",
+  'snap.largest': "大きいファイル",
+  'snap.colPath': "場所",
+  'snap.colFiles': "ファイル数",
+  'snap.colSize': "サイズ",
+  'snap.total': "合計",
   'workspace.tabBuilds': "ビルド",
   'workspace.tabKnowledge': "ナレッジ",
   'workspace.buildsDesc': "1 つのアプリで複数のインストーラーを保持できます。実行時は既定で「使用中」のビルドを使い、旧ビルドを選んで比較もできます。",
@@ -3882,6 +3982,26 @@ const ko: Catalog = {
   'workspace.tabReports': '테스트 리포트',
   'workspace.tabMemory': '메모리 맵',
   'workspace.tabCredentials': '테스트 자격 증명',
+  'workspace.tabSnapshots': "스냅샷",
+  'snap.unsupported': "이 플랫폼({p})에는 스냅샷이 없습니다. Android 컨테이너와 Windows 호스트만 스냅샷을 만듭니다.",
+  'snap.summary': "{n}개, 합계 {size}",
+  'snap.activeHas': "사용 중인 빌드 \"{v}\"에 스냅샷이 있습니다. \"스냅샷에서 시작\"으로 실행하면 여기서 시작합니다.",
+  'snap.activeNone': "사용 중인 빌드 \"{v}\"에는 아직 스냅샷이 없습니다. 다음 실행은 전체 설치를 진행하고 조건이 맞으면 자동으로 저장합니다.",
+  'snap.activeBadge': "사용 중인 빌드",
+  'snap.files': "파일 {n}개",
+  'snap.createdBy': "생성한 작업",
+  'snap.details': "내용 보기",
+  'snap.hide': "접기",
+  'snap.loadingDetail': "내용을 불러오는 중…",
+  'snap.androidNoManifest': "Android 스냅샷은 /data 전체를 묶은 아카이브(tar.zst)라서 파일별 목록이 없습니다.",
+  'snap.launch': "복원 후 실행",
+  'snap.locations': "파일 위치",
+  'snap.registry': "레지스트리 키",
+  'snap.largest': "가장 큰 파일",
+  'snap.colPath': "위치",
+  'snap.colFiles': "파일 수",
+  'snap.colSize': "크기",
+  'snap.total': "합계",
   'workspace.tabBuilds': "빌드",
   'workspace.tabKnowledge': "지식",
   'workspace.buildsDesc': "하나의 앱에 여러 설치 파일 버전을 보관할 수 있습니다. 실행은 기본적으로 \"사용 중\" 빌드를 사용하며, 이전 빌드를 골라 비교할 수도 있습니다.",
