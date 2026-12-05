@@ -83,8 +83,12 @@ describe('送出任務時的 snapshot 欄位', () => {
     expect(parseSnapshot(null, 'emulator')).toBeUndefined();
   });
 
-  test('其他後端一律忽略 —— 只有 Redroid 的 /data 能外掛與打包', () => {
-    for (const backend of ['windows', 'devicefarm', 'web', 'attached'] as const) {
+  test('windows 也收(安裝後的遊戲檔案 + 登錄檔,見 agent/windowsSnapshot.mjs)', () => {
+    expect(parseSnapshot({ use: true }, 'windows')).toEqual({ use: true });
+  });
+
+  test('其他後端一律忽略 —— 沒有可打包的安裝狀態', () => {
+    for (const backend of ['devicefarm', 'web', 'attached'] as const) {
       expect(parseSnapshot({ use: true }, backend as never)).toBeUndefined();
     }
   });
@@ -105,13 +109,13 @@ describe('送出任務時的 snapshot 欄位', () => {
       snapshot: { use: true },
     });
     expect(got.snapshot).toEqual({ use: true });
-    // 同一組請求換成 windows 後端就不該有這個欄位。
-    const win = validateSubmit({
-      backend: 'windows',
+    // 同一組請求換成 web 後端就不該有這個欄位。
+    const web = validateSubmit({
+      backend: 'web',
       appId: 'app-x',
       caseId: 'case-x',
       snapshot: { use: true },
     });
-    expect(win.snapshot).toBeUndefined();
+    expect(web.snapshot).toBeUndefined();
   });
 });

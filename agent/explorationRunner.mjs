@@ -1382,12 +1382,16 @@ async function main() {
   let loadingSavedCalls = 0; // 因此省下的模型呼叫次數(每次輪詢等於省一次)
 
   // 「還在下載」與「真的卡死」在畫面上長得一樣(見 downloadProbe.mjs)。
-  // 只有 Android 讀得到 /proc/net/dev;其他平台 shell 傳 undefined,探測器一律回「不知道」,
+  // Android 讀 /proc/net/dev;Windows 讀網卡統計(winHost 的 netrx,格式化成同一種樣子)——
+  // 啟動器型 PC 遊戲首次啟動要下載好幾 GB,沒有這個訊號的話每一步都花一次模型呼叫看進度條。
+  // 其他平台 shell 傳 undefined,探測器一律回「不知道」,
   // 行為退回成「沒有下載證據」= 只做短 hold、照原本的規則重啟。
   const dlProbe = createDownloadProbe({
     shell: PLATFORM === 'android' && typeof client.shell === 'function'
       ? (cmd, timeoutMs) => client.shell(cmd, timeoutMs)
-      : undefined,
+      : typeof client.netRxText === 'function'
+        ? () => client.netRxText()
+        : undefined,
     thresholdBps: DOWNLOAD_RX_BPS,
   });
   const mbps = (bps) => (bps === null ? '?' : `${(bps / 1_048_576).toFixed(2)} MB/s`);

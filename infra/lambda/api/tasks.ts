@@ -126,13 +126,14 @@ export interface JobSnapshot {
 /**
  * 解析 snapshot 欄位。
  *
- * 只有 emulator 有 /data 快照;帶到別的後端時回 undefined 而不是悄悄存起來,
+ * 有快照的後端:emulator(Redroid /data,run.sh)與 windows(安裝後的遊戲檔案 + 登錄檔,
+ * agent/windowsSnapshot.mjs)。帶到別的後端時回 undefined 而不是悄悄存起來,
  * 否則使用者會以為自己勾了卻完全沒作用(與 androidVersion/formFactor 同一個原則)。
- * 兩個旗標都沒給就回 undefined,讓 job.json 保持乾淨、由 run.sh 的預設決定。
+ * 兩個旗標都沒給就回 undefined,讓 job.json 保持乾淨、由主機端的預設決定。
  */
 export function parseSnapshot(raw: unknown, backend: Backend): JobSnapshot | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
-  if (backend !== 'emulator') return undefined;
+  if (backend !== 'emulator' && backend !== 'windows') return undefined;
   if (typeof raw !== 'object') throw new ValidationError('snapshot 必須是 { use, save } 物件');
   const r = raw as Record<string, unknown>;
   const flag = (name: 'use' | 'save'): boolean | undefined => {

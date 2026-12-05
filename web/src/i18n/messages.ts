@@ -283,6 +283,7 @@ export type MessageKey =
   | 'workspace.buildDeleteConfirm'
   | 'workspace.snapshots'
   | 'workspace.snapshotsDesc'
+  | 'workspace.snapshotsDescWin'
   | 'workspace.snapshotsEmpty'
   | 'workspace.snapshotsLoading'
   | 'workspace.snapDelete'
@@ -561,7 +562,8 @@ export type MessageKey =
   | 'auth.introLead'
   | 'auth.feature1'
   | 'auth.feature2'
-  | 'auth.feature3'  | 'devices.title'
+  | 'auth.feature3'
+  | 'devices.title'
   | 'devices.subtitle'
   | 'devices.cloudSection'
   | 'devices.cloudDesc'
@@ -654,6 +656,8 @@ export type MessageKey =
   | 'tasks.runLongNote'
   | 'tasks.snapUse'
   | 'tasks.snapUseHint'
+  | 'tasks.snapUseWin'
+  | 'tasks.snapUseWinHint'
   | 'tasks.unlimited'
   | 'tasks.modelAgent'
   | 'tasks.modelVlm'
@@ -1001,6 +1005,7 @@ const zhHant: Catalog = {
   'workspace.buildDeleteConfirm': "刪除版本「{v}」?歷史報告不會受影響,但之後無法再用這一版重跑測試。",
   'workspace.snapshots': "可測起點(快照)",
   'workspace.snapshotsDesc': "Android 容器在測試通過後會自動存一份快照:App 已安裝、而且走過登入與新手教學。下次送出任務勾「從快照開始」就直接從這個狀態開始,省掉 AI 重走啟動器更新與登入。快照綁定下列五個條件,任一不符就自動改為乾淨安裝。",
+  'workspace.snapshotsDescWin': "Windows 主機在遊戲本體跑起來過、或測試通過後,會自動存一份快照:安裝程式與啟動器裝出來的檔案和登錄設定。下次送出任務勾「從快照開始」(預設勾選)就直接從已安裝的狀態開始,不必重新下載。快照綁定產物版本與解析度,任一不符就自動改為完整安裝。",
   'workspace.snapshotsEmpty': "還沒有快照。等這個應用有一次測試通過,就會自動存一份。",
   'workspace.snapshotsLoading': "讀取快照中…",
   'workspace.snapDelete': "刪除",
@@ -1280,7 +1285,8 @@ const zhHant: Catalog = {
   'auth.introLead': '用自然語言描述測試流程,讓 AI 代理實際操作遊戲與 App、判斷結果並產出多語報告。',
   'auth.feature1': 'AI 觀察畫面、自動點擊與操作',
   'auth.feature2': '支援雲端裝置與你的本地裝置',
-  'auth.feature3': '含截圖的多語測試報告',  'devices.title': '裝置管理',
+  'auth.feature3': '含截圖的多語測試報告',
+  'devices.title': '裝置管理',
   'devices.subtitle': '雲端常駐主機與你的本地裝置,以及被測登入機密引用。',
   'devices.cloudSection': '雲端裝置',
   'devices.cloudDesc': '雲端真機(AWS Device Farm)於任務執行時自動建立、結束即回收,無需手動管理。以下為目前可用的 Android 真機。',
@@ -1373,6 +1379,8 @@ const zhHant: Catalog = {
   'tasks.runLongNote': "長時模式每 140 分鐘自動換一條新連線接續,換線時遊戲會重新安裝、重新啟動:帳號與遊戲狀態可能重置(例如訪客帳號、餘額重新開始),報告依段分開計算 RTP。",
   'tasks.snapUse': "從快照開始(已安裝、已登入)",
   'tasks.snapUseHint': "有符合的快照時直接還原已安裝且已登入的狀態,省掉 AI 每次重走啟動器更新與登入。快照與 Android 版本、架構、解析度、App 版本綁定,任一不符就自動改為乾淨安裝。",
+  'tasks.snapUseWin': "從快照開始(已安裝的遊戲)",
+  'tasks.snapUseWinHint': "有這個版本的快照時,直接還原安裝好的遊戲檔案與設定,不必再跑安裝程式、讓啟動器重新下載。沒有快照就走完整安裝;遊戲本體跑起來過或測試通過後會自動存一份。",
   'tasks.unlimited': '無上限',
   'tasks.modelAgent': '控制遊戲模型(Agent)',
   'tasks.modelVlm': '分析畫面模型(VLM)',
@@ -1719,6 +1727,7 @@ const en: Catalog = {
   'workspace.buildDeleteConfirm': "Delete build “{v}”? Existing reports are unaffected, but you will not be able to re-run tests on this build.",
   'workspace.snapshots': "Reusable starting points (snapshots)",
   'workspace.snapshotsDesc': "After a test passes, the Android container saves a snapshot: the app installed, signed in, and past the tutorial. Tick “Start from a snapshot” on the next run to begin from that state instead of having the AI redo launcher updates and login. A snapshot is tied to the five conditions below; if any differ, a clean install is used instead.",
+  'workspace.snapshotsDescWin': "After the game itself has run, or a test passes, the Windows host saves a snapshot: the files and registry settings the installer and launcher created. Runs with “Start from a snapshot” (on by default) begin from the installed state instead of downloading again. A snapshot is tied to the build and resolution; if either differs, a full install is done instead.",
   'workspace.snapshotsEmpty': "No snapshots yet. One is saved automatically the first time a test on this app passes.",
   'workspace.snapshotsLoading': "Loading snapshots…",
   'workspace.snapDelete': "Delete",
@@ -1998,7 +2007,8 @@ const en: Catalog = {
     'Describe a test flow in plain language and let an AI agent drive your game or app, judge the outcome, and produce multilingual reports.',
   'auth.feature1': 'AI watches the screen and acts for you',
   'auth.feature2': 'Cloud devices or your own local devices',
-  'auth.feature3': 'Multilingual reports with screenshots',  'devices.title': 'Devices',
+  'auth.feature3': 'Multilingual reports with screenshots',
+  'devices.title': 'Devices',
   'devices.subtitle': 'Cloud-provisioned hosts, your attached local devices, and login secret references.',
   'devices.cloudSection': 'Cloud devices',
   'devices.cloudDesc': 'Cloud real devices (AWS Device Farm) are created automatically when a task runs and reclaimed when it ends. Below are the Android devices currently available.',
@@ -2091,6 +2101,8 @@ const en: Catalog = {
   'tasks.runLongNote': "Long run opens a new session every 140 minutes. The game is reinstalled and relaunched each time, so the account and game state may reset (e.g. guest account, balance); the report computes RTP per session.",
   'tasks.snapUse': "Start from a snapshot (installed and signed in)",
   'tasks.snapUseHint': "Restores a saved state where the app is already installed and signed in, so the AI does not have to redo launcher updates and login every run. A snapshot is tied to the Android version, architecture, resolution and app build; if any of those differ, a clean install is used instead.",
+  'tasks.snapUseWin': "Start from a snapshot (game already installed)",
+  'tasks.snapUseWinHint': "If this build has a snapshot, the installed game files and settings are restored, so the installer does not run and the launcher does not download the game again. Without one, a full install is done; a snapshot is saved automatically once the game itself has run or the test passes.",
   'tasks.unlimited': 'unlimited',
   'tasks.modelAgent': 'Game control model (Agent)',
   'tasks.modelVlm': 'Screen analysis model (VLM)',
@@ -2441,6 +2453,7 @@ const zhHans: Catalog = {
   'workspace.buildDeleteConfirm': "删除版本「{v}」?历史报告不会受影响,但之后无法再用这一版重跑测试。",
   'workspace.snapshots': "可测起点(快照)",
   'workspace.snapshotsDesc': "Android 容器在测试通过后会自动存一份快照:App 已安装,而且走过登录与新手教学。下次送出任务勾「从快照开始」就直接从这个状态开始,省掉 AI 重走启动器更新与登录。快照绑定下列五个条件,任一不符就自动改为干净安装。",
+  'workspace.snapshotsDescWin': "Windows 主机在游戏本体运行过、或测试通过后,会自动存一份快照:安装程序与启动器装出来的文件和注册表设置。下次送出任务勾「从快照开始」(默认勾选)就直接从已安装的状态开始,不必重新下载。快照绑定产物版本与分辨率,任一不符就自动改为完整安装。",
   'workspace.snapshotsEmpty': "还没有快照。等这个应用有一次测试通过,就会自动存一份。",
   'workspace.snapshotsLoading': "读取快照中…",
   'workspace.snapDelete': "删除",
@@ -2719,7 +2732,8 @@ const zhHans: Catalog = {
   'auth.introLead': '用自然语言描述测试流程,让 AI 代理实际操作游戏与 App、判断结果并产出多语报告。',
   'auth.feature1': 'AI 观察画面、自动点击与操作',
   'auth.feature2': '支持云端设备与你的本地设备',
-  'auth.feature3': '含截图的多语测试报告',  'devices.title': '设备管理',
+  'auth.feature3': '含截图的多语测试报告',
+  'devices.title': '设备管理',
   'devices.subtitle': '云端常驻主机与你的本地设备,以及被测登录密钥引用。',
   'devices.cloudSection': '云端设备',
   'devices.cloudDesc': '云端真机(AWS Device Farm)在任务执行时自动创建、结束即回收,无需手动管理。以下为目前可用的 Android 真机。',
@@ -2812,6 +2826,8 @@ const zhHans: Catalog = {
   'tasks.runLongNote': "长时模式每 140 分钟自动换一条新连接接续,换线时游戏会重新安装、重新启动:账号与游戏状态可能重置(例如访客账号、余额重新开始),报告按段分开计算 RTP。",
   'tasks.snapUse': "从快照开始(已安装、已登录)",
   'tasks.snapUseHint': "有匹配的快照时直接还原已安装且已登录的状态,省掉 AI 每次重走启动器更新与登录。快照与 Android 版本、架构、分辨率、App 版本绑定,任一不符就自动改为干净安装。",
+  'tasks.snapUseWin': "从快照开始(已安装的游戏)",
+  'tasks.snapUseWinHint': "有这个版本的快照时,直接还原安装好的游戏文件与设置,不必再跑安装程序、让启动器重新下载。没有快照就走完整安装;游戏本体运行过或测试通过后会自动存一份。",
   'tasks.unlimited': '无上限',
   'tasks.modelAgent': '控制游戏模型(Agent)',
   'tasks.modelVlm': '分析画面模型(VLM)',
@@ -3158,6 +3174,7 @@ const ja: Catalog = {
   'workspace.buildDeleteConfirm': "ビルド「{v}」を削除しますか?既存のレポートには影響しませんが、このビルドで再実行はできなくなります。",
   'workspace.snapshots': "再利用できる開始状態(スナップショット)",
   'workspace.snapshotsDesc': "テストが合格すると、Android コンテナはスナップショットを保存します(アプリはインストール済み・ログイン済み・チュートリアル済み)。次回の実行で「スナップショットから開始」にチェックを入れると、その状態から始められ、ランチャー更新やログインを AI がやり直す必要がありません。スナップショットは下記 5 つの条件に紐づき、いずれかが異なる場合はクリーンインストールになります。",
+  'workspace.snapshotsDescWin': "ゲーム本体が起動した時点、またはテスト合格時に、Windows ホストはスナップショット(インストーラーとランチャーが作成したファイルとレジストリ設定)を保存します。「スナップショットから開始」(既定でオン)で実行すると、再ダウンロードせずインストール済みの状態から始まります。スナップショットはビルドと解像度に紐づき、どちらかが異なる場合は通常のインストールになります。",
   'workspace.snapshotsEmpty': "スナップショットはまだありません。このアプリのテストが初めて合格した時点で自動的に保存されます。",
   'workspace.snapshotsLoading': "スナップショットを読み込み中…",
   'workspace.snapDelete': "削除",
@@ -3437,7 +3454,8 @@ const ja: Catalog = {
     'テスト手順を自然言語で記述すると、AI エージェントがゲームやアプリを操作し、結果を判定して多言語レポートを生成します。',
   'auth.feature1': 'AI が画面を見て自動で操作',
   'auth.feature2': 'クラウド端末とローカル端末に対応',
-  'auth.feature3': 'スクリーンショット付きの多言語レポート',  'devices.title': 'デバイス管理',
+  'auth.feature3': 'スクリーンショット付きの多言語レポート',
+  'devices.title': 'デバイス管理',
   'devices.subtitle': 'クラウド常駐ホスト、ローカルデバイス、テスト対象のログイン機密参照。',
   'devices.cloudSection': 'クラウドデバイス',
   'devices.cloudDesc': 'クラウド実機(AWS Device Farm)はタスク実行時に自動作成され、終了時に回収されます。以下は現在利用可能な Android 実機です。',
@@ -3530,6 +3548,8 @@ const ja: Catalog = {
   'tasks.runLongNote': "長時間モードは 140 分ごとに新しいセッションへ切り替えます。そのたびにゲームを再インストール・再起動するため、アカウントやゲーム状態(ゲストアカウント、残高など)がリセットされることがあります。RTP はセッションごとに計算します。",
   'tasks.snapUse': "スナップショットから開始(インストール済み・ログイン済み)",
   'tasks.snapUseHint': "条件に合うスナップショットがあれば、アプリがインストール済みでログイン済みの状態を復元し、ランチャーの更新やログインを毎回やり直さずに済みます。スナップショットは Android バージョン・アーキテクチャ・解像度・アプリのビルドに紐づいており、いずれかが異なる場合はクリーンインストールになります。",
+  'tasks.snapUseWin': "スナップショットから開始(ゲームはインストール済み)",
+  'tasks.snapUseWinHint': "このビルドのスナップショットがあれば、インストール済みのゲームファイルと設定を復元し、インストーラーの実行やランチャーの再ダウンロードを省きます。ない場合は通常のインストールを行い、ゲーム本体が起動した時点またはテスト合格時に自動で保存します。",
   'tasks.unlimited': '無制限',
   'tasks.modelAgent': 'ゲーム操作モデル(Agent)',
   'tasks.modelVlm': '画面解析モデル(VLM)',
@@ -3876,6 +3896,7 @@ const ko: Catalog = {
   'workspace.buildDeleteConfirm': "빌드 \"{v}\"을(를) 삭제할까요? 기존 보고서는 영향을 받지 않지만 이 빌드로 다시 실행할 수 없습니다.",
   'workspace.snapshots': "재사용 가능한 시작 상태(스냅샷)",
   'workspace.snapshotsDesc': "테스트가 통과하면 Android 컨테이너가 스냅샷을 저장합니다(앱 설치 완료, 로그인 완료, 튜토리얼 통과). 다음 실행에서 \"스냅샷에서 시작\"을 체크하면 그 상태에서 시작해, AI가 런처 업데이트와 로그인을 다시 거치지 않습니다. 스냅샷은 아래 다섯 가지 조건에 묶여 있어 하나라도 다르면 클린 설치로 진행합니다.",
+  'workspace.snapshotsDescWin': "게임 본체가 실행되었거나 테스트가 통과하면 Windows 호스트가 스냅샷(설치 프로그램과 런처가 만든 파일과 레지스트리 설정)을 저장합니다. \"스냅샷에서 시작\"(기본 선택)으로 실행하면 다시 다운로드하지 않고 설치된 상태에서 시작합니다. 스냅샷은 빌드와 해상도에 묶여 있어 하나라도 다르면 전체 설치로 진행합니다.",
   'workspace.snapshotsEmpty': "아직 스냅샷이 없습니다. 이 앱의 테스트가 처음 통과하면 자동으로 저장됩니다.",
   'workspace.snapshotsLoading': "스냅샷 불러오는 중…",
   'workspace.snapDelete': "삭제",
@@ -4155,7 +4176,8 @@ const ko: Catalog = {
     '자연어로 테스트 흐름을 설명하면 AI 에이전트가 게임이나 앱을 조작하고 결과를 판정해 다국어 보고서를 생성합니다.',
   'auth.feature1': 'AI가 화면을 보고 자동으로 조작',
   'auth.feature2': '클라우드 장치와 로컬 장치 지원',
-  'auth.feature3': '스크린샷이 포함된 다국어 보고서',  'devices.title': '장치 관리',
+  'auth.feature3': '스크린샷이 포함된 다국어 보고서',
+  'devices.title': '장치 관리',
   'devices.subtitle': '클라우드 상주 호스트와 로컬 기기, 그리고 테스트 대상 로그인 비밀 참조.',
   'devices.cloudSection': '클라우드 기기',
   'devices.cloudDesc': '클라우드 실기기(AWS Device Farm)는 작업 실행 시 자동 생성되고 종료 시 회수됩니다. 아래는 현재 사용 가능한 Android 실기기입니다.',
@@ -4248,6 +4270,8 @@ const ko: Catalog = {
   'tasks.runLongNote': "장시간 모드는 140분마다 새 세션으로 이어 갑니다. 매번 게임을 다시 설치·실행하므로 계정과 게임 상태(게스트 계정, 잔액 등)가 초기화될 수 있으며, 보고서는 세션별로 RTP를 계산합니다.",
   'tasks.snapUse': "스냅샷에서 시작(설치·로그인 완료 상태)",
   'tasks.snapUseHint': "조건이 맞는 스냅샷이 있으면 앱이 설치되고 로그인된 상태를 복원해, AI가 매번 런처 업데이트와 로그인을 다시 거치지 않습니다. 스냅샷은 Android 버전, 아키텍처, 해상도, 앱 빌드에 묶여 있어 하나라도 다르면 자동으로 클린 설치로 진행합니다.",
+  'tasks.snapUseWin': "스냅샷에서 시작(게임 설치 완료 상태)",
+  'tasks.snapUseWinHint': "이 빌드의 스냅샷이 있으면 설치된 게임 파일과 설정을 복원해 설치 프로그램 실행과 런처의 재다운로드를 건너뜁니다. 없으면 전체 설치를 진행하며, 게임 본체가 실행되었거나 테스트가 통과하면 자동으로 저장합니다.",
   'tasks.unlimited': '무제한',
   'tasks.modelAgent': '게임 제어 모델(Agent)',
   'tasks.modelVlm': '화면 분석 모델(VLM)',

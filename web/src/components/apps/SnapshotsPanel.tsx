@@ -5,12 +5,17 @@ import type { AppBuild } from './BuildsPanel.tsx';
 
 export interface SnapshotInfo {
   name: string;
+  /** 舊 API 沒有這個欄位 → 視為 android。 */
+  platform?: 'android' | 'windows';
   artifactVersion: string;
+  /** Android 版本;Windows 快照放 OS 版本(例 2022)。 */
   androidVersion: string;
   arch: string;
   display: string;
   sizeBytes: number;
   updatedAt: string;
+  /** Windows:檔案數。 */
+  files?: number;
 }
 
 /**
@@ -27,7 +32,7 @@ export interface SnapshotInfo {
  * 主機就會忽略這份快照改走乾淨安裝。使用者看到「有快照卻還是重裝了」時,對照這幾欄
  * 才找得出是哪一維不符。
  */
-export default function SnapshotsPanel({ appId, builds }: { appId: string; builds: AppBuild[] }) {
+export default function SnapshotsPanel({ appId, builds, platform = 'android' }: { appId: string; builds: AppBuild[]; platform?: 'android' | 'windows' }) {
   const { t } = useI18n();
   const [items, setItems] = useState<SnapshotInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +76,7 @@ export default function SnapshotsPanel({ appId, builds }: { appId: string; build
   return (
     <section className="ws__snaps">
       <h3 className="ws__snaps-title">{t('workspace.snapshots')}</h3>
-      <p className="ws__muted">{t('workspace.snapshotsDesc')}</p>
+      <p className="ws__muted">{t(platform === 'windows' ? 'workspace.snapshotsDescWin' : 'workspace.snapshotsDesc')}</p>
 
       {error && <p className="listpage__error" role="alert">{error}</p>}
 
@@ -86,7 +91,9 @@ export default function SnapshotsPanel({ appId, builds }: { appId: string; build
               <div className="ws__snap-main">
                 <span className="ws__snap-build">{labelOf(s.artifactVersion)}</span>
                 <span className="ws__muted">
-                  Android {s.androidVersion} · {s.arch} · {s.display}
+                  {s.platform === 'windows'
+                    ? `Windows Server ${s.androidVersion} · ${s.display}${s.files ? ` · ${s.files.toLocaleString()} files` : ''}`
+                    : `Android ${s.androidVersion} · ${s.arch} · ${s.display}`}
                 </span>
               </div>
               <div className="ws__snap-meta">

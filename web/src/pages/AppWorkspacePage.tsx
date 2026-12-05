@@ -433,10 +433,10 @@ export default function AppWorkspacePage() {
             tasks={tasks}
             onChanged={(next) => setApp(next as AppRecord)}
           />
-          {/* 快照放在版本底下:一份快照是綁在某個版本上的「已安裝 + 已登入」起點,
-              只有 Android 容器會建(iOS/Windows 沒有可外掛的 /data)。 */}
-          {(app?.platform ?? 'android') === 'android' && (
-            <SnapshotsPanel appId={appId} builds={app?.builds ?? []} />
+          {/* 快照放在版本底下:一份快照是綁在某個版本上的「已安裝」起點。
+              Android 容器存 /data;Windows 主機存安裝出來的檔案 + 登錄檔。iOS 沒有。 */}
+          {((app?.platform ?? 'android') === 'android' || app?.platform === 'windows') && (
+            <SnapshotsPanel appId={appId} builds={app?.builds ?? []} platform={app?.platform === 'windows' ? 'windows' : 'android'} />
           )}
         </div>
       )}

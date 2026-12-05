@@ -199,6 +199,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   // 模擬器:從這個 App 的 /data 快照開始(已安裝、已登入)。預設關 —— 從快照起跑會
   // 跳過安裝與登入,那段流程本身可能就是某個 case 要測的東西。
   const [snapUse, setSnapUse] = useState(false);
+  // Windows:從安裝好的快照開始。預設勾:PC 遊戲最貴的是每次重新下載安裝(見上面欄位的註解)。
+  const [winSnapUse, setWinSnapUse] = useState(true);
   // Device Farm:挑手機還是平板(真機池兩種都有)。這一步會過濾下面的裝置清單。
   const [formFactor, setFormFactor] = useState<FormFactor>('PHONE');
   const [vlmModel, setVlmModel] = useState('');
@@ -429,6 +431,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
         ...(backend === 'emulator' ? { androidVersion, display: emuScreen } : {}),
         // 模擬器:只在勾選時帶 use;save 不帶,沿用後端預設(pass 時自動更新快照)。
         ...(backend === 'emulator' && snapUse ? { snapshot: { use: true } } : {}),
+        ...(backend === 'windows' && winSnapUse ? { snapshot: { use: true } } : {}),
         // Device Farm:機型。沒有明選裝置時才有意義 —— 有 ARN 就已經決定是哪一台了。
         ...(backend === 'devicefarm' && !deviceArn ? { formFactor } : {}),
         // Device Farm:使用者明選的真機(空 = 引擎自動挑第一台可用)。附機型/版本供顯示。
@@ -739,9 +742,21 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                 </label>
               )}
               {backend === 'windows' && (
-                <div className="tasks__field">
-                  <DisplaySelect value={display} onChange={setDisplay} labelClass="tasks__label" hintClass="tasks__field-hint" />
-                </div>
+                <>
+                  <div className="tasks__field">
+                    <DisplaySelect value={display} onChange={setDisplay} labelClass="tasks__label" hintClass="tasks__field-hint" />
+                  </div>
+                  {/* Windows 快照:安裝好的遊戲檔案 + 登錄檔。啟動器型的 PC 遊戲每次要下載好幾 GB,
+                      所以這裡預設勾選(Android 預設不勾:那邊省的是步數,不是安裝)。
+                      沒有快照時主機自動走完整安裝,勾了也不會失敗。 */}
+                  <div className="tform__snap">
+                    <label className="tasks__check">
+                      <input type="checkbox" checked={winSnapUse} onChange={(e) => setWinSnapUse(e.target.checked)} />
+                      <span className="tasks__label">{t('tasks.snapUseWin')}</span>
+                    </label>
+                    <span className="tasks__field-hint">{t('tasks.snapUseWinHint')}</span>
+                  </div>
+                </>
               )}
               {/* 模擬器:大量測系統穩定度時逐一換 Android 版本;平板版面靠螢幕尺寸。 */}
               {backend === 'emulator' && (

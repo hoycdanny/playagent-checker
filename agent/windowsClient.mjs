@@ -365,7 +365,10 @@ export class WindowsClient {
   async launchPackage(exe) {
     const name = WindowsClient.#name(exe).toLowerCase();
     this.#appNames.add(name);
-    await this.#call('launch', { exe: String(exe) });
+    // 啟動參數只配給「主機選定的那個遊戲執行檔」(PA_PKG):來自安裝程式建的捷徑。
+    // AI 自己指定別的 exe 時不要硬塞同一組參數。
+    const args = String(exe).toLowerCase() === String(process.env.PA_PKG ?? '').toLowerCase() ? (process.env.PA_PKG_ARGS ?? '') : '';
+    await this.#call('launch', { exe: String(exe), ...(args ? { args } : {}) });
     await sleep(3000);
     await this.#call('focus', { name }).catch(() => false);
     // 啟動器可能馬上把前景交給別人(更新程式 / 真正的遊戲),所以這裡學一下。
@@ -399,6 +402,16 @@ export class WindowsClient {
   }
   async perfSample() {
     return null;
+  }
+
+  /**
+   * 所有實體網卡的累計接收位元組,格式化成 `/proc/net/dev` 的樣子交給 downloadProbe 解析。
+   * 啟動器下載遊戲本體時,這是唯一分得出「還在下載」與「卡住了」的訊號。
+   */
+  async netRxText() {
+    const n = Number(await this.#call('netrx', {}, 15_000));
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return `net: ${Math.round(n)}`;
   }
 
   /** 目前追蹤中的遊戲程序名稱(不含 .exe)。 */

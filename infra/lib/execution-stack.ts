@@ -174,7 +174,9 @@ export class ExecutionStack extends Stack {
       sources: [
         Source.asset(path.join(currentDir, '..', '..', 'agent'), {
           // 只帶頂層 runner 模組(+ Windows 驅動 WinHelper.cs / winHost.ps1);子資料夾一律排除。
-          exclude: ['**', '!*.mjs', '!exploration-runner.package.json', '!WinHelper.cs', '!winHost.ps1', '_*.mjs', '*/**'],
+          // winHostMain.ps1:Windows 主機在下載 runner 之後的主流程(安裝 / 快照 / 跑 runner)。
+          // 放在 runner 這包而不是 GameLift 應用套件裡,改它只要一般部署,不必重建 application。
+          exclude: ['**', '!*.mjs', '!exploration-runner.package.json', '!WinHelper.cs', '!winHost.ps1', '!winHostMain.ps1', '_*.mjs', '*/**'],
         }),
       ],
       prune: true,
@@ -400,6 +402,13 @@ export class ExecutionStack extends Stack {
     glsRole.addToPolicy(new iam.PolicyStatement({
       actions: ['s3:GetObject', 's3:PutObject', 's3:ListBucket'],
       resources: [props.dataBucket.bucketArn, `${props.dataBucket.bucketArn}/*`],
+    }));
+    // Windows 快照(agent/windowsSnapshot.mjs):重存時要清掉不再被清單引用的舊檔案,
+    // 否則每次遊戲更新都會留下一份幾 GB 的舊檔。範圍只到 winsnap-*(App 的 metadata 是
+    // apps/<appId>.json,比對不到;被測遊戲就算能影響主機也刪不到別的資料)。
+    glsRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['s3:DeleteObject'],
+      resources: [`${props.dataBucket.bucketArn}/tenants/*/apps/*/winsnap-*`],
     }));
     glsRole.addToPolicy(new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel'],

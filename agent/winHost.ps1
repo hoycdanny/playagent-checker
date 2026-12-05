@@ -24,9 +24,14 @@ while ($true) {
       'type' { [WinHelper]::TypeText([string]$a.text); $true }
       'key' { $hold = if ($a.ms) { [int]$a.ms } else { 80 }; [WinHelper]::Key([int]$a.vk, $hold); $true }
       'launch' {
-        $p = Start-Process -FilePath ([string]$a.exe) -WorkingDirectory (Split-Path ([string]$a.exe)) -PassThru
+        # args:安裝程式建的捷徑可能帶啟動參數(啟動器少了它會說「沒有執行資訊」)。
+        $sp = @{ FilePath = [string]$a.exe; WorkingDirectory = (Split-Path ([string]$a.exe)); PassThru = $true }
+        if ($a.args) { $sp.ArgumentList = [string]$a.args }
+        $p = Start-Process @sp
         $p.Id
       }
+      # 所有實體網卡的累計接收位元組(判斷「啟動器還在下載」,見 agent/downloadProbe.mjs)。
+      'netrx' { [long](@(Get-NetAdapterStatistics -ErrorAction SilentlyContinue) | Measure-Object -Property ReceivedBytes -Sum).Sum }
       'kill' { Get-Process -Name ([string]$a.name) -ErrorAction SilentlyContinue | Stop-Process -Force; $true }
       'running' { [bool](Get-Process -Name ([string]$a.name) -ErrorAction SilentlyContinue) }
       'foreground' { [WinHelper]::IsForeground([string]$a.name) }

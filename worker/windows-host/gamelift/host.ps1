@@ -149,6 +149,21 @@ FlushLog
 # node_modules 隨 GameLift 應用一起發佈(避免每次 npm install)
 if (-not (Test-Path "$work\runner\node_modules")) { Copy-Item -Recurse "$root\runner-deps\node_modules" "$work\runner\node_modules" }
 
+<#
+  之後的主流程交給 runner 這包裡的 winHostMain.ps1(與 explorationRunner.mjs 一起部署)。
+  
+  GameLift Streams 的 application 內容是建立時從 S3 快照的,改不了:這支 host.ps1 每改一次
+  就要建新的 application、等 READY、複製到每個地區、再關聯到 stream group。安裝流程與快照
+  這類常要調整的東西放在 runner 這包,一般部署就會生效。
+  dot-source:共用這裡定義的 Log / Status / Fail / RunInstaller 等函式與 $work $root $region。
+  runner 這包沒有它(舊部署)才走下面原本的流程。
+#>
+if (Test-Path "$work\runner\winHostMain.ps1") {
+  Log 'host 主流程:runner 版 winHostMain.ps1'
+  . "$work\runner\winHostMain.ps1"
+  exit 0
+}
+
 # 2) 任務設定:caseTask 等欄位在 job.json(可能很長,不走環境變數)
 $task = ''
 try {
