@@ -426,6 +426,12 @@ if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ] && [ -n "$SNAP_KEY" ]; then
   # 會讓整次測試在測別的 App,而報告看起來完全正常(見還原那段的註解)。
   # 寫在 docker stop 之後:容器還在跑的話 Android 可能把它蓋掉。
   printf '%s' "$PKG" > "$RD_DATA/.playagent-package"
+  # 內容摘要(快照分頁用):歸檔是單一 tar.zst,不下載解開就看不到裡面有什麼。
+  # 打包前量好未壓縮大小與幾個關鍵位置,上傳成功後另存一個小的 .meta.json。
+  snap_du() { du -sb "$RD_DATA/$1" 2>/dev/null | cut -f1; }
+  SNAP_LOCS=$(for d in app "data/$PKG" "media/0/Android/data/$PKG" "media/0/Android/obb/$PKG" system; do
+    b=$(snap_du "$d"); [ -n "$b" ] && printf '{"path":"/data/%s","bytes":%s}\n' "$d" "$b"; done | jq -s -c '.' 2>/dev/null || echo '[]')
+  SNAP_RAW=$(du -sb "$RD_DATA" 2>/dev/null | cut -f1)
   if tar -C "$RD_DATA" -cf - . | zstd -3 -T0 -o /tmp/newsnap.tar.zst; then
     SNAP_MB=$(( $(stat -c%s /tmp/newsnap.tar.zst) / 1048576 ))
     # 直接寫最終 key,不走「暫存 .part 再搬正」。
@@ -440,6 +446,14 @@ if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ] && [ -n "$SNAP_KEY" ]; then
     # 症狀是「任務 pass 了但快照沒更新」,而失敗訊息跟快照毫無關係。
     if aws s3 cp /tmp/newsnap.tar.zst "s3://$BUCKET/$SNAP_KEY"; then
       echo "snapshot: 已建立(${SNAP_MB} MB)"
+      # 摘要失敗不影響快照本身(列表照樣看得到,只是展開時沒有內容)。
+      jq -n -c --arg job "$JOB_ID" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg pkg "$PKG" \
+        --arg art "$ART_VER" --arg av "$AV" --arg img "$IMG" --argjson raw "${SNAP_RAW:-0}" \
+        --argjson zst "$(stat -c%s /tmp/newsnap.tar.zst)" --argjson locs "${SNAP_LOCS:-[]}" \
+        '{version:1,kind:"android",jobId:$job,createdAt:$at,package:$pkg,artifactVersion:$art,androidVersion:$av,image:$img,rawBytes:$raw,archiveBytes:$zst,locations:$locs}' \
+        > /tmp/snapmeta.json \
+        && aws s3 cp /tmp/snapmeta.json "s3://$BUCKET/${SNAP_KEY%.tar.zst}.meta.json" --content-type application/json \
+        || echo "snapshot: 摘要寫入失敗(不影響快照)"
     else
       echo "snapshot: 上傳失敗,保留原本的快照"
     fi

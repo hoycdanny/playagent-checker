@@ -39,6 +39,7 @@ import { opFromCmd } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { createClipRecorder } from './webClipRecorder.mjs';
 import { createCostMeter, loadCostPlan } from './costMeter.mjs';
+import { webSnapBase, summarizeWebState } from './webSnapshot.mjs';
 
 const START_URL = process.env.PA_URL || 'https://example.com';
 const JOB = process.env.PA_JOB;
@@ -300,7 +301,25 @@ async function main() {
   try { appCredentials = await loadAppCredentials(); } catch (e) { console.warn('[secrets] 載入憑證例外(略過):', e?.message || e); }
 
   await writeStatus('running', '瀏覽器啟動中', 0);
-  const client = await PlaywrightClient.create({ width: VP_W || 1280, height: VP_H || 800, url: START_URL });
+  // 狀態快照(webSnapshot.mjs):use 預設關、save 預設開,與 Android / Windows 相同。
+  const snap = await loadSnapshotSettings();
+  let restoredSnap = null;
+  if (snap.use && snap.base) {
+    restoredSnap = await readJson(`${snap.base}.json`);
+    if (restoredSnap?.state) {
+      await writeStatus('running', '還原瀏覽器狀態快照中(cookie、localStorage、IndexedDB)', 0);
+      console.log(`[snapshot] 還原 ${snap.base}.json(建於 ${restoredSnap.createdAt},${restoredSnap.jobId}):cookie ${restoredSnap.state.cookies?.length ?? 0}、localStorage origin ${restoredSnap.state.origins?.length ?? 0}、IndexedDB origin ${restoredSnap.idb?.length ?? 0}`);
+    } else {
+      console.log(`[snapshot] 沒有可用的快照(${snap.base}.json),從乾淨的瀏覽器開始`);
+      restoredSnap = null;
+    }
+  } else {
+    console.log(`[snapshot] use=${snap.use} save=${snap.save} key=${snap.base || '(無)'}`);
+  }
+  const client = await PlaywrightClient.create({
+    width: VP_W || 1280, height: VP_H || 800, url: START_URL,
+    ...(restoredSnap ? { storageState: restoredSnap.state, idb: restoredSnap.idb ?? [] } : {}),
+  });
 
   // 弱網條件:案例要求的網路劣化。在第一次截圖之前套用,整個探索迴圈都在該條件下跑。
   // 紀錄寫進 report.networkConditions —— 報告要主張「這個條件下驗過」就得有這份證據,
@@ -1051,7 +1070,52 @@ async function main() {
     await writeUsage();
   }
   await writeStatus(finalState, finalMsg, steps.length);
+  // 狀態快照:只在 pass 時建立(那一刻的狀態至少是能用的)。終態已經寫好,這裡不再寫 status ——
+  // 快照只是副產物,失敗或很慢都不該讓任務停在「執行中」。
+  if (snap.save && snap.base && finalState === 'pass') {
+    try {
+      const t0 = Date.now();
+      const cap = await client.captureState({ log: (m) => console.log(m) });
+      const body = {
+        version: 1, kind: 'web', jobId: JOB, createdAt: new Date().toISOString(),
+        url: START_URL, viewport: { width: VP_W || 1280, height: VP_H || 800 },
+        state: cap.state, idb: cap.idb,
+      };
+      const text = JSON.stringify(body);
+      const summary = summarizeWebState(body);
+      await s3put(`${snap.base}.json`, text, 'application/json');
+      await s3put(`${snap.base}.meta.json`, JSON.stringify({
+        version: 1, kind: 'web', jobId: JOB, createdAt: body.createdAt, url: START_URL,
+        viewport: body.viewport, bytes: Buffer.byteLength(text), ...summary,
+      }), 'application/json');
+      console.log(`[snapshot] 已建立 ${snap.base}.json:cookie ${summary.cookies.length}、localStorage origin ${summary.localStorage.length}、IndexedDB 資料庫 ${summary.indexedDB.length}、${Math.round(Buffer.byteLength(text) / 1024)} KB,耗時 ${Date.now() - t0}ms`);
+    } catch (e) {
+      console.warn(`[snapshot] 建立失敗(不影響測試結果):${e?.message || e}`);
+    }
+  } else if (snap.base) {
+    console.log(`[snapshot] 不建立(save=${snap.save} state=${finalState})`);
+  }
   await client.quit().catch(() => {});
+}
+
+/** job.json 的 snapshot 旗標 + 快照 key。讀不到 job.json 就當作沒有快照(use 關、save 關)。 */
+async function loadSnapshotSettings() {
+  const job = await readJson(`${PREFIX}/job.json`);
+  if (!job) return { use: false, save: false, base: null };
+  return {
+    use: job.snapshot?.use === true,
+    save: job.snapshot?.save !== false,
+    base: webSnapBase({ tenantId: process.env.PA_TENANT, appId: APP_ID || job.appId, url: START_URL, width: VP_W || 1280, height: VP_H || 800 }),
+  };
+}
+
+async function readJson(key) {
+  try {
+    const r = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+    return JSON.parse(await r.Body.transformToString());
+  } catch {
+    return null;
+  }
 }
 
 main().catch(async (e) => { await writeStatus('error', String(e), 0); process.exitCode = 1; });

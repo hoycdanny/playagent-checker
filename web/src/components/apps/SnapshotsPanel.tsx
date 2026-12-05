@@ -1,53 +1,77 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiDelete, apiGet } from '../../api/client.ts';
 import { useI18n } from '../../i18n/I18nProvider.tsx';
+import type { MessageKey } from '../../i18n/messages.ts';
 import type { AppBuild } from './BuildsPanel.tsx';
+
+type SnapPlatform = 'android' | 'windows' | 'web';
 
 export interface SnapshotInfo {
   name: string;
   /** 舊 API 沒有這個欄位 → 視為 android。 */
-  platform?: 'android' | 'windows';
+  platform?: SnapPlatform;
   artifactVersion: string;
-  /** Android 版本;Windows 快照放 OS 版本(例 2022)。 */
+  /** Android 版本;Windows 快照放 OS 版本(例 2022);Web 空字串。 */
   androidVersion: string;
   arch: string;
+  /** 解析度(Android / Windows)或視埠(Web)。 */
   display: string;
+  /** Web:快照屬於哪個網站。 */
+  host?: string;
   sizeBytes: number;
   updatedAt: string;
   /** Windows:檔案數。 */
   files?: number;
-  /** Windows:最後一次建立 / 重存這份快照的任務。 */
+  /** 最後一次建立 / 重存這份快照的任務。 */
   jobId?: string;
   createdAt?: string;
 }
 
-/** GET /apps/{id}/snapshots?name=… 的內容摘要(見 infra/lambda/api/snapshots.ts)。 */
+/** GET /apps/{id}/snapshots?name=… 的內容摘要(見 infra/lambda/api/snapshots.ts)。各平台只有自己的欄位。 */
 interface SnapshotDetail {
+  platform?: SnapPlatform;
   jobId?: string;
   createdAt?: string;
   launch?: { exe: string; args: string };
-  locations: Array<{ path: string; files: number; bytes: number }>;
+  locations: Array<{ path: string; files?: number; bytes: number }>;
   registry: string[];
   largest: Array<{ path: string; bytes: number }>;
   totalBytes: number;
   files: number;
+  package?: string;
+  image?: string;
+  rawBytes?: number;
+  archiveBytes?: number;
+  url?: string;
+  cookies?: Array<{ domain: string; name: string; expires: string; httpOnly?: boolean; secure?: boolean }>;
+  localStorage?: Array<{ origin: string; keys: number; bytes: number; names?: string[] }>;
+  indexedDB?: Array<{ origin: string; name: string; version: number; stores: Array<{ name: string; records: number }> }>;
+  noMeta?: boolean;
 }
+
+const DESC: Record<SnapPlatform, MessageKey> = {
+  android: 'workspace.snapshotsDesc',
+  windows: 'workspace.snapshotsDescWin',
+  web: 'workspace.snapshotsDescWeb',
+};
 
 /**
  * SnapshotsPanel —— App 的「快照」分頁:per-app 的可測起點。
  *
  * - Android 容器:一份已安裝、而且走過登入／新手教學的 `/data`(engine/emulator/run.sh)。
  * - Windows 主機:安裝程式與啟動器裝出來的檔案 + 登錄檔(agent/windowsSnapshot.mjs)。
+ * - Web:瀏覽器的 cookie、localStorage、IndexedDB(agent/webSnapshot.mjs)。
  *
  * 這裡讓使用者看得到每一份快照的內容(放在哪裡、多大、還原後啟動什麼、哪一次任務建的)、
- * 知道下一次測試會不會用到它,並且刪得掉。
+ * 知道下一次測試會不會用到它,並且刪得掉。Web 只顯示名稱與數量,**不顯示任何值** ——
+ * cookie 與 localStorage 的值就是登入 token。
  *
  * 為什麼要能刪:快照會把「當時的狀態」固定下來。遊戲改版讓舊存檔不相容、帳號被停用、
- * 或者就是想從乾淨狀態重測時,刪掉是唯一的辦法 —— 下一次任務就會走完整安裝流程,
+ * 或者就是想從乾淨狀態重測時,刪掉是唯一的辦法 —— 下一次任務就會從乾淨狀態開始,
  * 並在符合條件後重新建一份。
  *
- * 綁定的維度(產物版本、OS 版本、架構、解析度)都列出來,因為任一個不符主機就會忽略
- * 這份快照改走完整安裝。使用者看到「有快照卻還是重裝了」時,對照這幾欄才找得出原因。
+ * 綁定的維度(產物版本、OS 版本、架構、解析度 / 網站與視埠)都列出來,因為任一個不符
+ * 就會忽略這份快照。使用者看到「有快照卻還是重來了」時,對照這幾欄才找得出原因。
  */
 export default function SnapshotsPanel({
   appId,
@@ -62,7 +86,7 @@ export default function SnapshotsPanel({
   activeArtifactId?: string;
 }) {
   const { t } = useI18n();
-  const supported = platform === 'android' || platform === 'windows';
+  const supported = platform === 'android' || platform === 'windows' || platform === 'web';
   const [items, setItems] = useState<SnapshotInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +111,8 @@ export default function SnapshotsPanel({
   async function toggle(s: SnapshotInfo) {
     if (open === s.name) { setOpen(null); return; }
     setOpen(s.name);
-    if (details[s.name] && details[s.name] !== 'loading' && !('error' in (details[s.name] as object))) return;
+    const have = details[s.name];
+    if (have && have !== 'loading' && !('error' in have)) return;
     setDetails((d) => ({ ...d, [s.name]: 'loading' }));
     try {
       const res = await apiGet<{ detail: SnapshotDetail }>(
@@ -129,11 +154,13 @@ export default function SnapshotsPanel({
   }
 
   const total = (items ?? []).reduce((a, s) => a + (s.sizeBytes || 0), 0);
-  const activeHas = !!activeArtifactId && (items ?? []).some((s) => s.artifactVersion === activeArtifactId);
+  // Web 沒有「版本」:網站只有一個網址,快照綁的是網站與視埠。
+  const showActive = platform !== 'web' && !!activeArtifactId;
+  const activeHas = showActive && (items ?? []).some((s) => s.artifactVersion === activeArtifactId);
 
   return (
     <section className="ws__snaps ws__snaps--tab">
-      <p className="ws__muted">{t(platform === 'windows' ? 'workspace.snapshotsDescWin' : 'workspace.snapshotsDesc')}</p>
+      <p className="ws__muted">{t(DESC[platform as SnapPlatform])}</p>
 
       {error && <p className="listpage__error" role="alert">{error}</p>}
 
@@ -143,9 +170,9 @@ export default function SnapshotsPanel({
         <>
           <div className="ws__snap-summary">
             <span>{fill(t('snap.summary'), { n: items.length, size: mb(total) })}</span>
-            {activeArtifactId && (
+            {showActive && (
               <span className={activeHas ? 'ws__snap-ok' : 'ws__muted'}>
-                {fill(t(activeHas ? 'snap.activeHas' : 'snap.activeNone'), { v: labelOf(activeArtifactId) })}
+                {fill(t(activeHas ? 'snap.activeHas' : 'snap.activeNone'), { v: labelOf(activeArtifactId!) })}
               </span>
             )}
           </div>
@@ -155,16 +182,19 @@ export default function SnapshotsPanel({
             <ul className="ws__snap-list">
               {items.map((s) => {
                 const d = details[s.name];
+                const kind: SnapPlatform = s.platform ?? 'android';
                 return (
                   <li key={s.name} className="ws__snap ws__snap--col">
                     <div className="ws__snap-row">
                       <div className="ws__snap-main">
-                        <span className="ws__snap-build">{labelOf(s.artifactVersion)}</span>
-                        {s.artifactVersion === activeArtifactId && <span className="ws__snap-badge">{t('snap.activeBadge')}</span>}
+                        <span className="ws__snap-build">{kind === 'web' ? (s.host ?? s.name) : labelOf(s.artifactVersion)}</span>
+                        {kind !== 'web' && s.artifactVersion === activeArtifactId && <span className="ws__snap-badge">{t('snap.activeBadge')}</span>}
                         <span className="ws__muted">
-                          {s.platform === 'windows'
+                          {kind === 'windows'
                             ? `Windows Server ${s.androidVersion} · ${s.display}`
-                            : `Android ${s.androidVersion} · ${s.arch} · ${s.display}`}
+                            : kind === 'web'
+                              ? `Web · ${fill(t('snap.viewport'), { v: s.display })}`
+                              : `Android ${s.androidVersion} · ${s.arch} · ${s.display}`}
                         </span>
                       </div>
                       <div className="ws__snap-meta">
@@ -196,10 +226,14 @@ export default function SnapshotsPanel({
                           <p className="ws__muted" role="status">{t('snap.loadingDetail')}</p>
                         ) : 'error' in d ? (
                           <p className="listpage__error" role="alert">{d.error}</p>
-                        ) : s.platform !== 'windows' ? (
-                          <p className="ws__muted">{t('snap.androidNoManifest')}</p>
+                        ) : d.noMeta ? (
+                          <p className="ws__muted">{t('snap.noMeta')}</p>
+                        ) : kind === 'windows' ? (
+                          <WinDetail d={d} />
+                        ) : kind === 'web' ? (
+                          <WebDetail d={d} />
                         ) : (
-                          <SnapDetailView d={d} />
+                          <AndroidDetail d={d} />
                         )}
                       </div>
                     )}
@@ -214,7 +248,7 @@ export default function SnapshotsPanel({
   );
 }
 
-function SnapDetailView({ d }: { d: SnapshotDetail }) {
+function WinDetail({ d }: { d: SnapshotDetail }) {
   const { t } = useI18n();
   return (
     <>
@@ -232,7 +266,7 @@ function SnapDetailView({ d }: { d: SnapshotDetail }) {
           </thead>
           <tbody>
             {d.locations.map((l) => (
-              <tr key={l.path}><td><code>{l.path}</code></td><td>{l.files.toLocaleString()}</td><td>{mb(l.bytes)}</td></tr>
+              <tr key={l.path}><td><code>{l.path}</code></td><td>{(l.files ?? 0).toLocaleString()}</td><td>{mb(l.bytes)}</td></tr>
             ))}
             <tr className="ws__snap-total"><td>{t('snap.total')}</td><td>{d.files.toLocaleString()}</td><td>{mb(d.totalBytes)}</td></tr>
           </tbody>
@@ -252,14 +286,113 @@ function SnapDetailView({ d }: { d: SnapshotDetail }) {
           <table className="ws__snap-table">
             <tbody>
               {d.largest.map((f) => (
-                <Fragment key={f.path}>
-                  <tr><td><code>{f.path}</code></td><td>{mb(f.bytes)}</td></tr>
-                </Fragment>
+                <tr key={f.path}><td><code>{f.path}</code></td><td>{mb(f.bytes)}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+    </>
+  );
+}
+
+function AndroidDetail({ d }: { d: SnapshotDetail }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="ws__snap-block">
+        <h4>{t('snap.androidInfo')}</h4>
+        <table className="ws__snap-table">
+          <tbody>
+            {d.package && <tr><td>{t('snap.package')}</td><td><code>{d.package}</code></td></tr>}
+            {d.image && <tr><td>{t('snap.image')}</td><td><code>{d.image}</code></td></tr>}
+            {d.rawBytes ? <tr><td>{t('snap.rawBytes')}</td><td>{mb(d.rawBytes)}</td></tr> : null}
+            {d.archiveBytes ? <tr><td>{t('snap.archiveBytes')}</td><td>{mb(d.archiveBytes)}</td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+      {d.locations.length > 0 && (
+        <div className="ws__snap-block">
+          <h4>{t('snap.locations')}</h4>
+          <table className="ws__snap-table">
+            <thead><tr><th>{t('snap.colPath')}</th><th>{t('snap.colSize')}</th></tr></thead>
+            <tbody>
+              {d.locations.map((l) => (
+                <tr key={l.path}><td><code>{l.path}</code></td><td>{mb(l.bytes)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function WebDetail({ d }: { d: SnapshotDetail }) {
+  const { t } = useI18n();
+  const cookies = d.cookies ?? [];
+  const local = d.localStorage ?? [];
+  const idb = d.indexedDB ?? [];
+  return (
+    <>
+      {d.url && (
+        <div className="ws__snap-block">
+          <h4>{t('snap.url')}</h4>
+          <code className="ws__snap-code">{d.url}</code>
+        </div>
+      )}
+      <p className="ws__muted">{t('snap.valuesHidden')}</p>
+      <div className="ws__snap-block">
+        <h4>{fill(t('snap.cookies'), { n: cookies.length })}</h4>
+        {cookies.length > 0 && (
+          <table className="ws__snap-table">
+            <thead><tr><th>{t('snap.colDomain')}</th><th>{t('snap.colName')}</th><th>{t('snap.colExpires')}</th></tr></thead>
+            <tbody>
+              {cookies.map((c) => (
+                <tr key={`${c.domain}|${c.name}`}>
+                  <td><code>{c.domain}</code></td>
+                  <td><code>{c.name}</code>{c.httpOnly ? ' · HttpOnly' : ''}{c.secure ? ' · Secure' : ''}</td>
+                  <td>{c.expires === 'session' ? t('snap.session') : new Date(c.expires).toLocaleDateString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="ws__snap-block">
+        <h4>localStorage</h4>
+        {local.length === 0 ? <p className="ws__muted">—</p> : (
+          <table className="ws__snap-table">
+            <thead><tr><th>{t('snap.colOrigin')}</th><th>{t('snap.colKeys')}</th><th>{t('snap.colSize')}</th></tr></thead>
+            <tbody>
+              {local.map((o) => (
+                <tr key={o.origin}>
+                  <td><code>{o.origin}</code>{o.names?.length ? <div className="ws__muted ws__snap-names">{o.names.join(', ')}</div> : null}</td>
+                  <td>{o.keys}</td>
+                  <td>{mb(o.bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="ws__snap-block">
+        <h4>IndexedDB</h4>
+        {idb.length === 0 ? <p className="ws__muted">—</p> : (
+          <table className="ws__snap-table">
+            <thead><tr><th>{t('snap.colOrigin')}</th><th>{t('snap.colDb')}</th><th>{t('snap.colStores')}</th></tr></thead>
+            <tbody>
+              {idb.map((x) => (
+                <tr key={`${x.origin}|${x.name}`}>
+                  <td><code>{x.origin}</code></td>
+                  <td><code>{x.name}</code> v{x.version}</td>
+                  <td>{x.stores.map((s) => `${s.name} (${s.records})`).join(', ') || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </>
   );
 }

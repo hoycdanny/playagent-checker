@@ -721,6 +721,11 @@ button.ws__stat:hover {
   margin: 0;
   padding-left: var(--space-4);
 }
+.ws__snap-names {
+  margin-top: 2px;
+  font-size: 12px;
+  word-break: break-all;
+}
 
 /* 刪除類按鈕(憑證/版本共用) */
 .ws__remove {

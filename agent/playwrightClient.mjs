@@ -21,6 +21,7 @@ import { normalizeKey } from './keyNames.mjs';
 import { buildPageSignature } from './pageSignature.mjs';
 import { createPageTracker, safePageUrl } from './pageTracker.mjs';
 import { conditionRecord, toCdpPayload } from './networkConditions.mjs';
+import { captureWebState, restoreIdb } from './webSnapshot.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -194,14 +195,23 @@ export class PlaywrightClient {
       ...(options.mobile ? { isMobile: true, hasTouch: true } : {}),
       ignoreHTTPSErrors: true,
       locale: 'zh-TW',
+      // 狀態快照(webSnapshot.mjs):cookie + localStorage 由 Playwright 在建 context 時放回去。
+      ...(options.storageState ? { storageState: options.storageState } : {}),
     });
     const page = await context.newPage();
+    // IndexedDB 要在開真網址「之前」寫好:遊戲一載入就會讀它。
+    if (options.idb?.length) await restoreIdb(page, options.idb, { log: (m) => console.log(m) });
     if (options.url) {
       // domcontentloaded 即返回(遊戲/SPA 常長時間 networkidle 不會觸發);再給緩衝載入。
       await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => {});
       await sleep(2500);
     }
     return new PlaywrightClient(browser, context, page, { width, height });
+  }
+
+  /** 擷取目前的瀏覽器狀態(cookie、localStorage、IndexedDB),給狀態快照用。 */
+  async captureState(opts = {}) {
+    return captureWebState(this.#context, this.#ensureAlive(), opts);
   }
 
   /** 目前頁面 URL(供 trace/報告呈現)。 */

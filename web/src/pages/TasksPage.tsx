@@ -201,6 +201,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   const [snapUse, setSnapUse] = useState(false);
   // Windows:從安裝好的快照開始。預設勾:PC 遊戲最貴的是每次重新下載安裝(見上面欄位的註解)。
   const [winSnapUse, setWinSnapUse] = useState(true);
+  // Web:從瀏覽器狀態快照開始(已登入)。預設不勾,理由同 Android。
+  const [webSnapUse, setWebSnapUse] = useState(false);
   // Device Farm:挑手機還是平板(真機池兩種都有)。這一步會過濾下面的裝置清單。
   const [formFactor, setFormFactor] = useState<FormFactor>('PHONE');
   const [vlmModel, setVlmModel] = useState('');
@@ -432,6 +434,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
         // 模擬器:只在勾選時帶 use;save 不帶,沿用後端預設(pass 時自動更新快照)。
         ...(backend === 'emulator' && snapUse ? { snapshot: { use: true } } : {}),
         ...(backend === 'windows' && winSnapUse ? { snapshot: { use: true } } : {}),
+        ...(backend === 'web' && webSnapUse ? { snapshot: { use: true } } : {}),
         // Device Farm:機型。沒有明選裝置時才有意義 —— 有 ARN 就已經決定是哪一台了。
         ...(backend === 'devicefarm' && !deviceArn ? { formFactor } : {}),
         // Device Farm:使用者明選的真機(空 = 引擎自動挑第一台可用)。附機型/版本供顯示。
@@ -757,6 +760,17 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                     <span className="tasks__field-hint">{t('tasks.snapUseWinHint')}</span>
                   </div>
                 </>
+              )}
+              {/* Web 狀態快照:cookie / localStorage / IndexedDB。預設不勾(與 Android 同理):
+                  從快照起跑會跳過登入與教學,那段流程本身可能就是要測的東西。 */}
+              {backend === 'web' && (
+                <div className="tform__snap">
+                  <label className="tasks__check">
+                    <input type="checkbox" checked={webSnapUse} onChange={(e) => setWebSnapUse(e.target.checked)} />
+                    <span className="tasks__label">{t('tasks.snapUseWeb')}</span>
+                  </label>
+                  <span className="tasks__field-hint">{t('tasks.snapUseWebHint')}</span>
+                </div>
               )}
               {/* 模擬器:大量測系統穩定度時逐一換 Android 版本;平板版面靠螢幕尺寸。 */}
               {backend === 'emulator' && (

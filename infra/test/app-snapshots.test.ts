@@ -87,8 +87,12 @@ describe('送出任務時的 snapshot 欄位', () => {
     expect(parseSnapshot({ use: true }, 'windows')).toEqual({ use: true });
   });
 
-  test('其他後端一律忽略 —— 沒有可打包的安裝狀態', () => {
-    for (const backend of ['devicefarm', 'web', 'attached'] as const) {
+  test('web 也收(瀏覽器的 cookie / localStorage / IndexedDB,見 agent/webSnapshot.mjs)', () => {
+    expect(parseSnapshot({ use: true }, 'web')).toEqual({ use: true });
+  });
+
+  test('其他後端一律忽略 —— 真機與自備裝置沒有可打包的狀態', () => {
+    for (const backend of ['devicefarm', 'attached'] as const) {
       expect(parseSnapshot({ use: true }, backend as never)).toBeUndefined();
     }
   });
@@ -109,13 +113,13 @@ describe('送出任務時的 snapshot 欄位', () => {
       snapshot: { use: true },
     });
     expect(got.snapshot).toEqual({ use: true });
-    // 同一組請求換成 web 後端就不該有這個欄位。
-    const web = validateSubmit({
-      backend: 'web',
+    // 同一組請求換成 Device Farm 真機就不該有這個欄位。
+    const df = validateSubmit({
+      backend: 'devicefarm',
       appId: 'app-x',
       caseId: 'case-x',
       snapshot: { use: true },
     });
-    expect(web.snapshot).toBeUndefined();
+    expect(df.snapshot).toBeUndefined();
   });
 });
