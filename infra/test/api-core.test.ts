@@ -47,13 +47,16 @@ function fakeDeps(): ApiDeps & {
         seenPrefixes.push(prefix);
         const keys = [...store.keys()].filter((k) => k.startsWith(prefix));
         if (delimiter === '/') {
+          // 與真實 S3 相同:分隔符之前的直接物件放 Contents,更深的折成 CommonPrefixes。
           const prefixes = new Set<string>();
+          const direct: string[] = [];
           for (const k of keys) {
             const rest = k.slice(prefix.length);
             const idx = rest.indexOf('/');
             if (idx >= 0) prefixes.add(prefix + rest.slice(0, idx + 1));
+            else direct.push(k);
           }
-          return { CommonPrefixes: [...prefixes].map((Prefix) => ({ Prefix })) };
+          return { Contents: direct.map((Key) => ({ Key })), CommonPrefixes: [...prefixes].map((Prefix) => ({ Prefix })) };
         }
         return { Contents: keys.map((Key) => ({ Key })) };
       }

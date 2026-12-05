@@ -625,12 +625,20 @@ export async function listApps(
   bucket: string,
   tenantId: string,
 ): Promise<AppRecord[]> {
-  const list = await s3.send(
-    new ListObjectsV2Command({ Bucket: bucket, Prefix: appsPrefix(tenantId) }),
-  );
-  const keys = (list.Contents ?? [])
-    .map((o) => o.Key)
-    .filter((k): k is string => typeof k === 'string' && k.endsWith('.json'));
+  // 只列頂層的 apps/<appId>.json:Delimiter 不能省。apps/<appId>/ 底下放的是快照
+  // (Windows 快照的清單也是 .json、逐檔物件可能上萬個),遞迴列出來會把快照清單當成
+  // App 記錄(實際發生:App 列表頁直接壞掉),而且單頁 1000 筆會被快照檔案塞滿。
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const list = await s3.send(
+      new ListObjectsV2Command({ Bucket: bucket, Prefix: appsPrefix(tenantId), Delimiter: '/', ContinuationToken: token }),
+    );
+    for (const o of list.Contents ?? []) {
+      if (typeof o.Key === 'string' && o.Key.endsWith('.json')) keys.push(o.Key);
+    }
+    token = list.IsTruncated ? list.NextContinuationToken : undefined;
+  } while (token);
 
   const records = await Promise.all(
     keys.map(async (key) => {

@@ -136,9 +136,11 @@ async function scanTenant(tenantS3: S3Client, bucket: string, tenantId: string):
   };
   const base = tenantPrefix(tenantId);
   const [appKeys, jobFolders] = await Promise.all([listKeys(`${base}apps/`), listKeys(`${base}jobs/`, '/')]);
+  // 只收頂層的 apps/<appId>.json:apps/<appId>/ 底下是快照(Windows 快照清單也是 .json)。
+  const appPrefixLen = `${base}apps/`.length;
   const apps = (
     await Promise.all(
-      appKeys.filter((k) => k.endsWith('.json')).map((k) => readJson<{ id: string; name: string; defaultKnowledgeBaseIds?: string[] }>(tenantS3, bucket, k).catch(() => null)),
+      appKeys.filter((k) => k.endsWith('.json') && !k.slice(appPrefixLen).includes('/')).map((k) => readJson<{ id: string; name: string; defaultKnowledgeBaseIds?: string[] }>(tenantS3, bucket, k).catch(() => null)),
     )
   ).filter((a): a is NonNullable<typeof a> => a !== null);
   // 並發讀 job.json(分批,避免一次開太多連線)。
