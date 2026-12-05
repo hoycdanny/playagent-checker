@@ -66,6 +66,8 @@ import {
   writeVerdict,
   type Backend,
   type VerdictRecord,
+  type JobSnapshotPlan,
+  type JobRecord,
 } from './tasks.js';
 import { writeStatus, readStatus, isTerminal, type TaskState } from './status.js';
 import { ACCEPTANCE_STANDARD_TAG } from './report/acceptance.js';
@@ -143,7 +145,17 @@ import {
   deleteAppCredential,
   isValidCredentialKey,
 } from './appCredentialsStore.js';
-import { listAppSnapshots, deleteAppSnapshot, getAppSnapshotDetail } from './snapshots.js';
+import {
+  listSnapshotRecords,
+  getSnapshotRecord,
+  getSnapshotDetail,
+  updateSnapshotRecord,
+  deleteSnapshotRecord,
+  planSnapshot,
+  snapshotPlatformOf,
+  SnapshotPlanError,
+  SNAPSHOT_ID_RE,
+} from './snapshots.js';
 import {
   registerDevice,
   listDevices,
@@ -1340,41 +1352,42 @@ export async function handleRequest(
           return json(405, { error: 'method not allowed' });
         }
 
-        // 動態路由:App 的 per-app 快照(Android 容器的「可測起點」)。
-        //   GET    /apps/{id}/snapshots          → { items: [...] }
-        //   DELETE /apps/{id}/snapshots?name=…   刪一份
-        //
-        // 快照裡是一份已安裝、而且走過登入／新手教學的 Redroid /data。它存在的理由不是
-        // 省安裝時間(實測 APK 下載加安裝只佔前置的 10 秒),而是省掉 AI 每次重走
-        // 「啟動器 → 更新 → 登入 → 新手教學」的幾十步 VLM 呼叫。
-        // 建立與還原在主機端(engine/emulator/run.sh);這裡只讓使用者看得到、刪得掉。
-        const snapMatch = /^\/apps\/([^/]+)\/snapshots$/.exec(req.path);
+        // 動態路由:App 的快照(具名、可多份的「可測起點」;見 snapshots.ts)。
+        //   GET    /apps/{id}/snapshots               → { items: SnapshotRecord[] }
+        //   GET    /apps/{id}/snapshots/{snapId}      → { item, detail }(內容摘要:位置、登錄、cookie 名稱…)
+        //   PUT    /apps/{id}/snapshots/{snapId}      body { name?, notes?, webVersion? } → { item }(只改有給的欄位)
+        //   DELETE /apps/{id}/snapshots/{snapId}      → { items }
+        // 建立與還原在主機端 / runner;這裡讓使用者看得到、改得了名、刪得掉。
+        const snapMatch = /^\/apps\/([^/]+)\/snapshots(?:\/([^/]+))?$/.exec(req.path);
         if (snapMatch) {
           const appId = snapMatch[1]!;
-          // appId 直接拼進 S3 前綴,先驗形狀(擋掉 `..` 之類)。
+          const snapId = snapMatch[2];
+          // appId / snapId 直接拼進 S3 key,先驗形狀(擋掉 `..` 之類)。
           if (!APP_ID_RE.test(appId)) return json(400, { error: 'appId 格式不正確' });
-          // 扮租戶角色:快照含測試帳號的登入 token(shared_prefs),與 App 憑證同級。
+          if (snapId !== undefined && !SNAPSHOT_ID_RE.test(snapId)) return json(400, { error: '快照 id 格式不正確' });
+          // 扮租戶角色:快照含測試帳號的登入 token,與 App 憑證同級。
           const snapS3 = await deps.getTenantS3(tenant.tenantId);
+          if (!snapId) {
+            if (req.method !== 'GET') return json(405, { error: 'method not allowed' });
+            return json(200, { items: await listSnapshotRecords(snapS3, deps.bucket, tenant.tenantId, appId) });
+          }
           if (req.method === 'GET') {
-            //   GET /apps/{id}/snapshots?name=…  一份快照的內容摘要(位置、登錄、啟動目標、建立任務)
-            const detailName = (req.query?.['name'] ?? '').trim();
-            if (detailName) {
-              const detail = await getAppSnapshotDetail(snapS3, deps.bucket, tenant.tenantId, appId, detailName);
-              if (!detail) return json(404, { error: '找不到這份快照' });
-              return json(200, { detail });
-            }
-            const items = await listAppSnapshots(snapS3, deps.bucket, tenant.tenantId, appId);
-            return json(200, { items });
+            const item = await getSnapshotRecord(snapS3, deps.bucket, tenant.tenantId, appId, snapId);
+            if (!item) return json(404, { error: '找不到這份快照' });
+            const detail = await getSnapshotDetail(snapS3, deps.bucket, tenant.tenantId, appId, snapId);
+            return json(200, { item, detail });
+          }
+          if (req.method === 'PUT' || req.method === 'PATCH') {
+            const body = (req.body ?? {}) as { name?: unknown; notes?: unknown; webVersion?: unknown };
+            const r = await updateSnapshotRecord(snapS3, deps.bucket, tenant.tenantId, appId, snapId, body);
+            if (r === 'invalid') return json(400, { error: '名稱 1~80 字;備註最多 500 字;網頁版本最多 80 字' });
+            if (!r) return json(404, { error: '找不到這份快照' });
+            return json(200, { item: r });
           }
           if (req.method === 'DELETE') {
-            const name = (req.query?.['name'] ?? '').trim();
-            if (!name) return json(400, { error: 'name 為必填' });
-            // 認不出形狀就拒絕:這個值來自 URL,不驗的話能用它刪掉該 App 前綴下的
-            // 任何物件(包括 App 自己的 metadata)。
-            const ok = await deleteAppSnapshot(snapS3, deps.bucket, tenant.tenantId, appId, name);
-            if (!ok) return json(400, { error: '不是合法的快照名稱' });
-            const items = await listAppSnapshots(snapS3, deps.bucket, tenant.tenantId, appId);
-            return json(200, { items });
+            const ok = await deleteSnapshotRecord(snapS3, deps.bucket, tenant.tenantId, appId, snapId);
+            if (!ok) return json(404, { error: '找不到這份快照' });
+            return json(200, { items: await listSnapshotRecords(snapS3, deps.bucket, tenant.tenantId, appId) });
           }
           return json(405, { error: 'method not allowed' });
         }
@@ -2035,6 +2048,37 @@ export async function handleRequest(
           if (typeof enabled !== 'boolean') return json(400, { error: 'enabled 必須是 true 或 false' });
           return json(200, await writeTakeoverState(s3, deps.bucket, tenant.tenantId, jobId, enabled, tenant.email ?? undefined));
         }
+        // ── 手動建立快照:測試人員操作完(例如登入 Google)按「存成快照」──
+        //   POST /tasks/{id}/snapshot   body { name?, notes?, webVersion? }
+        // 寫 snapshot-request.json;runner 看到就結束迴圈,主機 / runner 依 job.json 的計畫存檔。
+        const snapReqMatch = req.method === 'POST' && /^\/tasks\/([^/]+)\/snapshot$/.exec(req.path);
+        if (snapReqMatch) {
+          const jobId = snapReqMatch[1]!;
+          if (!isValidJobId(jobId)) return json(400, { error: 'jobId 格式不正確' });
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          const job = await readJsonObject<JobRecord>(s3, deps.bucket, `${tenantPrefix(tenant.tenantId)}jobs/${jobId}/job.json`);
+          if (!job) return json(404, { error: '找不到任務' });
+          if (job.snapshot?.target?.on !== 'request') return json(400, { error: '這個任務不是「手動建立快照」模式' });
+          const st = await readStatus(s3, deps.bucket, tenant.tenantId, jobId);
+          if (st && isTerminal(st.status.state as TaskState)) return json(409, { error: '任務已結束,無法再存成快照' });
+          const b = (req.body ?? {}) as { name?: unknown; notes?: unknown; webVersion?: unknown };
+          const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+          const name = str(b.name, 80);
+          const body = {
+            ...(name ? { name } : {}),
+            ...(str(b.notes, 500) ? { notes: str(b.notes, 500) } : {}),
+            ...(str(b.webVersion, 80) ? { webVersion: str(b.webVersion, 80) } : {}),
+            by: tenant.email ?? '',
+            at: new Date().toISOString(),
+          };
+          await s3.send(new PutObjectCommand({
+            Bucket: deps.bucket,
+            Key: `${tenantPrefix(tenant.tenantId)}jobs/${jobId}/snapshot-request.json`,
+            Body: JSON.stringify(body),
+            ContentType: 'application/json',
+          }));
+          return json(202, { ok: true });
+        }
         const takeoverInputMatch = req.method === 'POST' && /^\/tasks\/([^/]+)\/takeover\/input$/.exec(req.path);
         if (takeoverInputMatch) {
           const jobId = takeoverInputMatch[1]!;
@@ -2273,6 +2317,18 @@ class BadRequestError extends Error {}
  * 只取行內寫法:弱網條件是一行鍵值,不需要區塊純量。
  * 形狀把關(長度與字元)由 engine 的 sanitizeNetworkSpec 負責,這裡只負責取出來。
  */
+/**
+ * Web 任務的起始網址(與 engine/webRunner.ts 的 readCaseTarget 同一套規則:
+ * 案例 YAML 的 url: > App 的測試網址)。快照計畫用它決定「同一個網站」。
+ */
+export function webTargetUrl(yaml: string, identifier?: string): string | undefined {
+  const m = /url:\s*(\S+)/i.exec(yaml);
+  const caseUrl = m ? m[1]!.replace(/^["']|["']$/g, '') : '';
+  const raw = (identifier ?? '').trim();
+  const appUrl = raw && !/^https?:\/\//i.test(raw) ? `https://${raw}` : raw;
+  return caseUrl || appUrl || undefined;
+}
+
 export function extractCaseNetwork(yaml: string): string | undefined {
   const m = /^network:\s*(\S+)\s*$/im.exec(yaml);
   if (!m) return undefined;
@@ -2628,17 +2684,31 @@ async function handleSubmitTask(
 
   // 案例版本:明指版本就用該版本;否則用「目前使用中」的版本(舊案例自動補建基準版本)。
   // 任務以該版本的不可變內容執行,job 記下版本號,之後案例再怎麼改都能溯源。
-  let caseVersion: string | null = null;
-  if (input.caseVersion) {
-    caseVersion = input.caseVersion;
-  } else {
-    const head = await getCase(s3, deps.bucket, tenantId, input.appId, input.caseId);
-    if (!head) return json(400, { error: `找不到測試案例: ${input.caseId}` });
-    caseVersion = await ensureCaseVersion(s3, deps.bucket, tenantId, input.appId, input.caseId, head);
+  // 手動建立快照:AI 不操作、不跑案例 —— 沒選案例就用一份內建的說明當任務目標。
+  const manualSnap = !!input.snapshot?.manual;
+  if (input.snapshot && !snapshotPlatformOf(input.backend)) {
+    return json(400, { error: '這個執行環境沒有快照(只有 Android 容器、Windows 與 Web 有)' });
   }
-  const caseRecord = caseVersion
-    ? await getCaseVersion(s3, deps.bucket, tenantId, input.appId, input.caseId, caseVersion)
-    : null;
+  let caseVersion: string | null = null;
+  let caseRecord: { version: string; name: string; yaml: string } | null = null;
+  if (manualSnap && !input.caseId) {
+    caseRecord = {
+      version: '',
+      name: '手動建立快照',
+      yaml: 'name: 手動建立快照\ntask: |\n  測試人員手動操作畫面(例如登入帳號、完成新手教學),完成後存成快照。AI 不要操作。\n',
+    };
+  } else {
+    if (input.caseVersion) {
+      caseVersion = input.caseVersion;
+    } else {
+      const head = await getCase(s3, deps.bucket, tenantId, input.appId, input.caseId);
+      if (!head) return json(400, { error: `找不到測試案例: ${input.caseId}` });
+      caseVersion = await ensureCaseVersion(s3, deps.bucket, tenantId, input.appId, input.caseId, head);
+    }
+    caseRecord = caseVersion
+      ? await getCaseVersion(s3, deps.bucket, tenantId, input.appId, input.caseId, caseVersion)
+      : null;
+  }
   if (!caseRecord) {
     return json(400, { error: input.caseVersion ? `找不到案例版本: ${input.caseVersion}` : `找不到測試案例: ${input.caseId}` });
   }
@@ -2746,9 +2816,50 @@ async function handleSubmitTask(
         uploadedAt: '',
       }]
       : [];
-  const chosenBuild =
+  let chosenBuild =
     (input.buildId ? builds.find((b) => b.artifactId === input.buildId) : undefined)
     ?? builds.find((b) => b.artifactId === appRecord?.artifactId);
+
+  // 快照計畫:從哪一份還原、存到哪一份(見 snapshots.ts 的 planSnapshot)。
+  // 選了快照就鎖定它的版本 —— 快照是用那個版本裝出來的,換版本等於在測另一個東西。
+  let snapshotPlan: JobSnapshotPlan | undefined;
+  const snapPlatform = snapshotPlatformOf(input.backend);
+  if (snapPlatform) {
+    const disp = input.display
+      ?? (input.backend === 'emulator' ? { width: 1080, height: 1920 } : input.backend === 'windows' ? { width: 1920, height: 1080 } : { width: 1280, height: 800 });
+    const webUrl = input.backend === 'web' ? webTargetUrl(caseRecord.yaml, appRecord?.identifier) : undefined;
+    try {
+      const records = input.snapshot?.id || input.snapshot?.use || input.snapshot?.save !== false
+        ? await listSnapshotRecords(s3, deps.bucket, tenantId, input.appId)
+        : [];
+      const { plan, lockArtifact } = planSnapshot({
+        tenantId,
+        appId: input.appId,
+        platform: snapPlatform,
+        display: `${disp.width}x${disp.height}`,
+        ...(chosenBuild?.artifactId ? { artifactVersion: chosenBuild.artifactId } : {}),
+        ...(chosenBuild?.label ? { buildLabel: chosenBuild.label } : {}),
+        ...(webUrl ? { url: webUrl } : {}),
+        ...(input.androidVersion ? { androidVersion: input.androidVersion } : input.backend === 'emulator' ? { androidVersion: '15' } : {}),
+        ...(input.snapshot ? { request: input.snapshot } : {}),
+        records,
+      });
+      if (lockArtifact && lockArtifact !== chosenBuild?.artifactId) {
+        const locked = builds.find((b) => b.artifactId === lockArtifact);
+        if (!locked) return json(400, { error: '這份快照對應的版本已從版本清單移除,無法使用' });
+        if (input.buildId && input.buildId !== lockArtifact) {
+          return json(400, { error: `這份快照是用版本「${locked.label || lockArtifact}」建的,不能搭配其他版本` });
+        }
+        chosenBuild = locked;
+        // 計畫裡的版本標籤要跟著換成鎖定後的那一版。
+        if (plan.target?.record) plan.target.record['buildLabel'] = locked.label;
+      }
+      snapshotPlan = plan;
+    } catch (err) {
+      if (err instanceof SnapshotPlanError) return json(400, { error: err.message });
+      throw err;
+    }
+  }
   const chosenArtifactId = chosenBuild?.artifactId ?? appRecord?.artifactId;
   // artifactVersion 就是產物 id:趨勢分析(trends.ts)以它分組做版本間回歸比較。
   const artifactVersion = chosenArtifactId ?? input.appId;
@@ -2806,6 +2917,7 @@ async function handleSubmitTask(
     { ...input, ...(resolvedKbIds.length > 0 ? { knowledgeBaseIds: resolvedKbIds } : {}) },
     artifactVersion,
     {
+      ...(snapshotPlan ? { snapshotPlan } : {}),
       ...(jobArtifactKey ? { artifactKey: jobArtifactKey } : {}),
       ...(chosenBuild?.label ? { artifactLabel: chosenBuild.label } : {}),
       ...(caseTask ? { caseTask } : {}),
@@ -2824,6 +2936,10 @@ async function handleSubmitTask(
   );
   // 知識庫引用索引(刪除防呆);失敗不擋提交。
   await addKbRefs(deps.sharedS3, deps.bucket, job.knowledgeBaseIds, { type: 'job', tenantId, jobId: job.jobId }).catch(() => {});
+  // 手動建立快照:一開始就是接管模式,AI 不操作,等測試人員自己來。
+  if (manualSnap) {
+    await writeTakeoverState(s3, deps.bucket, tenantId, job.jobId, true, submitter?.by);
+  }
   await writeStatus(s3, deps.bucket, tenantId, {
     jobId: job.jobId,
     state: 'running',

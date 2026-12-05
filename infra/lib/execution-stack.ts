@@ -122,7 +122,11 @@ export class ExecutionStack extends Stack {
     emuRole.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ['s3:DeleteObject'],
-        resources: [`${props.dataBucket.bucketArn}/tenants/*/apps/*/snap-*`],
+        // snap-*:舊版固定檔名的快照;snapshots/*/data*:具名快照的資料本體(不含記錄本身)。
+        resources: [
+          `${props.dataBucket.bucketArn}/tenants/*/apps/*/snap-*`,
+          `${props.dataBucket.bucketArn}/tenants/*/apps/*/snapshots/*/data*`,
+        ],
       }),
     );
     emuRole.addToPrincipalPolicy(
@@ -408,7 +412,11 @@ export class ExecutionStack extends Stack {
     // apps/<appId>.json,比對不到;被測遊戲就算能影響主機也刪不到別的資料)。
     glsRole.addToPolicy(new iam.PolicyStatement({
       actions: ['s3:DeleteObject'],
-      resources: [`${props.dataBucket.bucketArn}/tenants/*/apps/*/winsnap-*`],
+      // winsnap-*:舊版固定檔名;snapshots/*/data*:具名快照的資料本體(不含記錄本身)。
+      resources: [
+        `${props.dataBucket.bucketArn}/tenants/*/apps/*/winsnap-*`,
+        `${props.dataBucket.bucketArn}/tenants/*/apps/*/snapshots/*/data*`,
+      ],
     }));
     glsRole.addToPolicy(new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel'],

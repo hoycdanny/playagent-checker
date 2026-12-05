@@ -726,6 +726,56 @@ button.ws__stat:hover {
   font-size: 12px;
   word-break: break-all;
 }
+.ws__snap-kind {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ws__snap-kind--manual {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.ws__snap-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ws__snap-facts b {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+.ws__snap-notes {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--text-primary);
+}
+.ws__snap-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 560px;
+}
+.ws__snap-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.ws__snap-edit input,
+.ws__snap-edit textarea {
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
 
 /* 刪除類按鈕(憑證/版本共用) */
 .ws__remove {

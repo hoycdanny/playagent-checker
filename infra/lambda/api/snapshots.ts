@@ -1,87 +1,125 @@
-import { S3Client, ListObjectsV2Command, DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, ListObjectsV2Command, DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import type { JobSnapshot, JobSnapshotPlan } from './tasks.js';
 
 /**
- * per-app 快照(清單、內容摘要、刪除)。
+ * per-app 快照:具名、可多份、可改名的「可測起點」。
  *
- * 快照是「可測起點」,有三種:
+ * 用途有兩個,也是設計的出發點:
+ *   1. **省掉安裝 / 下載**:啟動器型 PC 遊戲每次要下載好幾 GB,Android 啟動器要再下載資源。
+ *   2. **省掉登入**:尤其是 Google 登入這種 AI 不該、也常常無法代勞的流程 —— 測試人員用
+ *      「手動建立快照」模式自己登入一次,存起來,之後的測試就從已登入的狀態開始。
  *
- * - **Android 容器**:一份已安裝、而且走過登入／新手教學的 Redroid `/data`
- *   (`snap-….tar.zst` 單一物件 + `snap-….meta.json` 摘要)。省的是 AI 每次重走
- *   「啟動器 → 更新 → 登入 → 新手教學」的幾十步 VLM 呼叫。見 docs/design/emulator-snapshot.md。
- *   主機端由 infra/lambda/engine/emulator/run.sh 建立與還原。
- * - **Windows(GameLift Streams)**:安裝程式與啟動器裝出來的檔案 + 登錄檔
- *   (`winsnap-….json` 清單 + `winsnap-…/f/` 底下逐檔的物件)。省的**就是**安裝:
- *   啟動器型的 PC 遊戲每次要下載好幾 GB。主機端由 agent/windowsSnapshot.mjs 建立與還原。
- * - **Web**:瀏覽器的 cookie、localStorage、IndexedDB(`websnap-….json` 完整狀態 +
- *   `websnap-….meta.json` 摘要)。省的是登入與教學。由 agent/webSnapshot.mjs 建立與還原。
+ * 三個平台的資料各自不同,但都用同一種「記錄」管理:
+ *   tenants/<t>/apps/<appId>/snapshots/<id>.json       記錄(名稱、備註、版本、平台、大小…)
+ *   <dataBase>.*                                          資料本體(由主機 / runner 寫)
+ *     - Android 容器:<dataBase>.tar.zst(Redroid /data)+ <dataBase>.meta.json(engine/emulator/run.sh)
+ *     - Windows:     <dataBase>.json(清單)+ <dataBase>/f/…(逐檔)(agent/windowsSnapshot.mjs)
+ *     - Web:         <dataBase>.json(cookie/localStorage/IndexedDB)+ <dataBase>.meta.json(agent/webSnapshot.mjs)
+ * 新快照的 dataBase = tenants/<t>/apps/<appId>/snapshots/<id>/data。
  *
- * 這裡只負責讓使用者看得到、刪得掉。摘要**不含任何值**(cookie / localStorage 的值就是登入 token)。
+ * 舊快照(這個設計之前,固定檔名 snap-* / winsnap-* / websnap-* 直接放在 apps/<appId>/ 底下)
+ * 在第一次列清單時自動補一筆記錄,dataBase 指向原本的位置 —— 資料不搬,不會遺失。
+ *
+ * 主機與 runner 不自己組 key:送出任務時 API 把「從哪一份還原、存到哪一份」解析好寫進
+ * job.json(JobSnapshotPlan),它們照著做。這樣「選哪一份」只有一個地方決定。
+ *
+ * 摘要**不含任何值**(cookie / localStorage 的值就是登入 token)。
  */
 
-/** Android 快照檔名的形狀(與 run.sh 的 SNAP_KEY 必須一致)。 */
+/** 舊版 Android 快照檔名(與舊 run.sh 的 SNAP_KEY 一致)。 */
 const NAME_RE = /^snap-(.+)-([0-9][0-9.]*)-([a-z0-9_]+)-(\d+)x(\d+)\.tar\.zst$/;
-/** Windows 快照清單檔名的形狀(與 agent/windowsSnapshot.mjs 的 snapBase 必須一致)。 */
+/** 舊版 Windows 快照清單檔名。 */
 const WIN_NAME_RE = /^winsnap-(.+)-win(\d{4})-(\d+)x(\d+)\.json$/;
-/** Web 快照檔名的形狀(與 agent/webSnapshot.mjs 的 webSnapBase 必須一致)。主機名只會是 [a-z0-9.-]。 */
+/** 舊版 Web 快照檔名。 */
 const WEB_NAME_RE = /^websnap-([a-z0-9.-]+)-(\d+)x(\d+)\.json$/;
 
 export type SnapshotPlatform = 'android' | 'windows' | 'web';
 
-export interface SnapshotInfo {
+/** 快照記錄(S3 上的 snapshots/<id>.json,也是 API 回給前端的形狀)。 */
+export interface SnapshotRecord {
+  id: string;
   name: string;
+  notes?: string;
   platform: SnapshotPlatform;
-  /** 這份快照是用哪個產物版本建的(job.json 的 artifactVersion)。Web 沒有產物,放空字串。 */
-  artifactVersion: string;
-  /** Android 版本;Windows 快照放 OS 版本(例 2022);Web 放空字串。 */
-  androidVersion: string;
-  arch: string;
-  /** 解析度(Android / Windows)或視埠(Web)。 */
+  /** auto:測試 pass 時自動存的(同一版本只留最新一份);manual:手動建立或使用者編輯過的。 */
+  kind: 'auto' | 'manual';
+  /** 資料本體的 key(去掉副檔名)。 */
+  dataBase: string;
+  /** 對應的 App 版本(產物 id)。Web 沒有。 */
+  artifactVersion?: string;
+  /** 版本標籤(建立時的顯示名稱;前端會再用目前的版本清單對照)。 */
+  buildLabel?: string;
+  /** Web:建立時的網址,與使用者填的網頁版本。 */
+  url?: string;
+  webVersion?: string;
+  /** 解析度(Android / Windows)或視埠(Web),例 1920x1080。 */
   display: string;
-  /** Web:快照屬於哪個網站(主機名)。 */
-  host?: string;
+  androidVersion?: string;
+  arch?: string;
   sizeBytes: number;
-  updatedAt: string;
-  /** Windows:檔案數。 */
   files?: number;
-  /** 最後一次建立 / 重存這份快照的任務(舊的 Android 快照沒有摘要,就沒有這個欄位)。 */
   jobId?: string;
-  /** 摘要裡記的建立時間(updatedAt 是 S3 物件時間,兩者通常相同)。 */
-  createdAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  /** 由舊檔名自動轉換而來。 */
+  legacy?: boolean;
 }
 
 export function appSnapshotPrefix(tenantId: string, appId: string): string {
   return `tenants/${tenantId}/apps/${appId}/`;
 }
+export function snapshotRecordKey(tenantId: string, appId: string, id: string): string {
+  return `${appSnapshotPrefix(tenantId, appId)}snapshots/${id}.json`;
+}
+export function snapshotDataBase(tenantId: string, appId: string, id: string): string {
+  return `${appSnapshotPrefix(tenantId, appId)}snapshots/${id}/data`;
+}
 
-/**
- * 解析快照檔名。認不出來回 null。
- *
- * 為什麼要小心:`artifactVersion` 本身含連字號(例如 `art-mva92xdd-s6il77`),所以不能
- * 單純用 `split('-')`。靠後面幾段(版本、架構、解析度)的形狀錨定,讓貪婪的
- * 第一組回溯到正確的邊界。`.meta.json` 摘要刻意比對不到(解析度後面緊接 `.json`)。
- */
-export function parseSnapshotName(name: string): SnapshotInfo | null {
-  const base = { name, sizeBytes: 0, updatedAt: '' };
-  const m = NAME_RE.exec(name);
-  if (m) {
-    return { ...base, platform: 'android', artifactVersion: m[1]!, androidVersion: m[2]!, arch: m[3]!, display: `${m[4]}x${m[5]}` };
-  }
-  const w = WIN_NAME_RE.exec(name);
-  if (w) {
-    return { ...base, platform: 'windows', artifactVersion: w[1]!, androidVersion: w[2]!, arch: 'x64', display: `${w[3]}x${w[4]}` };
-  }
-  const b = WEB_NAME_RE.exec(name);
-  if (b) {
-    return { ...base, platform: 'web', artifactVersion: '', androidVersion: '', arch: '', display: `${b[2]}x${b[3]}`, host: b[1]! };
-  }
+export const SNAPSHOT_ID_RE = /^(snap|legacy)-[a-z0-9-]{4,40}$/;
+
+/** 新快照 id(時間可排序)。 */
+export function newSnapshotId(now = Date.now()): string {
+  return `snap-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** 後端 → 快照平台。沒有快照的後端回 null。 */
+export function snapshotPlatformOf(backend: string): SnapshotPlatform | null {
+  if (backend === 'emulator') return 'android';
+  if (backend === 'windows') return 'windows';
+  if (backend === 'web') return 'web';
   return null;
 }
 
-/** 摘要物件的 key:Android 與 Web 是另一個小檔;Windows 的清單本身就是摘要的來源。 */
-export function snapshotMetaKey(prefix: string, info: SnapshotInfo): string {
-  if (info.platform === 'android') return `${prefix}${info.name.replace(/\.tar\.zst$/, '')}.meta.json`;
-  if (info.platform === 'web') return `${prefix}${info.name.replace(/\.json$/, '')}.meta.json`;
-  return `${prefix}${info.name}`;
+interface LegacyInfo {
+  platform: SnapshotPlatform;
+  artifactVersion: string;
+  androidVersion: string;
+  arch: string;
+  display: string;
+  host?: string;
+}
+
+/**
+ * 解析舊版快照檔名。認不出來回 null。
+ *
+ * `artifactVersion` 本身含連字號(例如 `art-mva92xdd-s6il77`),所以不能單純 split('-'):
+ * 靠後面幾段(版本、架構、解析度)的形狀錨定。`.meta.json` 刻意比對不到。
+ */
+export function parseSnapshotName(name: string): (LegacyInfo & { name: string }) | null {
+  const m = NAME_RE.exec(name);
+  if (m) return { name, platform: 'android', artifactVersion: m[1]!, androidVersion: m[2]!, arch: m[3]!, display: `${m[4]}x${m[5]}` };
+  const w = WIN_NAME_RE.exec(name);
+  if (w) return { name, platform: 'windows', artifactVersion: w[1]!, androidVersion: w[2]!, arch: 'x64', display: `${w[3]}x${w[4]}` };
+  const b = WEB_NAME_RE.exec(name);
+  if (b) return { name, platform: 'web', artifactVersion: '', androidVersion: '', arch: '', display: `${b[2]}x${b[3]}`, host: b[1]! };
+  return null;
+}
+
+/** 資料本體與摘要的 key。 */
+export function snapshotDataKeys(platform: SnapshotPlatform, dataBase: string): { main: string; meta: string } {
+  if (platform === 'android') return { main: `${dataBase}.tar.zst`, meta: `${dataBase}.meta.json` };
+  if (platform === 'windows') return { main: `${dataBase}.json`, meta: `${dataBase}.json` };
+  return { main: `${dataBase}.json`, meta: `${dataBase}.meta.json` };
 }
 
 async function readJsonObject<T>(s3: S3Client, bucket: string, key: string): Promise<T | null> {
@@ -92,20 +130,145 @@ async function readJsonObject<T>(s3: S3Client, bucket: string, key: string): Pro
     return null;
   }
 }
+async function putJson(s3: S3Client, bucket: string, key: string, body: unknown): Promise<void> {
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(body), ContentType: 'application/json' }));
+}
 
-/** agent/windowsSnapshot.mjs 寫的清單(只列這裡會用到的欄位)。 */
+/** 舊檔名 → 固定的記錄 id(同一個檔案轉幾次都是同一個 id,轉換可以重複執行)。 */
+function legacyId(name: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return `legacy-${(h >>> 0).toString(36)}${name.length.toString(36)}`;
+}
+
+/** 把 apps/<appId>/ 底下的舊快照補成記錄(已補過的跳過)。 */
+async function migrateLegacy(s3: S3Client, bucket: string, tenantId: string, appId: string, have: Set<string>): Promise<SnapshotRecord[]> {
+  const prefix = appSnapshotPrefix(tenantId, appId);
+  const res = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, Delimiter: '/' }));
+  const out: SnapshotRecord[] = [];
+  for (const o of res.Contents ?? []) {
+    const name = (o.Key ?? '').slice(prefix.length);
+    const info = parseSnapshotName(name);
+    if (!info) continue;
+    const id = legacyId(name);
+    if (have.has(id)) continue;
+    const dataBase = `${prefix}${name.replace(/\.tar\.zst$|\.json$/, '')}`;
+    const meta = await readJsonObject<{ jobId?: string; createdAt?: string; totalBytes?: number; files?: unknown[]; url?: string }>(
+      s3, bucket, snapshotDataKeys(info.platform, dataBase).meta,
+    );
+    const at = o.LastModified?.toISOString() ?? new Date().toISOString();
+    const rec: SnapshotRecord = {
+      id,
+      name: `自動 · ${info.platform === 'web' ? info.host : info.artifactVersion} · ${at.slice(0, 10)}`,
+      platform: info.platform,
+      kind: 'auto',
+      dataBase,
+      ...(info.artifactVersion ? { artifactVersion: info.artifactVersion } : {}),
+      ...(info.platform === 'web' ? { url: meta?.url ?? `https://${info.host}/` } : {}),
+      display: info.display,
+      ...(info.androidVersion ? { androidVersion: info.androidVersion } : {}),
+      ...(info.arch ? { arch: info.arch } : {}),
+      sizeBytes: info.platform === 'windows' && Number.isFinite(Number(meta?.totalBytes)) ? Number(meta!.totalBytes) : Number(o.Size ?? 0),
+      ...(info.platform === 'windows' && Array.isArray(meta?.files) ? { files: meta!.files!.length } : {}),
+      ...(meta?.jobId ? { jobId: meta.jobId } : {}),
+      createdAt: meta?.createdAt ?? at,
+      updatedAt: at,
+      legacy: true,
+    };
+    await putJson(s3, bucket, snapshotRecordKey(tenantId, appId, id), rec);
+    out.push(rec);
+  }
+  return out;
+}
+
+/** 列出某個 App 的快照記錄(新到舊)。第一次呼叫時順便轉換舊快照。 */
+export async function listSnapshotRecords(s3: S3Client, bucket: string, tenantId: string, appId: string): Promise<SnapshotRecord[]> {
+  const prefix = `${appSnapshotPrefix(tenantId, appId)}snapshots/`;
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    // Delimiter:snapshots/<id>/ 底下是資料本體(Windows 逐檔可能上萬個),只要第一層的記錄。
+    const res = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, Delimiter: '/', ContinuationToken: token }));
+    for (const o of res.Contents ?? []) if (o.Key?.endsWith('.json')) keys.push(o.Key);
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  const recs = (await Promise.all(keys.map((k) => readJsonObject<SnapshotRecord>(s3, bucket, k))))
+    .filter((r): r is SnapshotRecord => !!r && typeof r.id === 'string');
+  recs.push(...await migrateLegacy(s3, bucket, tenantId, appId, new Set(recs.map((r) => r.id))));
+  return recs.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
+export async function getSnapshotRecord(s3: S3Client, bucket: string, tenantId: string, appId: string, id: string): Promise<SnapshotRecord | null> {
+  if (!SNAPSHOT_ID_RE.test(id)) return null;
+  return readJsonObject<SnapshotRecord>(s3, bucket, snapshotRecordKey(tenantId, appId, id));
+}
+
+/**
+ * 改名 / 改備註 / 改網頁版本。
+ * 編輯過的自動快照轉成 manual:使用者既然花心思命名,就不該被下一次自動存檔覆寫。
+ */
+export async function updateSnapshotRecord(
+  s3: S3Client, bucket: string, tenantId: string, appId: string, id: string,
+  patch: { name?: unknown; notes?: unknown; webVersion?: unknown },
+): Promise<SnapshotRecord | null | 'invalid'> {
+  const rec = await getSnapshotRecord(s3, bucket, tenantId, appId, id);
+  if (!rec) return null;
+  const next: SnapshotRecord = { ...rec };
+  if (patch.name !== undefined) {
+    const name = typeof patch.name === 'string' ? patch.name.trim() : '';
+    if (!name || name.length > 80) return 'invalid';
+    next.name = name;
+  }
+  if (patch.notes !== undefined) {
+    if (typeof patch.notes !== 'string' || patch.notes.length > 500) return 'invalid';
+    const v = patch.notes.trim();
+    if (v) next.notes = v; else delete next.notes;
+  }
+  if (patch.webVersion !== undefined) {
+    if (typeof patch.webVersion !== 'string' || patch.webVersion.length > 80) return 'invalid';
+    const v = patch.webVersion.trim();
+    if (v) next.webVersion = v; else delete next.webVersion;
+  }
+  next.kind = 'manual';
+  await putJson(s3, bucket, snapshotRecordKey(tenantId, appId, id), next);
+  return next;
+}
+
+/**
+ * 刪一份快照:先刪記錄(之後的任務立刻就選不到它),再刪資料本體。
+ * 順序反過來的話,刪到一半時開始的任務會拿到一份缺檔的快照。
+ */
+export async function deleteSnapshotRecord(s3: S3Client, bucket: string, tenantId: string, appId: string, id: string): Promise<boolean> {
+  const rec = await getSnapshotRecord(s3, bucket, tenantId, appId, id);
+  if (!rec) return false;
+  // dataBase 來自我們自己寫的記錄,但還是確認它在這個 App 底下 —— 被改壞的記錄不能拿來刪別人的東西。
+  if (!rec.dataBase.startsWith(appSnapshotPrefix(tenantId, appId))) return false;
+  await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: snapshotRecordKey(tenantId, appId, id) }));
+  const keys = snapshotDataKeys(rec.platform, rec.dataBase);
+  await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: keys.main })).catch(() => {});
+  if (keys.meta !== keys.main) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: keys.meta })).catch(() => {});
+  // Windows 的逐檔物件(新快照的 snapshots/<id>/ 底下也可能有它們)。
+  let token: string | undefined;
+  do {
+    const res = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: `${rec.dataBase}/`, ContinuationToken: token }));
+    const objs = (res.Contents ?? []).map((o) => ({ Key: o.Key! }));
+    if (objs.length) await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objs, Quiet: true } }));
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  return true;
+}
+
+// ── 內容摘要 ────────────────────────────────────────────────────────────────
+
 interface WinManifest {
   createdAt?: string;
   jobId?: string;
-  artifactVersion?: string;
   launch?: { exe?: string; args?: string };
   totalBytes?: number;
   roots?: string[];
   files?: Array<{ p: string; s: number; m?: number }>;
   reg?: Array<{ key: string }>;
 }
-
-/** run.sh 寫的 Android 摘要。 */
 interface AndroidMeta {
   jobId?: string;
   createdAt?: string;
@@ -115,8 +278,6 @@ interface AndroidMeta {
   archiveBytes?: number;
   locations?: Array<{ path: string; bytes: number }>;
 }
-
-/** agent/webSnapshot.mjs 寫的 Web 摘要(summarizeWebState + 外層欄位)。 */
 interface WebMeta {
   jobId?: string;
   createdAt?: string;
@@ -130,37 +291,26 @@ interface WebMeta {
 /** 一份快照的內容摘要(快照分頁展開時看的)。各平台只填自己有的欄位。 */
 export interface SnapshotDetail {
   platform: SnapshotPlatform;
-  /** 建立(最後一次重存)這份快照的任務。 */
   jobId?: string;
   createdAt?: string;
-  /** Windows:還原後啟動什麼。 */
   launch?: { exe: string; args: string };
-  /** 依位置分組:每個位置幾個檔案、多大(Android 只有大小)。 */
   locations: Array<{ path: string; files?: number; bytes: number }>;
-  /** 登錄機碼(Windows)。 */
   registry: string[];
-  /** 最大的幾個檔案(看出大小是被什麼撐起來的)。 */
   largest: Array<{ path: string; bytes: number }>;
   totalBytes: number;
   files: number;
-  /** Android:快照裡的 App 包名、Redroid 映像、壓縮前 / 後大小。 */
   package?: string;
   image?: string;
   rawBytes?: number;
   archiveBytes?: number;
-  /** Web:起始網址與瀏覽器儲存的內容(只有名稱與數量)。 */
   url?: string;
   cookies?: WebMeta['cookies'];
   localStorage?: WebMeta['localStorage'];
   indexedDB?: WebMeta['indexedDB'];
-  /** 舊快照沒有摘要(建於摘要功能之前)。 */
   noMeta?: boolean;
 }
 
-/**
- * 純函式:把 Windows 清單整理成摘要。清單可能有上萬個檔案,不整包回傳給前端。
- * 檔案歸到「最長符合的根目錄」;找不到根目錄的(舊清單)歸到它自己的上一層。
- */
+/** 純函式:Windows 清單 → 摘要(清單可能有上萬個檔案,不整包回傳)。 */
 export function summarizeWinManifest(m: WinManifest, largestN = 15): SnapshotDetail {
   const roots = (m.roots ?? []).filter((r) => typeof r === 'string' && r);
   const lower = roots.map((r) => r.toLowerCase());
@@ -190,11 +340,8 @@ export function summarizeWinManifest(m: WinManifest, largestN = 15): SnapshotDet
     ...(m.jobId ? { jobId: m.jobId } : {}),
     ...(m.createdAt ? { createdAt: m.createdAt } : {}),
     ...(m.launch?.exe ? { launch: { exe: String(m.launch.exe), args: String(m.launch.args ?? '') } } : {}),
-    // 0 個檔案的位置(安裝過程建了又清空的資料夾)不列:它們不佔空間,只會讓表格看起來有東西。
-    locations: [...groups.entries()]
-      .map(([path, g]) => ({ path, ...g }))
-      .filter((l) => l.files > 0)
-      .sort((a, b) => b.bytes - a.bytes),
+    // 0 個檔案的位置(安裝過程建了又清空的資料夾)不列:不佔空間,只會讓表格看起來有東西。
+    locations: [...groups.entries()].map(([path, g]) => ({ path, ...g })).filter((l) => l.files > 0).sort((a, b) => b.bytes - a.bytes),
     registry: (m.reg ?? []).map((r) => String(r.key)).filter(Boolean),
     largest,
     totalBytes: Number(m.totalBytes) || files.reduce((a, f) => a + (Number(f.s) || 0), 0),
@@ -212,10 +359,7 @@ function summarizeAndroid(meta: AndroidMeta | null): SnapshotDetail {
     ...(meta.image ? { image: meta.image } : {}),
     ...(Number.isFinite(meta.rawBytes) ? { rawBytes: Number(meta.rawBytes) } : {}),
     ...(Number.isFinite(meta.archiveBytes) ? { archiveBytes: Number(meta.archiveBytes) } : {}),
-    locations: (meta.locations ?? [])
-      .filter((l) => l && typeof l.path === 'string')
-      .map((l) => ({ path: l.path, bytes: Number(l.bytes) || 0 }))
-      .sort((a, b) => b.bytes - a.bytes),
+    locations: (meta.locations ?? []).filter((l) => l && typeof l.path === 'string').map((l) => ({ path: l.path, bytes: Number(l.bytes) || 0 })).sort((a, b) => b.bytes - a.bytes),
     registry: [],
     largest: [],
     totalBytes: Number(meta.rawBytes) || 0,
@@ -241,99 +385,109 @@ function summarizeWeb(meta: WebMeta | null): SnapshotDetail {
   };
 }
 
-/** 列出某個 App 的快照(新到舊)。 */
-export async function listAppSnapshots(
-  s3: S3Client,
-  bucket: string,
-  tenantId: string,
-  appId: string,
-): Promise<SnapshotInfo[]> {
-  const prefix = appSnapshotPrefix(tenantId, appId);
-  const out: SnapshotInfo[] = [];
-  let token: string | undefined;
-  do {
-    // Delimiter:Windows 快照的逐檔物件在 winsnap-…/f/ 底下,可能有上萬個,不要整批列出來。
-    const res = await s3.send(new ListObjectsV2Command({
-      Bucket: bucket, Prefix: prefix, Delimiter: '/', ContinuationToken: token,
-    }));
-    for (const o of res.Contents ?? []) {
-      const name = (o.Key ?? '').slice(prefix.length);
-      // 跳過子路徑與上傳中的 .part(舊版 run.sh 寫暫存 key 再搬正,中斷會留下它)。
-      if (!name || name.includes('/')) continue;
-      const info = parseSnapshotName(name);
-      if (!info) continue;
-      out.push({ ...info, sizeBytes: Number(o.Size ?? 0), updatedAt: o.LastModified?.toISOString() ?? '' });
-    }
-    token = res.IsTruncated ? res.NextContinuationToken : undefined;
-  } while (token);
-  // 摘要裡才有「哪個任務建的」;Windows 的大小與檔案數也只在清單裡(清單物件本身只有幾 KB)。
-  await Promise.all(out.map(async (item) => {
-    const meta = await readJsonObject<{ jobId?: string; createdAt?: string; totalBytes?: number; files?: unknown[] }>(
-      s3, bucket, snapshotMetaKey(prefix, item),
-    );
-    if (!meta) return;
-    if (typeof meta.jobId === 'string' && meta.jobId) item.jobId = meta.jobId;
-    if (typeof meta.createdAt === 'string') item.createdAt = meta.createdAt;
-    if (item.platform === 'windows') {
-      if (Number.isFinite(Number(meta.totalBytes))) item.sizeBytes = Number(meta.totalBytes);
-      if (Array.isArray(meta.files)) item.files = meta.files.length;
-    }
-  }));
-  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+export async function getSnapshotDetail(s3: S3Client, bucket: string, tenantId: string, appId: string, id: string): Promise<SnapshotDetail | null> {
+  const rec = await getSnapshotRecord(s3, bucket, tenantId, appId, id);
+  if (!rec) return null;
+  const { meta } = snapshotDataKeys(rec.platform, rec.dataBase);
+  if (rec.platform === 'windows') {
+    const m = await readJsonObject<WinManifest>(s3, bucket, meta);
+    return m ? summarizeWinManifest(m) : { platform: 'windows', locations: [], registry: [], largest: [], totalBytes: 0, files: 0, noMeta: true };
+  }
+  if (rec.platform === 'android') return summarizeAndroid(await readJsonObject<AndroidMeta>(s3, bucket, meta));
+  return summarizeWeb(await readJsonObject<WebMeta>(s3, bucket, meta));
 }
 
-/**
- * 一份快照的內容摘要。名稱不合形狀、或快照不存在回 null(與刪除同一個理由:值來自 URL)。
- */
-export async function getAppSnapshotDetail(
-  s3: S3Client,
-  bucket: string,
-  tenantId: string,
-  appId: string,
-  name: string,
-): Promise<SnapshotDetail | null> {
-  const info = parseSnapshotName(name);
-  if (!info) return null;
-  const prefix = appSnapshotPrefix(tenantId, appId);
-  if (info.platform === 'windows') {
-    const m = await readJsonObject<WinManifest>(s3, bucket, `${prefix}${name}`);
-    return m ? summarizeWinManifest(m) : null;
-  }
-  if (info.platform === 'android') return summarizeAndroid(await readJsonObject<AndroidMeta>(s3, bucket, snapshotMetaKey(prefix, info)));
-  return summarizeWeb(await readJsonObject<WebMeta>(s3, bucket, snapshotMetaKey(prefix, info)));
-}
+// ── 送出任務時的快照計畫 ──────────────────────────────────────────────────────
+
+export class SnapshotPlanError extends Error {}
 
 /**
- * 刪一份快照。
+ * 決定這次任務「從哪一份還原、存到哪一份」。
  *
- * 只接受認得出形狀的檔名:這個值來自 URL,不驗的話就能用它刪掉該 App 前綴下的任何物件
- * (例如 `../` 或 App 自己的 metadata)。
- *
- * 先刪本體(之後的任務立刻就不會再用它),再刪摘要與 Windows 的 `winsnap-…/f/` 檔案。
- * 順序反過來的話,刪到一半時開始的任務會拿到一份缺檔的快照。
+ * 規則(與使用者確認過的):
+ *   - 指定了 id → 從那份開始。版本與解析度必須相符(版本由呼叫端依回傳的 artifactVersion 鎖定)。
+ *     pass 後只在 update=true 時存回同一份 —— 預設不存,避免手動登入好的狀態被蓋掉。
+ *   - 沒指定、use=true(舊寫法)→ 用符合版本與解析度的最新一份。
+ *   - 乾淨開始且 save 不是 false → pass 時自動存;同一版本(與解析度)只保留最新一份自動快照,
+ *     所以沿用既有那份自動快照的位置覆寫,沒有才建新的。
+ *   - manual → 建一份新的手動快照,測試人員按「存成快照」才存(可與 id 併用:從某份開始再存成新的)。
  */
-export async function deleteAppSnapshot(
-  s3: S3Client,
-  bucket: string,
-  tenantId: string,
-  appId: string,
-  name: string,
-): Promise<boolean> {
-  const info = parseSnapshotName(name);
-  if (!info) return false;
-  const prefix = appSnapshotPrefix(tenantId, appId);
-  await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: `${prefix}${name}` }));
-  if (info.platform !== 'windows') {
-    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: snapshotMetaKey(prefix, info) })).catch(() => {});
-    return true;
+export function planSnapshot(opts: {
+  tenantId: string;
+  appId: string;
+  platform: SnapshotPlatform;
+  display: string;
+  artifactVersion?: string;
+  buildLabel?: string;
+  url?: string;
+  androidVersion?: string;
+  request?: JobSnapshot;
+  records: SnapshotRecord[];
+  now?: Date;
+}): { plan: JobSnapshotPlan; lockArtifact?: string } {
+  const { tenantId, appId, platform, display, request: req = {}, records } = opts;
+  const now = opts.now ?? new Date();
+  const plan: JobSnapshotPlan = {};
+  const same = (r: SnapshotRecord) => r.platform === platform && r.display === display;
+  let restore: SnapshotRecord | undefined;
+  if (req.id) {
+    restore = records.find((r) => r.id === req.id);
+    if (!restore) throw new SnapshotPlanError('找不到選擇的快照(可能已被刪除)');
+    if (restore.platform !== platform) throw new SnapshotPlanError(`這份快照是 ${restore.platform} 的,不能用在這個執行環境`);
+    if (restore.display !== display) throw new SnapshotPlanError(`這份快照的解析度是 ${restore.display},與這次的 ${display} 不同`);
+  } else if (req.use) {
+    restore = records.find((r) => same(r) && (platform === 'web' || r.artifactVersion === opts.artifactVersion));
   }
-  const dataPrefix = `${prefix}${name.replace(/\.json$/, '')}/`;
-  let token: string | undefined;
-  do {
-    const res = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: dataPrefix, ContinuationToken: token }));
-    const keys = (res.Contents ?? []).map((o) => ({ Key: o.Key! }));
-    if (keys.length) await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }));
-    token = res.IsTruncated ? res.NextContinuationToken : undefined;
-  } while (token);
-  return true;
+  const lockArtifact = restore && platform !== 'web' ? restore.artifactVersion : undefined;
+  const artifactVersion = lockArtifact ?? opts.artifactVersion;
+  if (restore) plan.restore = { id: restore.id, dataBase: restore.dataBase, name: restore.name };
+
+  const template = (id: string, kind: 'auto' | 'manual', name: string, extra: Partial<SnapshotRecord> = {}): Record<string, unknown> => ({
+    id, name, kind, platform, display,
+    ...(artifactVersion && platform !== 'web' ? { artifactVersion } : {}),
+    ...(opts.buildLabel && platform !== 'web' ? { buildLabel: opts.buildLabel } : {}),
+    ...(platform === 'web' && opts.url ? { url: opts.url } : {}),
+    ...(opts.androidVersion && platform === 'android' ? { androidVersion: opts.androidVersion } : {}),
+    ...extra,
+  });
+  const dayLabel = now.toISOString().slice(0, 10);
+  const what = platform === 'web' ? (safeHost(opts.url) || 'web') : (opts.buildLabel || artifactVersion || '');
+
+  if (req.manual) {
+    const id = newSnapshotId(now.getTime());
+    plan.target = {
+      id, dataBase: snapshotDataBase(tenantId, appId, id), recordKey: snapshotRecordKey(tenantId, appId, id),
+      on: 'request', kind: 'manual',
+      record: template(id, 'manual', req.manual.name, {
+        ...(req.manual.notes ? { notes: req.manual.notes } : {}),
+        ...(req.manual.webVersion && platform === 'web' ? { webVersion: req.manual.webVersion } : {}),
+      }),
+    };
+    plan.manualMinutes = req.manual.minutes ?? 30;
+  } else if (restore) {
+    if (req.update) {
+      plan.target = {
+        id: restore.id, dataBase: restore.dataBase, recordKey: snapshotRecordKey(tenantId, appId, restore.id),
+        on: 'pass', kind: restore.kind,
+        // 沿用原記錄(名稱、備註、網頁版本、legacy 旗標都保留),只更新版本等環境欄位。
+        record: { ...restore, ...template(restore.id, restore.kind, restore.name) },
+      };
+    }
+  } else if (req.save !== false) {
+    const existing = records.find((r) => r.kind === 'auto' && same(r)
+      && (platform === 'web' ? safeHost(r.url) === safeHost(opts.url) : r.artifactVersion === artifactVersion));
+    const id = existing?.id ?? newSnapshotId(now.getTime());
+    plan.target = {
+      id,
+      dataBase: existing?.dataBase ?? snapshotDataBase(tenantId, appId, id),
+      recordKey: snapshotRecordKey(tenantId, appId, id),
+      on: 'pass', kind: 'auto',
+      record: template(id, 'auto', `自動 · ${what} · ${dayLabel}`, existing?.legacy ? { legacy: true } : {}),
+    };
+  }
+  return { plan, ...(lockArtifact ? { lockArtifact } : {}) };
+}
+
+function safeHost(url?: string): string {
+  try { return url ? new URL(url).hostname.toLowerCase() : ''; } catch { return ''; }
 }

@@ -14,6 +14,7 @@ import { gestureBody, LivePlayer, REPLAY_START_CURSOR, type PickPoint } from '..
 import { ClipPlayer } from '../components/tasks/ClipPlayer.tsx';
 import { getTakeover, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
 import { TakeoverScriptSave } from '../components/tasks/TakeoverScriptSave.tsx';
+import { ManualSnapshotPanel } from '../components/tasks/ManualSnapshotPanel.tsx';
 import { StepSound } from '../components/tasks/StepSound.tsx';
 import { RecordingPlayer, type PlayControl, type SeekRequest } from '../components/tasks/RecordingPlayer.tsx';
 import { DeviceLogsPanel, useDeviceLog, type LogChunk } from '../components/tasks/DeviceLogsPanel.tsx';
@@ -160,7 +161,7 @@ export default function TaskDetailPage() {
   const { t, locale } = useI18n();
   const lang = reportLang(locale);
   const { jobId } = useParams<{ jobId: string }>();
-  const { state, verdict, message, steps, meta, appId, backend, createdAt, boot, updatedAt, script, connected, loading } = useJobStream(jobId ?? null);
+  const { state, verdict, message, steps, meta, appId, backend, createdAt, boot, updatedAt, script, connected, loading, snapshotPlan } = useJobStream(jobId ?? null);
   // 停止測試:POST /tasks/{id}/cancel(runner 在目前這一步結束後停下並釋放裝置)。
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -567,6 +568,10 @@ export default function TaskDetailPage() {
           <p className="detail__triage detail__triage--error">{t('trend.triageError')}</p>
         )}
       </header>
+      {/* 手動建立快照:測試人員接管畫面操作(例如登入 Google)後按「存成快照」。放在標題下方,任何分頁都看得到。 */}
+      {jobId && snapshotPlan?.target?.on === 'request' && (
+        <ManualSnapshotPanel jobId={jobId} plan={snapshotPlan} live={isLive} {...(backend ? { backend } : {})} />
+      )}
 
       {/*
         主區依被測 App 方向換版面:

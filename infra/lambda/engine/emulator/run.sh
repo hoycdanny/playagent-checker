@@ -101,16 +101,19 @@ AV=$(jq -r '.androidVersion // "15"' /tmp/job.json 2>/dev/null || echo 15)
 # 任一維度不符就當成「沒有快照」,乾淨重裝 —— 不要試著沿用。
 APP_ID=$(jq -r '.appId // empty' /tmp/job.json)
 ART_VER=$(jq -r '.artifactVersion // empty' /tmp/job.json)
-SNAP_KEY=""
-if [ -n "$APP_ID" ] && [ -n "$ART_VER" ]; then
-  SNAP_KEY="tenants/$TENANT_ID/apps/$APP_ID/snap-$ART_VER-$AV-$(uname -m)-${RW}x${RH}.tar.zst"
-fi
-# use 預設關、save 預設開。這個不對稱是刻意的:
-#   建立快照沒有副作用(只是多存一份,而且只在 pass 時建),所以預設開著讓資產累積。
-#   使用快照會改變測試的起點 —— 跳過安裝與登入就測不到那段流程,而那可能正是某個
-#   case 的目的。所以要明確要求才用。
-SNAP_USE=$(jq -r 'if .snapshot.use == true then "1" else "0" end' /tmp/job.json 2>/dev/null || echo 0)
-SNAP_SAVE=$(jq -r 'if .snapshot.save == false then "0" else "1" end' /tmp/job.json 2>/dev/null || echo 1)
+# 快照計畫由 API 在送出任務時決定(具名快照:從哪一份還原、存到哪一份;見 api/snapshots.ts),
+# 這裡不自己組 key。.snapshot.restore.dataBase / .snapshot.target.dataBase 是去掉副檔名的 key。
+#   target.on = pass    任務 pass 時存
+#   target.on = request 手動建立快照:測試人員按「存成快照」(snapshot-request.json)才存
+RESTORE_BASE=$(jq -r '.snapshot.restore.dataBase // empty' /tmp/job.json 2>/dev/null)
+TARGET_BASE=$(jq -r '.snapshot.target.dataBase // empty' /tmp/job.json 2>/dev/null)
+TARGET_ON=$(jq -r '.snapshot.target.on // "pass"' /tmp/job.json 2>/dev/null || echo pass)
+# 只接受這個租戶、這個 App 底下的 key(job.json 被改壞也碰不到別人的資料)。
+case "$RESTORE_BASE" in "tenants/$TENANT_ID/apps/$APP_ID/"*) ;; *) RESTORE_BASE="" ;; esac
+case "$TARGET_BASE" in "tenants/$TENANT_ID/apps/$APP_ID/"*) ;; *) TARGET_BASE="" ;; esac
+SNAP_KEY=""; [ -n "$RESTORE_BASE" ] && SNAP_KEY="$RESTORE_BASE.tar.zst"
+SNAP_USE=0; [ -n "$SNAP_KEY" ] && SNAP_USE=1
+SNAP_SAVE=0; [ -n "$TARGET_BASE" ] && SNAP_SAVE=1
 # Redroid 的 /data 外掛到主機:不外掛的話資料隨容器消失,也沒辦法打包。
 # 順帶一個對實作很有用的性質:外掛之後主機的 root 能直接讀寫 Android 的私有資料,
 # 不必繞 adb(Redroid 的 adb shell 是 uid=2000,讀不到 /data/data/<pkg>)。
@@ -361,8 +364,16 @@ if [ "$ST" = "running" ] || [ -z "$ST" ]; then writestatus error "runner exited 
 #
 # 停容器再打包:Android 沒有乾淨關機就打包,寫到一半的 shared_prefs / SQLite 可能壞掉,
 # 而那正是登入狀態所在。先 sync 再 stop。
-if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ] && [ -n "$SNAP_KEY" ]; then
-  echo "snapshot: 任務 pass,開始建立快照 $SNAP_KEY"
+# 手動建立快照:只有測試人員真的按了「存成快照」才存(時間到自動結束的不存)。
+SNAP_REQ=0
+[ "$TARGET_ON" = "request" ] && aws s3 ls "s3://$BUCKET/$PREFIX/snapshot-request.json" >/dev/null 2>&1 && SNAP_REQ=1
+SNAP_OK=0
+if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ]; then
+  if [ "$TARGET_ON" != "request" ] || [ "$SNAP_REQ" = "1" ]; then SNAP_OK=1; fi
+fi
+if [ "$SNAP_OK" = "1" ]; then
+  SNAP_KEY="$TARGET_BASE.tar.zst"
+  echo "snapshot: 任務 pass(on=$TARGET_ON),開始建立快照 $SNAP_KEY"
   # 先等資源下載結束,再打包。
   #
   # 為什麼需要:save 是在任務 pass 時觸發的,而「App 能啟動」「進得去大廳」這類 case
@@ -454,6 +465,9 @@ if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ] && [ -n "$SNAP_KEY" ]; then
         > /tmp/snapmeta.json \
         && aws s3 cp /tmp/snapmeta.json "s3://$BUCKET/${SNAP_KEY%.tar.zst}.meta.json" --content-type application/json \
         || echo "snapshot: 摘要寫入失敗(不影響快照)"
+      # 快照記錄(快照分頁列的、送出任務時選的那一筆):資料存好之後才寫。
+      echo "snapshot: 記錄 $(PA_BUCKET="$BUCKET" PA_PREFIX="$PREFIX" PA_JOB="$JOB_ID" PA_DATA_REGION="$AWS_DEFAULT_REGION" \
+        PA_SNAP_SIZE="$(stat -c%s /tmp/newsnap.tar.zst)" node /opt/runner/snapshotRecord.mjs 2>&1 | tail -1)"
     else
       echo "snapshot: 上傳失敗,保留原本的快照"
     fi
@@ -462,7 +476,7 @@ if [ "$SNAP_SAVE" = "1" ] && [ "$ST" = "pass" ] && [ -n "$SNAP_KEY" ]; then
     echo "snapshot: 打包失敗,跳過"
   fi
 else
-  echo "snapshot: 不建立(save=$SNAP_SAVE state=$ST key=${SNAP_KEY:-none})"
+  echo "snapshot: 不建立(save=$SNAP_SAVE on=$TARGET_ON request=$SNAP_REQ state=$ST target=${TARGET_BASE:-none})"
 fi
 uplog
 

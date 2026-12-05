@@ -48,8 +48,8 @@ export interface JobRecord {
   maxHours?: number;
   /** 畫面解析度(Windows:GameLift Streams 虛擬螢幕;寬高偶數、總像素 ≤ 1920×1080)。 */
   display?: JobDisplay;
-  /** 模擬器 per-app /data 快照的使用方式(見 JobSnapshot)。 */
-  snapshot?: JobSnapshot;
+  /** 快照計畫:從哪一份還原、存到哪一份(API 解析好的;見 JobSnapshotPlan)。 */
+  snapshot?: JobSnapshotPlan;
   /** 被測產物的完整 S3 key(emulator userdata 據此拉 APK)。 */
   artifactKey?: string;
   /** 這次測的版本標籤(顯示用;artifactVersion 是產物 id,不好讀)。 */
@@ -109,18 +109,42 @@ export interface JobDisplay {
 }
 
 /**
- * 模擬器 per-app /data 快照(只有 emulator 後端有;詳見 docs/design/emulator-snapshot.md)。
+ * 送出任務時的快照選項(請求端)。詳見 infra/lambda/api/snapshots.ts 開頭的說明。
  *
- * 兩邊的預設不同,是刻意的:
- *   - use 預設關:從快照開始會改變測試起點 —— 跳過安裝與登入,就測不到那段流程,
- *     而那可能正是某個 case 的目的。所以要使用者明確要求。
- *   - save 預設開:建立快照沒有副作用(只在任務 pass 時建),讓資產自然累積。
- * run.sh 讀的是 `.snapshot.use == true` 與 `.snapshot.save == false`,
- * 所以欄位不存在時剛好就是這組預設。
+ * - id:從哪一份快照開始(快照分頁的那一份;選了就會鎖定它的版本)。
+ * - use:舊的寫法 —— 沒有指定 id 時,改用「符合目前版本與解析度的最新一份」。
+ * - update:從快照開始且 pass 時,把結果存回同一份(預設不存,避免手動登入好的狀態被蓋掉)。
+ * - save:乾淨安裝 pass 時要不要自動存一份(預設要;同一版本只保留最新一份自動快照)。
+ * - manual:手動建立快照模式 —— AI 不操作,由測試人員接管畫面(例如登入 Google),
+ *   按「存成快照」才存並結束任務。
  */
 export interface JobSnapshot {
+  id?: string;
   use?: boolean;
+  update?: boolean;
   save?: boolean;
+  manual?: { name: string; notes?: string; webVersion?: string; minutes?: number };
+}
+
+/**
+ * API 解析後寫進 job.json 的快照計畫(主機與 runner 只讀這份,不自己猜 key)。
+ * dataBase = 快照資料的 S3 key 去掉副檔名(Android +.tar.zst、Windows +.json 與 /f/、Web +.json)。
+ */
+export interface JobSnapshotPlan {
+  restore?: { id: string; dataBase: string; name: string };
+  target?: {
+    id: string;
+    dataBase: string;
+    /** 快照記錄的 key(主機存好資料後寫它)。 */
+    recordKey: string;
+    /** pass:任務 pass 時存;request:測試人員按下「存成快照」才存。 */
+    on: 'pass' | 'request';
+    kind: 'auto' | 'manual';
+    /** 記錄的範本(名稱、版本等);主機補上大小、時間、任務 id 後寫入。 */
+    record: Record<string, unknown>;
+  };
+  /** 手動模式的時間上限(分鐘);到了沒按存檔就結束、不存。 */
+  manualMinutes?: number;
 }
 
 /**
@@ -135,9 +159,9 @@ export interface JobSnapshot {
 export function parseSnapshot(raw: unknown, backend: Backend): JobSnapshot | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   if (backend !== 'emulator' && backend !== 'windows' && backend !== 'web') return undefined;
-  if (typeof raw !== 'object') throw new ValidationError('snapshot 必須是 { use, save } 物件');
+  if (typeof raw !== 'object') throw new ValidationError('snapshot 必須是 { id, use, update, save, manual } 物件');
   const r = raw as Record<string, unknown>;
-  const flag = (name: 'use' | 'save'): boolean | undefined => {
+  const flag = (name: 'use' | 'save' | 'update'): boolean | undefined => {
     const v = r[name];
     if (v === undefined || v === null) return undefined;
     if (typeof v !== 'boolean') throw new ValidationError(`snapshot.${name} 必須是 true/false`);
@@ -145,12 +169,37 @@ export function parseSnapshot(raw: unknown, backend: Backend): JobSnapshot | und
   };
   const use = flag('use');
   const save = flag('save');
-  if (use === undefined && save === undefined) return undefined;
+  const update = flag('update');
+  let id: string | undefined;
+  if (r['id'] !== undefined && r['id'] !== null && r['id'] !== '') {
+    if (typeof r['id'] !== 'string' || !SNAP_ID_RE.test(r['id'])) throw new ValidationError('snapshot.id 格式不正確');
+    id = r['id'];
+  }
+  let manual: JobSnapshot['manual'];
+  if (r['manual'] !== undefined && r['manual'] !== null) {
+    const m = r['manual'] as Record<string, unknown>;
+    if (typeof m !== 'object') throw new ValidationError('snapshot.manual 必須是 { name, notes, minutes } 物件');
+    const name = typeof m['name'] === 'string' ? m['name'].trim() : '';
+    if (!name) throw new ValidationError('手動建立快照需要名稱(snapshot.manual.name)');
+    if (name.length > 80) throw new ValidationError('快照名稱最多 80 字');
+    const notes = typeof m['notes'] === 'string' ? m['notes'].trim().slice(0, 500) : '';
+    const webVersion = typeof m['webVersion'] === 'string' ? m['webVersion'].trim().slice(0, 80) : '';
+    const rawMin = Number(m['minutes'] ?? 30);
+    if (!Number.isInteger(rawMin) || rawMin < 5 || rawMin > 180) throw new ValidationError('手動建立快照的時間上限必須是 5~180 分鐘');
+    manual = { name, ...(notes ? { notes } : {}), ...(webVersion ? { webVersion } : {}), minutes: rawMin };
+  }
+  if (use === undefined && save === undefined && update === undefined && !id && !manual) return undefined;
   return {
+    ...(id ? { id } : {}),
     ...(use !== undefined ? { use } : {}),
     ...(save !== undefined ? { save } : {}),
+    ...(update !== undefined ? { update } : {}),
+    ...(manual ? { manual } : {}),
   };
 }
+
+/** 快照記錄 id(snapshots.ts 的 newSnapshotId / legacy id 都符合)。 */
+export const SNAP_ID_RE = /^(snap|legacy)-[a-z0-9-]{4,40}$/;
 
 /** GameLift Streams 單一 session 總像素上限(1920×1080)。 */
 export const WINDOWS_MAX_PIXELS = 2_073_600;
@@ -310,7 +359,10 @@ export function validateSubmit(body: unknown): SubmitInput {
   const appId = b['appId'];
   const caseId = b['caseId'];
   if (typeof appId !== 'string' || appId === '') throw new ValidationError('appId 為必填');
-  if (typeof caseId !== 'string' || caseId === '') throw new ValidationError('caseId 為必填');
+  // 手動建立快照不跑測試案例(AI 不操作),所以不需要 caseId。
+  const manualSnap = !!(b['snapshot'] && typeof b['snapshot'] === 'object' && (b['snapshot'] as Record<string, unknown>)['manual']);
+  if (!manualSnap && (typeof caseId !== 'string' || caseId === '')) throw new ValidationError('caseId 為必填');
+  if (manualSnap && caseId !== undefined && caseId !== null && caseId !== '' && typeof caseId !== 'string') throw new ValidationError('caseId 格式不正確');
   const category = b['category'] === 'exploration' ? 'exploration' : 'test';
   const vlmModel = typeof b['vlmModel'] === 'string' ? b['vlmModel'] : undefined;
   const agentModel = typeof b['agentModel'] === 'string' ? b['agentModel'] : undefined;
@@ -396,7 +448,7 @@ export function validateSubmit(body: unknown): SubmitInput {
     backend: backend as Backend,
     appId,
     ...(buildId ? { buildId } : {}),
-    caseId,
+    caseId: typeof caseId === 'string' ? caseId : '',
     category,
     ...(vlmModel ? { vlmModel } : {}),
     ...(agentModel ? { agentModel } : {}),
@@ -434,7 +486,7 @@ export async function createJob(
   tenantId: string,
   input: SubmitInput,
   artifactVersion?: string,
-  extra?: { artifactKey?: string; artifactLabel?: string; caseTask?: string; network?: string; abi?: string; package?: string; platform?: string; genres?: string[]; kbSnapshot?: KbSnapshot[]; controls?: JobControls; caseVersion?: string; caseName?: string; scripted?: boolean; submittedBy?: string; submittedBySub?: string },
+  extra?: { snapshotPlan?: JobSnapshotPlan; artifactKey?: string; artifactLabel?: string; caseTask?: string; network?: string; abi?: string; package?: string; platform?: string; genres?: string[]; kbSnapshot?: KbSnapshot[]; controls?: JobControls; caseVersion?: string; caseName?: string; scripted?: boolean; submittedBy?: string; submittedBySub?: string },
 ): Promise<JobRecord> {
   const jobId = newJobId();
   const record: JobRecord = {
@@ -454,7 +506,7 @@ export async function createJob(
     ...(input.maxSegments !== undefined ? { maxSegments: input.maxSegments } : {}),
     ...(input.maxHours !== undefined ? { maxHours: input.maxHours } : {}),
     ...(input.display ? { display: input.display } : {}),
-    ...(input.snapshot ? { snapshot: input.snapshot } : {}),
+    ...(extra?.snapshotPlan && (extra.snapshotPlan.restore || extra.snapshotPlan.target) ? { snapshot: extra.snapshotPlan } : {}),
     ...(input.deviceArn ? { deviceArn: input.deviceArn } : {}),
     ...(input.deviceModel ? { deviceModel: input.deviceModel } : {}),
     ...(input.androidVersion ? { androidVersion: input.androidVersion } : {}),

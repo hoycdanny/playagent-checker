@@ -39,7 +39,11 @@ import { opFromCmd } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { createClipRecorder } from './webClipRecorder.mjs';
 import { createCostMeter, loadCostPlan } from './costMeter.mjs';
-import { webSnapBase, summarizeWebState } from './webSnapshot.mjs';
+import { summarizeWebState } from './webSnapshot.mjs';
+import { createSnapshotWatch } from './snapshotRequest.mjs';
+import { writeSnapshotRecord } from './snapshotRecord.mjs';
+/** 手動建立快照的訊號(loadSnapshotSettings 讀 job.json 後建立)。 */
+let snapWatch = { active: false, minutes: 0, requested: async () => false, expired: () => false };
 
 const START_URL = process.env.PA_URL || 'https://example.com';
 const JOB = process.env.PA_JOB;
@@ -304,18 +308,18 @@ async function main() {
   // 狀態快照(webSnapshot.mjs):use 預設關、save 預設開,與 Android / Windows 相同。
   const snap = await loadSnapshotSettings();
   let restoredSnap = null;
-  if (snap.use && snap.base) {
-    restoredSnap = await readJson(`${snap.base}.json`);
+  if (snap.restore) {
+    restoredSnap = await readJson(`${snap.restore}.json`);
     if (restoredSnap?.state) {
       await writeStatus('running', '還原瀏覽器狀態快照中(cookie、localStorage、IndexedDB)', 0);
-      console.log(`[snapshot] 還原 ${snap.base}.json(建於 ${restoredSnap.createdAt},${restoredSnap.jobId}):cookie ${restoredSnap.state.cookies?.length ?? 0}、localStorage origin ${restoredSnap.state.origins?.length ?? 0}、IndexedDB origin ${restoredSnap.idb?.length ?? 0}`);
+      console.log(`[snapshot] 還原 ${snap.restore}.json(建於 ${restoredSnap.createdAt},${restoredSnap.jobId}):cookie ${restoredSnap.state.cookies?.length ?? 0}、localStorage origin ${restoredSnap.state.origins?.length ?? 0}、IndexedDB origin ${restoredSnap.idb?.length ?? 0}`);
     } else {
-      console.log(`[snapshot] 沒有可用的快照(${snap.base}.json),從乾淨的瀏覽器開始`);
+      console.log(`[snapshot] 選擇的快照讀不到(${snap.restore}.json),從乾淨的瀏覽器開始`);
       restoredSnap = null;
     }
-  } else {
-    console.log(`[snapshot] use=${snap.use} save=${snap.save} key=${snap.base || '(無)'}`);
   }
+  console.log(`[snapshot] restore=${snap.restore || '(無)'} target=${snap.target ? `${snap.target} on=${snap.on}` : '(不存)'}`);
+  if (snapWatch.active) console.log(`[snapshot] 手動建立快照模式:AI 不操作,等測試人員按「存成快照」(上限 ${snapWatch.minutes} 分鐘)`);
   const client = await PlaywrightClient.create({
     width: VP_W || 1280, height: VP_H || 800, url: START_URL,
     ...(restoredSnap ? { storageState: restoredSnap.state, idb: restoredSnap.idb ?? [] } : {}),
@@ -547,6 +551,11 @@ async function main() {
 
   for (let i = 0; i < MAX_STEPS; i++) {
     if (await cancelRequested()) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
+    // 手動建立快照:按了「存成快照」→ pass 收尾並存檔;時間到 → 收尾、不存。
+    if (snapWatch.active) {
+      if (await snapWatch.requested()) { finalState = 'pass'; finalMsg = '測試人員已按「存成快照」:正在儲存目前的瀏覽器狀態'; break; }
+      if (snapWatch.expired()) { finalState = 'cancelled'; finalMsg = `手動建立快照已達 ${snapWatch.minutes} 分鐘上限,沒有按「存成快照」,這次不存`; break; }
+    }
     // 預算閘口:這個任務自己的花費(模型 + 執行環境 + 網路 + S3 請求 + 知識庫查詢)達上限就收尾。
     if (meter?.overBudget()) {
       finalState = 'budget_exceeded';
@@ -1072,7 +1081,9 @@ async function main() {
   await writeStatus(finalState, finalMsg, steps.length);
   // 狀態快照:只在 pass 時建立(那一刻的狀態至少是能用的)。終態已經寫好,這裡不再寫 status ——
   // 快照只是副產物,失敗或很慢都不該讓任務停在「執行中」。
-  if (snap.save && snap.base && finalState === 'pass') {
+  // 手動建立快照:只有測試人員真的按了「存成快照」才存(時間到自動結束的不存)。
+  const snapOk = snap.target && finalState === 'pass' && (snap.on !== 'request' || await snapWatch.requested(0));
+  if (snapOk) {
     try {
       const t0 = Date.now();
       const cap = await client.captureState({ log: (m) => console.log(m) });
@@ -1083,30 +1094,40 @@ async function main() {
       };
       const text = JSON.stringify(body);
       const summary = summarizeWebState(body);
-      await s3put(`${snap.base}.json`, text, 'application/json');
-      await s3put(`${snap.base}.meta.json`, JSON.stringify({
+      await s3put(`${snap.target}.json`, text, 'application/json');
+      await s3put(`${snap.target}.meta.json`, JSON.stringify({
         version: 1, kind: 'web', jobId: JOB, createdAt: body.createdAt, url: START_URL,
         viewport: body.viewport, bytes: Buffer.byteLength(text), ...summary,
       }), 'application/json');
-      console.log(`[snapshot] 已建立 ${snap.base}.json:cookie ${summary.cookies.length}、localStorage origin ${summary.localStorage.length}、IndexedDB 資料庫 ${summary.indexedDB.length}、${Math.round(Buffer.byteLength(text) / 1024)} KB,耗時 ${Date.now() - t0}ms`);
+      console.log(`[snapshot] 已建立 ${snap.target}.json:cookie ${summary.cookies.length}、localStorage origin ${summary.localStorage.length}、IndexedDB 資料庫 ${summary.indexedDB.length}、${Math.round(Buffer.byteLength(text) / 1024)} KB,耗時 ${Date.now() - t0}ms`);
+      // 快照記錄(快照分頁列的、送出任務時選的那一筆):資料存好之後才寫。
+      const rec = await writeSnapshotRecord({
+        s3, m: { GetObjectCommand, PutObjectCommand }, bucket: BUCKET, prefix: PREFIX,
+        sizeBytes: Buffer.byteLength(text), jobId: JOB,
+      });
+      console.log(`[snapshot] 記錄 ${JSON.stringify(rec)}`);
     } catch (e) {
       console.warn(`[snapshot] 建立失敗(不影響測試結果):${e?.message || e}`);
     }
-  } else if (snap.base) {
-    console.log(`[snapshot] 不建立(save=${snap.save} state=${finalState})`);
+  } else if (snap.target) {
+    console.log(`[snapshot] 不建立(on=${snap.on} state=${finalState})`);
   }
   await client.quit().catch(() => {});
 }
 
-/** job.json 的 snapshot 旗標 + 快照 key。讀不到 job.json 就當作沒有快照(use 關、save 關)。 */
+/**
+ * job.json 的快照計畫(API 送出任務時決定;見 infra/lambda/api/snapshots.ts)。
+ * 只接受這個租戶、這個 App 底下的 key(job.json 被改壞也碰不到別人的資料)。
+ * 讀不到 job.json 就當作沒有快照。
+ */
 async function loadSnapshotSettings() {
   const job = await readJson(`${PREFIX}/job.json`);
-  if (!job) return { use: false, save: false, base: null };
-  return {
-    use: job.snapshot?.use === true,
-    save: job.snapshot?.save !== false,
-    base: webSnapBase({ tenantId: process.env.PA_TENANT, appId: APP_ID || job.appId, url: START_URL, width: VP_W || 1280, height: VP_H || 800 }),
-  };
+  snapWatch = createSnapshotWatch({ s3, bucket: BUCKET, prefix: PREFIX, GetObjectCommand, job });
+  const appPrefix = `tenants/${process.env.PA_TENANT}/apps/${APP_ID || job?.appId}/`;
+  const ok = (k) => typeof k === 'string' && k.startsWith(appPrefix) && !k.includes('..');
+  const restore = ok(job?.snapshot?.restore?.dataBase) ? job.snapshot.restore.dataBase : null;
+  const target = ok(job?.snapshot?.target?.dataBase) ? job.snapshot.target.dataBase : null;
+  return { restore, target, on: job?.snapshot?.target?.on ?? 'pass' };
 }
 
 async function readJson(key) {

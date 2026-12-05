@@ -88,8 +88,15 @@ export function toScriptProgress(v: unknown): ScriptProgress | undefined {
   return { items, current: clamp(o['current'], 1), done: clamp(o['done'], 0) };
 }
 
+/** job.json 的快照計畫(只取前端要的欄位;見 infra/lambda/api/tasks.ts 的 JobSnapshotPlan)。 */
+export interface JobSnapshotPlanView {
+  restore?: { id: string; name: string };
+  target?: { id: string; on: 'pass' | 'request'; kind: 'auto' | 'manual'; record?: { name?: string; notes?: string; webVersion?: string } };
+  manualMinutes?: number;
+}
+
 export interface JobDetail {
-  job: { jobId: string; backend: string; locality: string; appId: string; caseId: string; createdAt?: string } | null;
+  job: { jobId: string; backend: string; locality: string; appId: string; caseId: string; createdAt?: string; snapshot?: JobSnapshotPlanView } | null;
   state: string;
   message?: string;
   boot?: BootProgress;
@@ -102,6 +109,8 @@ export interface JobDetail {
 }
 
 export interface JobStream {
+  /** 快照計畫(手動建立快照模式時,任務頁顯示「存成快照」)。 */
+  snapshotPlan?: JobSnapshotPlanView;
   state: string;
   /** 測試結論(與報告封面同一個值);state 只是執行結果。 */
   verdict?: VerdictInfo;
@@ -139,6 +148,7 @@ export function useJobStream(jobId: string | null): JobStream {
   const [appId, setAppId] = useState<string | undefined>();
   const [backend, setBackend] = useState<string | undefined>();
   const [createdAt, setCreatedAt] = useState<string | undefined>();
+  const [snapshotPlan, setSnapshotPlan] = useState<JobSnapshotPlanView | undefined>();
   const [boot, setBoot] = useState<BootProgress | undefined>();
   const [updatedAt, setUpdatedAt] = useState<string | undefined>();
   const [script, setScript] = useState<ScriptProgress | undefined>();
@@ -172,6 +182,7 @@ export function useJobStream(jobId: string | null): JobStream {
         if (detail.job?.appId) setAppId(detail.job.appId);
         if (detail.job?.backend) setBackend(detail.job.backend);
         if (detail.job?.createdAt) setCreatedAt(detail.job.createdAt);
+        if (detail.job?.snapshot) setSnapshotPlan(detail.job.snapshot);
         if (detail.boot) setBoot(detail.boot);
         if (detail.updatedAt) setUpdatedAt(detail.updatedAt);
         { const sp = toScriptProgress(detail.script); if (sp) setScript(sp); }
@@ -271,5 +282,5 @@ export function useJobStream(jobId: string | null): JobStream {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  return { state, message, steps, meta, appId, backend, createdAt, boot, updatedAt, ...(script ? { script } : {}), ...(verdict ? { verdict } : {}), connected, loading };
+  return { state, message, steps, meta, appId, backend, createdAt, boot, updatedAt, ...(snapshotPlan ? { snapshotPlan } : {}), ...(script ? { script } : {}), ...(verdict ? { verdict } : {}), connected, loading };
 }

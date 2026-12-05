@@ -57,6 +57,9 @@ import { createDeviceLogs } from './deviceLogs.mjs';
 import { nextDeadline } from './deadlineLease.mjs';
 import { createAgentTeam, normalizeElements, screenFromSeen, scriptSteps, VISION_ELEMENTS_NOTE } from './agentTeam.mjs';
 import { createTakeover } from './takeover.mjs';
+import { createSnapshotWatch } from './snapshotRequest.mjs';
+/** 手動建立快照的訊號(main 開頭讀 job.json 後建立;非手動模式 active=false)。 */
+let snapWatch = null;
 import { createDownloadProbe } from './downloadProbe.mjs';
 import { createScriptTracker, DEFAULT_ITEM_BUDGET } from './scriptTracker.mjs';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
@@ -857,12 +860,17 @@ async function main() {
   let maxSegments = 1;
   // 這次測試的 App 版本(產物 id):記憶腳本的操作記著錄製時的版本,遊戲改版時據此降級。
   let appVersion = '';
+  let jobMeta = null;
   try {
     const jm = JSON.parse(await (await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: `${PREFIX}/job.json` }))).Body.transformToString());
+    jobMeta = jm;
     const n = Number(jm?.maxSegments);
     if (Number.isInteger(n) && n >= 0 && n <= 50) maxSegments = n;
     if (typeof jm?.artifactVersion === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(jm.artifactVersion)) appVersion = jm.artifactVersion;
   } catch { /* 沒有就單段 */ }
+  // 手動建立快照(snapshotRequest.mjs):測試人員按「存成快照」就收尾;時間上限到了也收尾。
+  snapWatch = createSnapshotWatch({ s3, bucket: BUCKET, prefix: PREFIX, GetObjectCommand, job: jobMeta });
+  if (snapWatch.active) console.log(`[snapshot] 手動建立快照模式:AI 不操作,等測試人員按「存成快照」(上限 ${snapWatch.minutes} 分鐘)`);
   let segment = 1;
   let segStartedAt = 0; // 這一段 Device Farm 連線開始建立的時間
   let sessionInfo = null; // { projectArn, appArn, deviceArn, prefer32bit }:長時模式換新連線用
@@ -1803,6 +1811,11 @@ async function main() {
     curStep = i;
     // 取消旗標檢查。
     if (await cancelRequested()) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
+    // 手動建立快照:按了「存成快照」→ pass 收尾(主機依計畫存檔);時間到 → 收尾、不存。
+    if (snapWatch?.active) {
+      if (await snapWatch.requested()) { finalState = 'pass'; finalMsg = '測試人員已按「存成快照」:正在儲存目前的狀態'; break; }
+      if (snapWatch.expired()) { finalState = 'cancelled'; finalMsg = `手動建立快照已達 ${snapWatch.minutes} 分鐘上限,沒有按「存成快照」,這次不存`; break; }
+    }
     // 預算閘口:這個任務自己的花費(模型 + 執行環境 + 真機 + 網路 + S3 請求 + 知識庫查詢)達上限就收尾。
     if (meter?.overBudget()) {
       finalState = 'budget_exceeded';

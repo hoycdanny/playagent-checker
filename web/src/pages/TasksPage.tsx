@@ -1,3 +1,4 @@
+import { SnapshotStart, SNAPSHOT_START_DEFAULT, snapshotRequestBody, type SnapshotStartValue } from '../components/tasks/SnapshotStart.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { apiGet, apiPost, apiDelete, type ListResponse, type CloudDevice } from '../api/client.ts';
 import { usePagedList } from '../api/usePagedList.ts';
@@ -198,11 +199,10 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   const [emuScreen, setEmuScreen] = useState({ width: 1080, height: 1920 });
   // 模擬器:從這個 App 的 /data 快照開始(已安裝、已登入)。預設關 —— 從快照起跑會
   // 跳過安裝與登入,那段流程本身可能就是某個 case 要測的東西。
-  const [snapUse, setSnapUse] = useState(false);
-  // Windows:從安裝好的快照開始。預設勾:PC 遊戲最貴的是每次重新下載安裝(見上面欄位的註解)。
-  const [winSnapUse, setWinSnapUse] = useState(true);
-  // Web:從瀏覽器狀態快照開始(已登入)。預設不勾,理由同 Android。
-  const [webSnapUse, setWebSnapUse] = useState(false);
+  // 起點與手動建立快照(SnapshotStart):各平台的預設在元件裡決定(Windows 預設用符合版本的最新一份)。
+  const [snapStart, setSnapStart] = useState<SnapshotStartValue>(SNAPSHOT_START_DEFAULT);
+  // 選了 Android / Windows 的快照 → 版本鎖成那份快照的版本(下拉停用)。
+  const [buildLocked, setBuildLocked] = useState(false);
   // Device Farm:挑手機還是平板(真機池兩種都有)。這一步會過濾下面的裝置清單。
   const [formFactor, setFormFactor] = useState<FormFactor>('PHONE');
   const [vlmModel, setVlmModel] = useState('');
@@ -402,8 +402,14 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!appId || !caseId) {
+    const manualSnap = snapStart.mode === 'manual' && (backend === 'emulator' || backend === 'windows' || backend === 'web');
+    // 手動建立快照不跑測試案例(AI 不操作),所以不需要選案例;但一定要有名稱。
+    if (!appId || (!caseId && !manualSnap)) {
       setError(t('tasks.needAppCase'));
+      return;
+    }
+    if (manualSnap && !snapStart.name.trim()) {
+      setError(t('snap.nameRequired'));
       return;
     }
     setError(null);
@@ -412,7 +418,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
       await apiPost('/tasks', {
         backend,
         appId,
-        caseId,
+        ...(caseId ? { caseId } : {}),
         // agent 輸出文字的語言:提交當下的 UI 語系快照。
         locale,
         // 指定案例版本(空 = 使用中的版本)。
@@ -431,10 +437,10 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
         ...(backend === 'windows' ? { display } : {}),
         // 模擬器:Android 版本 + 螢幕尺寸(= 手機/平板版面)。
         ...(backend === 'emulator' ? { androidVersion, display: emuScreen } : {}),
-        // 模擬器:只在勾選時帶 use;save 不帶,沿用後端預設(pass 時自動更新快照)。
-        ...(backend === 'emulator' && snapUse ? { snapshot: { use: true } } : {}),
-        ...(backend === 'windows' && winSnapUse ? { snapshot: { use: true } } : {}),
-        ...(backend === 'web' && webSnapUse ? { snapshot: { use: true } } : {}),
+        // 快照:起點 / pass 後更新 / 手動建立快照(沒選 = 乾淨開始,pass 時自動存一份)。
+        ...((backend === 'emulator' || backend === 'windows' || backend === 'web') && snapshotRequestBody(snapStart)
+          ? { snapshot: snapshotRequestBody(snapStart) }
+          : {}),
         // Device Farm:機型。沒有明選裝置時才有意義 —— 有 ARN 就已經決定是哪一台了。
         ...(backend === 'devicefarm' && !deviceArn ? { formFactor } : {}),
         // Device Farm:使用者明選的真機(空 = 引擎自動挑第一台可用)。附機型/版本供顯示。
@@ -451,6 +457,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
       });
       setShowForm(false);
       setCaseId('');
+      setSnapStart(SNAPSHOT_START_DEFAULT);
+      setBuildLocked(false);
       await refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -655,7 +663,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
               {(lockedAppRecord?.builds?.length ?? 0) > 1 && (
                 <label className="tasks__field">
                   <span className="tasks__label">{t('workspace.buildPick')}</span>
-                  <select value={buildId} onChange={(e) => setBuildId(e.target.value)}>
+                  <select value={buildId} onChange={(e) => setBuildId(e.target.value)} disabled={buildLocked}>
                     <option value="">{t('workspace.buildUseActive')}</option>
                     {(lockedAppRecord?.builds ?? []).map((b) => (
                       <option key={b.artifactId} value={b.artifactId}>
@@ -749,28 +757,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                   <div className="tasks__field">
                     <DisplaySelect value={display} onChange={setDisplay} labelClass="tasks__label" hintClass="tasks__field-hint" />
                   </div>
-                  {/* Windows 快照:安裝好的遊戲檔案 + 登錄檔。啟動器型的 PC 遊戲每次要下載好幾 GB,
-                      所以這裡預設勾選(Android 預設不勾:那邊省的是步數,不是安裝)。
-                      沒有快照時主機自動走完整安裝,勾了也不會失敗。 */}
-                  <div className="tform__snap">
-                    <label className="tasks__check">
-                      <input type="checkbox" checked={winSnapUse} onChange={(e) => setWinSnapUse(e.target.checked)} />
-                      <span className="tasks__label">{t('tasks.snapUseWin')}</span>
-                    </label>
-                    <span className="tasks__field-hint">{t('tasks.snapUseWinHint')}</span>
-                  </div>
                 </>
-              )}
-              {/* Web 狀態快照:cookie / localStorage / IndexedDB。預設不勾(與 Android 同理):
-                  從快照起跑會跳過登入與教學,那段流程本身可能就是要測的東西。 */}
-              {backend === 'web' && (
-                <div className="tform__snap">
-                  <label className="tasks__check">
-                    <input type="checkbox" checked={webSnapUse} onChange={(e) => setWebSnapUse(e.target.checked)} />
-                    <span className="tasks__label">{t('tasks.snapUseWeb')}</span>
-                  </label>
-                  <span className="tasks__field-hint">{t('tasks.snapUseWebHint')}</span>
-                </div>
               )}
               {/* 模擬器:大量測系統穩定度時逐一換 Android 版本;平板版面靠螢幕尺寸。 */}
               {backend === 'emulator' && (
@@ -781,20 +768,6 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                   <label className="tasks__field">
                     <EmulatorScreenSelect value={emuScreen} onChange={setEmuScreen} labelClass="tasks__label" hintClass="tasks__field-hint" />
                   </label>
-                  {/* 從快照開始:省掉 AI 每次重走「啟動器 → 更新 → 登入 → 新手教學」。
-                      快照與 Android 版本、架構、解析度、產物版本綁死,任一不符就自動
-                      走乾淨安裝,所以勾了也不會拿到不相容的狀態。
-
-                      刻意「不」用 .tasks__field:那個 class 代表「在哪裡跑」那一列的一欄,
-                      而那一列最多放四欄(flex-basis 200px),第五欄會掉行。這個選項改成
-                      獨占一列,與底下的環境說明同一種處理。 */}
-                  <div className="tform__snap">
-                    <label className="tasks__check">
-                      <input type="checkbox" checked={snapUse} onChange={(e) => setSnapUse(e.target.checked)} />
-                      <span className="tasks__label">{t('tasks.snapUse')}</span>
-                    </label>
-                    <span className="tasks__field-hint">{t('tasks.snapUseHint')}</span>
-                  </div>
                 </>
               )}
 
@@ -809,6 +782,20 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                   <span className="tasks__field-hint">{t('tasks.runDurationHint')}</span>
                   {maxSegments !== '1' && <span className="tasks__field-hint" role="note">{t('tasks.runLongNote')}</span>}
                 </label>
+              )}
+              {/* 快照:起點(乾淨開始 / 某一份快照)與「手動建立快照」模式。見 components/tasks/SnapshotStart.tsx。 */}
+              {(backend === 'emulator' || backend === 'windows' || backend === 'web') && appId && (
+                <SnapshotStart
+                  appId={appId}
+                  backend={backend}
+                  display={backend === 'windows' ? `${display.width}x${display.height}` : backend === 'emulator' ? `${emuScreen.width}x${emuScreen.height}` : '1280x800'}
+                  builds={(apps.find((a) => a.id === appId)?.builds) ?? []}
+                  buildId={buildId}
+                  {...(apps.find((a) => a.id === appId)?.artifactId ? { activeArtifactId: apps.find((a) => a.id === appId)!.artifactId! } : {})}
+                  value={snapStart}
+                  onChange={setSnapStart}
+                  onLockBuild={(id) => { setBuildId(id); setBuildLocked(!!id); }}
+                />
               )}
               {/* 所選環境的適用情境與限制:橫跨整排放在欄位底下,長句子才讀得順,
                   也不會把同一列的欄位撐開。 */}

@@ -687,6 +687,38 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+/* 快照:起點 + 手動建立快照(SnapshotStart)。同樣獨占一列。 */
+.tform__snapstart {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.tform__snapmode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.tform__snapinfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.tform__snapinfo b {
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+.tform__snapnotes {
+  flex: 1 1 100%;
+  white-space: pre-wrap;
+}
+
 /* 核選方塊:方塊包在 label 裡,就不是 .tasks__field 的直接子元素,
    不會被上面 `.tform .tasks__field > input { width: 100% }` 撐成整欄寬。 */
 .tasks__check {

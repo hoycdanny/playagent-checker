@@ -1,0 +1,51 @@
+/* 任務頁:手動建立快照(ManualSnapshotPanel)。自帶樣式:任務頁不一定載入應用頁的 CSS。 */
+.manualsnap {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.manualsnap__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.manualsnap__muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.manualsnap__ok {
+  margin: 0;
+  color: var(--brand);
+  font-weight: 600;
+}
+.manualsnap__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 560px;
+}
+.manualsnap__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.manualsnap__form input,
+.manualsnap__form textarea {
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.manualsnap > .btn {
+  align-self: flex-start;
+}

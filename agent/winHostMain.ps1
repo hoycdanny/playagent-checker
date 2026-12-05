@@ -80,24 +80,25 @@ try {
 Add-Type -AssemblyName System.Windows.Forms
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
-# ── 快照設定 ─────────────────────────────────────────────────────────────
-# use 預設關、save 預設開(與 Android 同一個不對稱,理由見 docs/design/emulator-snapshot.md):
-# 從快照起跑會跳過安裝,那段流程本身可能就是某個 case 要測的東西,所以要明確要求才用。
-$snapUse = $false; $snapSave = $true
-if ($job -and $job.snapshot) {
-  if ($job.snapshot.use -eq $true) { $snapUse = $true }
-  if ($job.snapshot.save -eq $false) { $snapSave = $false }
-}
-$snapBase = ''
+# ── 快照計畫 ─────────────────────────────────────────────────────────────
+# API 在送出任務時決定「從哪一份還原、存到哪一份」(具名快照;見 infra/lambda/api/snapshots.ts),
+# 寫在 job.json 的 snapshot.restore / snapshot.target。這裡不自己組 key。
+#   target.on = pass    任務 pass(或自動快照時遊戲本體跑起來過)時存
+#   target.on = request 手動建立快照:測試人員按「存成快照」才存
 $artVer = if ($job) { [string]$job.artifactVersion } else { '' }
 $appId = if ($job -and $job.appId) { [string]$job.appId } else { [string]$env:PA_APP }
-$idOk = { param($s) $s -match '^[A-Za-z0-9_-]{1,120}$' }
-if ((& $idOk $env:PA_TENANT) -and (& $idOk $appId) -and (& $idOk $artVer)) {
-  $snapBase = "tenants/$($env:PA_TENANT)/apps/$appId/winsnap-$artVer-win2022-$($scr.Width)x$($scr.Height)"
-}
-$env:PA_SNAP_BASE = $snapBase
+$appPrefix = "tenants/$($env:PA_TENANT)/apps/$appId/"
+# 只接受這個租戶、這個 App 底下的 key(job.json 被改壞也碰不到別人的資料)。
+$inApp = { param($k) $k -and ([string]$k).StartsWith($appPrefix) -and ([string]$k) -notmatch '\.\.' }
+$restoreBase = if ($job -and $job.snapshot -and $job.snapshot.restore -and (& $inApp $job.snapshot.restore.dataBase)) { [string]$job.snapshot.restore.dataBase } else { '' }
+$target = if ($job -and $job.snapshot -and $job.snapshot.target -and (& $inApp $job.snapshot.target.dataBase)) { $job.snapshot.target } else { $null }
+$snapUse = [bool]$restoreBase
+$snapSave = [bool]$target
+$targetOn = if ($target) { [string]$target.on } else { '' }
+$snapBase = $restoreBase
+$env:PA_SNAP_BASE = $restoreBase
 $env:PA_SNAP_ARTIFACT = $artVer
-Log "snapshot: use=$snapUse save=$snapSave key=$snapBase" 'I' 'snapshot'
+Log "snapshot: restore=$restoreBase target=$(if ($target) { "$($target.dataBase) on=$targetOn kind=$($target.kind)" } else { '(不存)' })" 'I' 'snapshot'
 
 # 3) 遊戲:快照還原,或從 artifactKey(artifacts/<id>/,裡面是 game.exe 安裝檔或 game.zip 免安裝)安裝
 $game = $null
@@ -311,14 +312,24 @@ $procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
 })
 $gameRan = @($procs | Where-Object { $_.ProcessName -ine $launcherName -and $_.ProcessName -notmatch 'unins|setup|crash|report|helper|update|patch' })
 Log "遊戲目錄裡的程序:$(@($procs | ForEach-Object { "$($_.ProcessName)($($_.Path))" }) -join ', ')" 'I' 'snapshot'
-$shouldSave = $snapSave -and $snapBase -and -not $restored -and ($finalState -eq 'pass' -or $gameRan.Count -gt 0)
-if ($restored -and $snapSave -and $finalState -eq 'pass') {
-  # 從快照起跑又 pass:遊戲可能在這次自己更新過(啟動器的增量更新)。重存只傳有變的檔案。
-  $shouldSave = $true
-  $null = Snap 'baseline'  # 還原的東西都在 baseline 裡了 → diff 只會找到這次新增的;範圍改用清單的根目錄
+# 手動建立快照:只有測試人員真的按了「存成快照」才存(時間到自動結束的不存)。
+$snapReq = $false
+if ($targetOn -eq 'request') {
+  try { $snapReq = @(Get-S3Object -BucketName $env:PA_BUCKET -KeyPrefix "$($env:PA_PREFIX)/snapshot-request.json" -Region $region).Count -gt 0 } catch { }
+}
+$shouldSave = $false
+if ($snapSave) {
+  if ($targetOn -eq 'request') { $shouldSave = $snapReq -and $finalState -eq 'pass' }
+  elseif ($restored) { $shouldSave = $finalState -eq 'pass' }  # 從快照開始且勾了「pass 後更新這份快照」
+  else { $shouldSave = ($finalState -eq 'pass') -or ([string]$target.kind -eq 'auto' -and $gameRan.Count -gt 0) }
+}
+if ($shouldSave -and $restored) {
+  # 從快照起跑:還原的東西都在 baseline 裡了 → diff 只會找到這次新增的;範圍改用還原時的根目錄。
+  # 遊戲在這次自己更新過(啟動器的增量更新)也沒關係:重存只傳有變的檔案。
+  $null = Snap 'baseline'
 }
 if (-not $shouldSave) {
-  Log "snapshot: 不建立(save=$snapSave state=$finalState restored=$restored 遊戲本體執行過=$($gameRan.Count -gt 0))" 'I' 'snapshot'
+  Log "snapshot: 不建立(target=$(if ($target) { $target.dataBase } else { '無' }) on=$targetOn 已按存檔=$snapReq state=$finalState restored=$restored 遊戲本體執行過=$($gameRan.Count -gt 0))" 'I' 'snapshot'
 } else {
   Log "snapshot: 開始建立(state=$finalState,遊戲本體程序:$(@($gameRan | ForEach-Object ProcessName) -join ', '))" 'I' 'snapshot'
   FlushLog
@@ -347,9 +358,16 @@ if (-not $shouldSave) {
   $env:PA_SNAP_EXCLUDE = (@("$work\runner", "$work\dl", $root) -join ';')
   $env:PA_SNAP_LAUNCH_EXE = $game.FullName
   $env:PA_SNAP_LAUNCH_ARGS = $launchArgs
+  # 存到計畫指定的那一份(可能跟還原的不同:例如從 A 開始、手動存成新的 B)。
+  $env:PA_SNAP_BASE = [string]$target.dataBase
   $s = Snap 'save'
   if ($s.ok) {
-    Log "snapshot: 已建立 $snapBase.json —— $($s.files) 個檔案、$([math]::Round($s.totalBytes / 1MB)) MB(上傳 $([math]::Round($s.uploadedBytes / 1MB)) MB、沿用 $($s.reused) 個、清掉舊檔 $($s.removed) 個)、登錄 $($s.reg) 項,耗時 $($s.seconds)s" 'I' 'snapshot'
+    Log "snapshot: 已建立 $($target.dataBase).json —— $($s.files) 個檔案、$([math]::Round($s.totalBytes / 1MB)) MB(上傳 $([math]::Round($s.uploadedBytes / 1MB)) MB、沿用 $($s.reused) 個、清掉舊檔 $($s.removed) 個)、登錄 $($s.reg) 項,耗時 $($s.seconds)s" 'I' 'snapshot'
+    # 快照記錄(快照分頁列的、送出任務時選的那一筆):資料存好之後才寫。
+    $env:PA_SNAP_SIZE = [string]$s.totalBytes
+    $env:PA_SNAP_FILES = [string]$s.files
+    $rec = @(& $node "$work\runner\snapshotRecord.mjs" 2>&1 | ForEach-Object { "$_" }) | Select-Object -Last 1
+    Log "snapshot: 記錄 $rec" 'I' 'snapshot'
   } else {
     Log "snapshot: 建立失敗($($s.reason))" 'W' 'snapshot'
   }
