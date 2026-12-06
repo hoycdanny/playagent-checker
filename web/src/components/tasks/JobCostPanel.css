@@ -121,8 +121,8 @@
   border-color: #6ee7b7;
 }
 .jcost__basis.is-measured {
-  color: #1d4ed8;
-  border-color: #93c5fd;
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 45%, transparent);
 }
 .jcost__basis.is-estimated {
   color: #b45309;

@@ -76,13 +76,29 @@ export class StaticSite extends Construct {
       ? path.resolve(props.assetPath)
       : undefined;
     if (resolvedAsset && fs.existsSync(resolvedAsset)) {
-      new s3deploy.BucketDeployment(this, 'DeploySite', {
+      // 1) 以內容雜湊命名的資產(assets/*):長快取、immutable。
+      //    index.html 不在這批(exclude 的檔案也不會被 prune 刪掉)。
+      const assets = new s3deploy.BucketDeployment(this, 'DeploySite', {
         sources: [s3deploy.Source.asset(resolvedAsset)],
         destinationBucket: this.bucket,
-        distribution: this.distribution,
-        distributionPaths: ['/*'],
+        exclude: ['index.html'],
+        cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
         prune: true,
       });
+      // 2) index.html:每次都向伺服器確認。沒有 Cache-Control 時瀏覽器會自己猜快取時間,
+      //    更新後使用者可能還拿到舊的 index.html(指向舊版 JS),看不到新功能。
+      const entry = new s3deploy.BucketDeployment(this, 'DeploySiteIndex', {
+        sources: [s3deploy.Source.asset(resolvedAsset)],
+        destinationBucket: this.bucket,
+        exclude: ['*'],
+        include: ['index.html'],
+        cacheControl: [s3deploy.CacheControl.fromString('no-cache')],
+        prune: false,
+        distribution: this.distribution,
+        distributionPaths: ['/*'],
+      });
+      // 先放新資產再換 index.html,避免新 index 指到還沒上傳的 JS。
+      entry.node.addDependency(assets);
     }
 
     new CfnOutput(this, 'SiteUrl', {

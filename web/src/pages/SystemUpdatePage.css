@@ -165,9 +165,9 @@
 }
 
 .sysupd__primary {
-  background: var(--accent, #2563eb);
+  background: var(--brand);
   border-color: transparent;
-  color: #fff;
+  color: var(--brand-contrast);
 }
 
 .sysupd__danger-btn {

@@ -23,7 +23,7 @@
   padding: 0;
   cursor: pointer;
   font-size: 0.8rem;
-  color: var(--accent, #2563eb);
+  color: var(--brand);
 }
 
 .syslog__chips {
@@ -43,9 +43,9 @@
 }
 
 .syslog__chip.is-on {
-  border-color: var(--accent, #2563eb);
-  color: var(--accent, #2563eb);
-  background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
+  border-color: var(--brand);
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
 }
 
 /* 來源種類的小色點(左緣)。 */

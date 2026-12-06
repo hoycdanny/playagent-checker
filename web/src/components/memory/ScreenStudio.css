@@ -592,7 +592,7 @@
 .studio__btn--primary {
   border-color: var(--brand);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast);
 }
 .studio__btn--primary:hover:not(:disabled) {
   background: var(--brand-hover, var(--brand));

@@ -65,7 +65,7 @@
   border-radius: 8px;
   border-color: var(--brand);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast);
 }
 .ttl__btn--text {
   font-size: 12px;

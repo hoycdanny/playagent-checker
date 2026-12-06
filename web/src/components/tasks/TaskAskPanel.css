@@ -100,7 +100,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-contrast);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;

@@ -57,7 +57,7 @@
   opacity: 1;
 }
 .ws__thumb--editable:focus-within {
-  outline: 2px solid var(--accent, #4f8cff);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .ws__icon-error {

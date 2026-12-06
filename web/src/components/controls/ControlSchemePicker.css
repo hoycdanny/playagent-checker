@@ -166,6 +166,7 @@
 .ctl__card.is-on .ctl__check {
   border-color: var(--brand);
   background: var(--brand);
+  color: var(--brand-contrast);
 }
 
 /* 按鍵用途(鍵盤 / 滑鼠) */

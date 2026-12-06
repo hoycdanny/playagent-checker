@@ -33,17 +33,18 @@
   --text-primary: #16191f;
   --text-secondary: #414d5c;
   --text-tertiary: #5f6b7a;
-  --brand: #0972d3;
-  --brand-hover: #033160;
+  /* 單一強調色:AWS 橘。白底上用深一階(#c45500),文字與白字按鈕都過 WCAG AA。 */
+  --brand: #c45500;
+  --brand-hover: #9c4300;
   --brand-contrast: #ffffff;
-  --focus-ring: #0972d3;
+  --focus-ring: #c45500;
   /* 與登入頁同一道漸層(青 → 靛 → 紫);淺色底上用深一階的色才看得清 */
   --brand-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
-  --brand-soft: rgba(9, 114, 211, 0.08);
-  --accent: #ec7211;
+  --brand-soft: rgba(236, 114, 17, 0.1);
+  --accent: #c45500;
   /* 背景:淡格線 + 兩團光暈(App.css 的 .app-shell 使用) */
   --app-glow-1: rgba(255, 153, 0, 0.06);
-  --app-glow-2: rgba(9, 114, 211, 0.05);
+  --app-glow-2: rgba(236, 114, 17, 0.04);
   --app-grid: rgba(35, 47, 62, 0.035);
 
   --status-pass: #037f0c;
@@ -99,16 +100,17 @@
   --text-primary: #e9ebed;
   --text-secondary: #c6c6cd;
   --text-tertiary: #9ba7b6;
-  --brand: #539fe5;
-  --brand-hover: #89bdee;
+  /* 單一強調色:AWS 橘;橘底上一律用深色字(--brand-contrast)。 */
+  --brand: #ff9900;
+  --brand-hover: #ffb84d;
   --brand-contrast: #0f1b2a;
-  --focus-ring: #539fe5;
+  --focus-ring: #ff9900;
   /* 與登入頁同一道漸層(青 → 靛 → 紫) */
   --brand-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
-  --brand-soft: rgba(83, 159, 229, 0.14);
+  --brand-soft: rgba(255, 153, 0, 0.14);
   --accent: #ff9900;
   --app-glow-1: rgba(255, 153, 0, 0.06);
-  --app-glow-2: rgba(83, 159, 229, 0.07);
+  --app-glow-2: rgba(236, 114, 17, 0.05);
   --app-grid: rgba(233, 235, 237, 0.03);
 
   --status-pass: #29ad32;

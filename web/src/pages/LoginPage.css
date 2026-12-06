@@ -11,7 +11,7 @@
   --lg-faint: rgba(233, 235, 237, 0.46);
   --lg-line: rgba(141, 153, 168, 0.22);
   --lg-cyan: #ff9900;
-  --lg-indigo: #539fe5;
+  --lg-indigo: #ffb84d;
   --lg-purple: #ec7211;
   --lg-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
   --lg-head-grad: linear-gradient(120deg, #ffffff 0%, #ffe0b3 55%, #ff9900 100%);
@@ -688,7 +688,7 @@
   --lg-faint: rgba(22, 25, 31, 0.52);
   --lg-line: rgba(95, 107, 122, 0.22);
   --lg-cyan: #ec7211;
-  --lg-indigo: #0972d3;
+  --lg-indigo: #c45500;
   --lg-purple: #ff9900;
   --lg-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
   --lg-head-grad: linear-gradient(120deg, #232f3e 0%, #232f3e 45%, #ec7211 100%);
