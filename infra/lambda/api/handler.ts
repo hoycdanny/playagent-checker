@@ -275,6 +275,22 @@ async function listRuntimeInfra(): Promise<RuntimeInfra> {
   return data;
 }
 
+/** Windows EC2 GPU 主機映像建好了嗎(SSM /playagent/<stack>/windows-ec2-ami)。快取 5 分鐘。 */
+let winEc2Cache: { at: number; ok: boolean } | null = null;
+async function windowsEc2Available(): Promise<boolean> {
+  if (winEc2Cache && Date.now() - winEc2Cache.at < 5 * 60_000) return winEc2Cache.ok;
+  let token: string | undefined;
+  let ok = false;
+  do {
+    const r = await ssm.send(new GetParametersByPathCommand({ Path: '/playagent', Recursive: true, ...(token ? { NextToken: token } : {}) }));
+    const hit = (r.Parameters ?? []).find((p) => p.Name?.endsWith('/windows-ec2-ami'));
+    if (hit) { ok = /^ami-[0-9a-f]{8,}$/.test(hit.Value ?? ''); break; }
+    token = r.NextToken;
+  } while (token);
+  winEc2Cache = { at: Date.now(), ok };
+  return ok;
+}
+
 /** 找 Windows GameLift Streams 的 stream group id(SSM /playagent/**​/windows-gls/streamGroupId)。 */
 async function findStreamGroupId(): Promise<string | null> {
   let token: string | undefined;
@@ -534,6 +550,7 @@ const deps: ApiDeps = {
   listRuntimeInfra,
   listRunningResources,
   stopRunningResource,
+  windowsEc2Available,
   parseSheet: (grid) => parseSheetLayout({ bedrock }, grid),
   listDeviceSessions,
   // Cost Explorer 每次查詢約 US$0.01 且資料本來就有 ~24h 延遲:同一 Lambda 實例快取 10 分鐘。

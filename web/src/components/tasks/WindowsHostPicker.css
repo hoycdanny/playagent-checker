@@ -1,0 +1,20 @@
+/* Windows 執行主機選擇(送出任務表單) */
+.whp { display: flex; flex-direction: column; gap: var(--space-2); grid-column: 1 / -1; }
+.whp__rec { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: var(--radius-sm); font-size: 13px; color: var(--text-primary); }
+.whp__cards, .whp__tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-2); }
+.whp__card, .whp__tier { position: relative; display: flex; flex-direction: column; gap: 4px; padding: var(--space-3) var(--space-3) var(--space-3) 36px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
+.whp__card input, .whp__tier input { position: absolute; left: 12px; top: 15px; }
+.whp__card.is-on, .whp__tier.is-on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset; background: var(--brand-soft); }
+.whp__card.is-off { opacity: 0.65; cursor: not-allowed; }
+.whp__name { font-weight: 600; font-size: 14px; color: var(--text-primary); }
+.whp__desc { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.whp__price { font-size: 12px; font-weight: 600; color: var(--brand); }
+.whp__warn { font-size: 12px; color: var(--status-error); line-height: 1.5; }
+.whp__ec2 { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.whp__disk { display: flex; flex-direction: column; gap: 4px; }
+.whp__disk-row { display: flex; align-items: center; gap: var(--space-2); }
+.whp__disk-row input[type='range'] { flex: 1; accent-color: var(--brand); }
+.whp__disk-row input[type='number'] { width: 80px; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); }
+.whp__link { padding: 0; border: 0; background: none; color: var(--brand); font-size: 12px; cursor: pointer; }
+.whp__link:hover { text-decoration: underline; }
+.whp__total { margin: 0; font-size: 13px; color: var(--text-primary); }

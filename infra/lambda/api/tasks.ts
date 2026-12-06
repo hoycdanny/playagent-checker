@@ -6,6 +6,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
+import { normalizeWindowsEc2, type WindowsEc2Tier } from './windowsEc2Options.js';
 import { GEN_LOCALES, type GenLocale } from './genLocale.js';
 import { DeviceOptionError, parseAndroidVersion, parseFormFactor, redroidImage } from './deviceOptions.js';
 import { effectiveState, isTerminal, type TaskState } from './status.js';
@@ -46,6 +47,10 @@ export interface JobRecord {
   maxSegments?: number;
   /** 自管主機(Android 容器 / Windows)的最長執行時間(小時,1~72);到時主機自動終止。 */
   maxHours?: number;
+  /** Windows 執行主機:gamelift(預設,開機快、磁碟固定)或 ec2(GPU 主機,磁碟與 GPU 等級可選)。 */
+  windowsHost?: 'gamelift' | 'ec2';
+  /** Windows EC2 主機設定(windowsHost=ec2 才有)。 */
+  windowsEc2?: { tier: WindowsEc2Tier; diskGb: number };
   /** 畫面解析度(Windows:GameLift Streams 虛擬螢幕;寬高偶數、總像素 ≤ 1920×1080)。 */
   display?: JobDisplay;
   /** 快照計畫:從哪一份還原、存到哪一份(API 解析好的;見 JobSnapshotPlan)。 */
@@ -328,6 +333,8 @@ interface SubmitInput {
   maxSegments?: number;
   /** 自管主機最長執行時間(小時)。 */
   maxHours?: number;
+  windowsHost?: 'gamelift' | 'ec2';
+  windowsEc2?: { tier: WindowsEc2Tier; diskGb: number };
   /** Windows 畫面解析度。 */
   display?: JobDisplay;
   /** 模擬器:per-app /data 快照旗標。 */
@@ -397,6 +404,8 @@ export function validateSubmit(body: unknown): SubmitInput {
   const buildId =
     typeof rawBuild === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(rawBuild) ? rawBuild : undefined;
   const display = parseDisplay(b['display'], backend as Backend);
+  // Windows 執行主機:只有 windows 後端有意義;其他值一律當 GameLift(預設)。
+  const windowsHost = backend === 'windows' && b['windowsHost'] === 'ec2' ? ('ec2' as const) : undefined;
   const snapshot = parseSnapshot(b['snapshot'], backend as Backend);
   // Device Farm 裝置選擇(僅 devicefarm 後端有意義;其他後端即使帶了也不落 job)。
   // deviceArn 需符合 Device Farm ARN 形狀,避免注入任意值。
@@ -458,6 +467,7 @@ export function validateSubmit(body: unknown): SubmitInput {
     ...(budgetUsd !== undefined ? { budgetUsd } : {}),
     ...(maxSegments !== undefined ? { maxSegments } : {}),
     ...(maxHours !== undefined ? { maxHours } : {}),
+    ...(windowsHost === 'ec2' ? { windowsHost, windowsEc2: normalizeWindowsEc2((b['windowsEc2'] ?? {}) as { tier?: unknown; diskGb?: unknown }) } : {}),
     ...(display ? { display } : {}),
     ...(snapshot ? { snapshot } : {}),
     ...(deviceArn ? { deviceArn } : {}),
@@ -505,6 +515,7 @@ export async function createJob(
     ...(input.budgetUsd !== undefined ? { budgetUsd: input.budgetUsd } : {}),
     ...(input.maxSegments !== undefined ? { maxSegments: input.maxSegments } : {}),
     ...(input.maxHours !== undefined ? { maxHours: input.maxHours } : {}),
+    ...(input.windowsHost === 'ec2' && input.windowsEc2 ? { windowsHost: 'ec2' as const, windowsEc2: input.windowsEc2 } : {}),
     ...(input.display ? { display: input.display } : {}),
     ...(extra?.snapshotPlan && (extra.snapshotPlan.restore || extra.snapshotPlan.target) ? { snapshot: extra.snapshotPlan } : {}),
     ...(input.deviceArn ? { deviceArn: input.deviceArn } : {}),

@@ -439,6 +439,61 @@ export class ExecutionStack extends Stack {
       actions: ['ssm:GetParameters', 'ssm:GetParameter'],
       resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter${glsParamPrefix}/*`],
     }));
+    // ── Windows(EC2 GPU 主機)────────────────────────────────────────────
+    // 與 GameLift Streams 並存的第二種 Windows 執行環境:每個任務一台 EC2 GPU 主機,
+    // 磁碟大小與 GPU 等級由使用者在送出時選(啟動器型遊戲常要再下載幾十 GB,
+    // GameLift Streams 的主機磁碟固定、只剩約 12 GB)。映像由
+    // worker/windows-host/ec2/build-ami.mjs 建好後寫進 SSM(${winEc2Param})。
+    // 主機上跑的流程與 GameLift 版相同(同一份 host.ps1 + runner 這包的 winHostMain.ps1)。
+    // 權限與上面的 GameLift session 角色一致(同一份 runner、同樣讀寫任務資料與呼叫 Bedrock)。
+    const winRole = this.windowsHost.hostRole;
+    winRole.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['s3:GetObject', 's3:PutObject', 's3:ListBucket'],
+      resources: [props.dataBucket.bucketArn, `${props.dataBucket.bucketArn}/*`],
+    }));
+    winRole.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['s3:DeleteObject'],
+      resources: [
+        `${props.dataBucket.bucketArn}/tenants/*/apps/*/winsnap-*`,
+        `${props.dataBucket.bucketArn}/tenants/*/apps/*/snapshots/*/data*`,
+      ],
+    }));
+    winRole.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['bedrock:InvokeModel'],
+      resources: ['arn:aws:bedrock:*::foundation-model/*', `arn:aws:bedrock:*:${this.account}:inference-profile/*`],
+    }));
+    winRole.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['secretsmanager:GetSecretValue'],
+      resources: [`arn:aws:secretsmanager:*:${this.account}:secret:playagent/tenant/*`],
+    }));
+    // NVIDIA GRID 驅動(AWS 提供、EC2 上免授權費)與 Amazon DCV 的授權檢查(EC2 上免費,
+    // 但伺服器每次啟動會到 dcv-license.<region> 桶確認);以及建映像時讀 GameLift 版的工具套件。
+    winRole.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['s3:GetObject', 's3:ListBucket'],
+      resources: [
+        'arn:aws:s3:::ec2-windows-nvidia-drivers', 'arn:aws:s3:::ec2-windows-nvidia-drivers/*',
+        `arn:aws:s3:::dcv-license.${this.region}/*`,
+        `arn:aws:s3:::playagent-windows-gls-${this.account}-*`, `arn:aws:s3:::playagent-windows-gls-${this.account}-*/app/*`,
+      ],
+    }));
+    const winProfile = new iam.CfnInstanceProfile(this, 'WindowsHostProfile', { roles: [winRole.roleName] });
+    const winEc2Param = `/playagent/${this.stackName.replace(/-Execution$/, '')}/windows-ec2-ami`;
+    this.engineFn.addEnvironment('WINDOWS_EC2_PROFILE_ARN', winProfile.attrArn);
+    this.engineFn.addEnvironment('WINDOWS_EC2_SG_ID', this.windowsHost.securityGroup.securityGroupId);
+    this.engineFn.addEnvironment('WINDOWS_EC2_AMI_PARAM', winEc2Param);
+    this.engineFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetParameter'],
+      resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter${winEc2Param}`],
+    }));
+    this.engineFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['iam:PassRole'],
+      resources: [winRole.roleArn],
+      conditions: { StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } },
+    }));
+    new CfnOutput(this, 'WindowsEc2ProfileArn', { value: winProfile.attrArn });
+    new CfnOutput(this, 'WindowsEc2SgId', { value: this.windowsHost.securityGroup.securityGroupId });
+    new CfnOutput(this, 'WindowsEc2AmiParam', { value: winEc2Param });
+
     this.engineFn.addEnvironment('WINDOWS_GLS_ROLE_ARN', glsRole.roleArn);
     this.engineFn.addEnvironment('WINDOWS_GLS_PARAM_PREFIX', glsParamPrefix);
     new CfnOutput(this, 'WindowsGlsParamPrefix', { value: glsParamPrefix });

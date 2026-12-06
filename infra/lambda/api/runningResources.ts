@@ -11,6 +11,7 @@
  * 這個檔只放型別與純函式;AWS 呼叫在 handler.ts,路由與權限在 core.ts。
  */
 import { RUNTIME_PRICES, RUNTIME_SPECS, ec2UsdPerHour, fargateUsdPerHour, gameliftUsdPerHour } from './runtimePricing.js';
+import { WINDOWS_EC2_HOURLY } from './windowsEc2Options.js';
 
 export type ResourceKind = 'container' | 'host' | 'stream' | 'device';
 
@@ -74,6 +75,8 @@ export function containerUsdPerHour(cpu?: string, memory?: string, ephemeralGiB?
 }
 
 export function hostUsdPerHour(instanceType: string): number | null {
+  // Windows GPU 主機(g4dn / g5 / g6):Windows 時薪(磁碟大小這裡不知道,另計在任務費用裡)。
+  if (WINDOWS_EC2_HOURLY[instanceType] !== undefined) return WINDOWS_EC2_HOURLY[instanceType]!;
   return ec2UsdPerHour(instanceType, RUNTIME_SPECS.emulator.ebsGb);
 }
 

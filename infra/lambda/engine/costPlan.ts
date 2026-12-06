@@ -11,7 +11,9 @@ import {
   ec2UsdPerHour,
   fargateUsdPerHour,
   gameliftUsdPerHour,
+  HOURS_PER_MONTH,
 } from '../api/runtimePricing.js';
+import { WINDOWS_EC2_HOURLY, WINDOWS_EC2_TIERS } from '../api/windowsEc2Options.js';
 
 export type RuntimeKind = 'fargate' | 'ec2' | 'gamelift';
 
@@ -63,7 +65,7 @@ export interface CostPlan {
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
 /** 依執行環境組出執行資源的每小時費率與規格。查無單價(例:EC2 退回到沒定價的機型)→ 拋錯讓呼叫端記下。 */
-export function runtimeFor(backend: string, opts: { instanceType?: string; keepAlive?: boolean } = {}): RuntimePart & { parts: RuntimePart[] } {
+export function runtimeFor(backend: string, opts: { instanceType?: string; keepAlive?: boolean; windowsHost?: 'gamelift' | 'ec2'; diskGb?: number } = {}): RuntimePart & { parts: RuntimePart[] } {
   const fargate = (spec: { vcpu: number; memoryGb: number; ephemeralGb: number }, zh: string, en: string): RuntimePart => ({
     kind: 'fargate',
     label: { zh, en },
@@ -92,6 +94,20 @@ export function runtimeFor(backend: string, opts: { instanceType?: string; keepA
       usdPerHour: r6(rate),
       spec: `${it} + ${RUNTIME_SPECS.emulator.ebsGb} GB gp3`,
       usageTypes: [RUNTIME_PRICES.ec2Hour[it]!.usageType, RUNTIME_PRICES.ebsGp3GbMonth.usageType],
+    }]);
+  }
+  if (backend === 'windows' && opts.windowsHost === 'ec2') {
+    // Windows EC2 GPU 主機:機型時薪(含 Windows 授權)+ gp3 磁碟依 GB-月攤成小時。
+    const it = opts.instanceType ?? WINDOWS_EC2_TIERS.standard.instanceTypes[0]!;
+    const host = WINDOWS_EC2_HOURLY[it];
+    if (host === undefined) throw new Error(`Windows EC2 機型查無單價:${it}`);
+    const disk = Math.round(opts.diskGb ?? 100);
+    return combine([{
+      kind: 'ec2',
+      label: { zh: 'Windows GPU 主機(EC2)', en: 'Windows GPU host (EC2)' },
+      usdPerHour: r6(host + (disk * RUNTIME_PRICES.ebsGp3GbMonth.usd) / HOURS_PER_MONTH),
+      spec: `${it} + ${disk} GB gp3`,
+      usageTypes: [`USW2-BoxUsage:${it}`, RUNTIME_PRICES.ebsGp3GbMonth.usageType],
     }]);
   }
   if (backend === 'windows') {
@@ -146,10 +162,17 @@ export function buildCostPlan(o: {
   startedAt: Date;
   instanceType?: string;
   keepAlive?: boolean;
+  windowsHost?: 'gamelift' | 'ec2';
+  diskGb?: number;
   kbQueries?: KbQueryCost[];
   now?: Date;
 }): CostPlan {
-  const rt = runtimeFor(o.backend, { ...(o.instanceType ? { instanceType: o.instanceType } : {}), ...(o.keepAlive ? { keepAlive: true } : {}) });
+  const rt = runtimeFor(o.backend, {
+    ...(o.instanceType ? { instanceType: o.instanceType } : {}),
+    ...(o.keepAlive ? { keepAlive: true } : {}),
+    ...(o.windowsHost ? { windowsHost: o.windowsHost } : {}),
+    ...(o.diskGb ? { diskGb: o.diskGb } : {}),
+  });
   const kb = o.kbQueries ?? [];
   return {
     version: 1,

@@ -73,6 +73,17 @@ import { writeStatus, readStatus, isTerminal, effectiveState, type TaskState } f
 import { classify, isStopKind, type ResourceView, type RunningResource } from './runningResources.js';
 import { readTenantRegistry, removeTenant, upsertTenant, validateTenantName } from './tenants.js';
 import {
+  WINDOWS_EC2_DISK,
+  WINDOWS_EC2_HOURLY,
+  WINDOWS_EC2_PRICE_RETRIEVED,
+  WINDOWS_EC2_SYSTEM_GB,
+  WINDOWS_EC2_TIERS,
+  recommendDiskGb,
+  windowsEc2UsdPerHour,
+  type WindowsEc2Tier,
+} from './windowsEc2Options.js';
+import { RUNTIME_PRICES, RUNTIME_SPECS } from './runtimePricing.js';
+import {
   commitByApp,
   decide,
   parseMonthlyUsd,
@@ -314,6 +325,8 @@ export interface ApiDeps {
    * 選填;未注入時 GET /cost/resources 回空清單、停止回 501。
    */
   listRunningResources?: (opts?: { fresh?: boolean }) => Promise<{ items: RunningResource[]; errors?: string[] }>;
+  /** Windows EC2 GPU 主機的映像建好了嗎(SSM 參數存在)。選填;未注入 = 不可用。 */
+  windowsEc2Available?: () => Promise<boolean>;
   /** 停止一個執行中的資源(StopTask / TerminateInstances / TerminateStreamSession / StopRemoteAccessSession)。 */
   stopRunningResource?: (r: RunningResource) => Promise<void>;
   /** 用 LLM 判讀測試項目表的結構(欄位對應);未注入時 POST /cases/parse-sheet 回 501。 */
@@ -1324,6 +1337,49 @@ export async function handleRequest(
           loadJobCost(s3, deps.bucket, tenant.tenantId, t.jobId, { withStorage: false, deviceSessions }).catch(() => null),
         ))).filter((v): v is NonNullable<typeof v> => v !== null);
         return json(200, buildEstimate(backend, appId, views));
+      }
+
+      case 'GET /windows-ec2/options': {
+        // 送出 Windows 測試時的「執行主機」說明:兩種主機的差異、EC2 的 GPU 等級 / 磁碟範圍 / 單價,
+        // 以及這個 App 的磁碟建議(安裝檔大小 + 上一次實際用量)。
+        const appId = req.query?.['app'] ?? '';
+        const available = deps.windowsEc2Available ? await deps.windowsEc2Available().catch(() => false) : false;
+        let installerBytes: number | null = null;
+        let installerName: string | null = null;
+        let last: { usedGb?: number; full?: boolean; hostKind?: string; jobId?: string; at?: string } | null = null;
+        if (appId && APP_ID_RE.test(appId)) {
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          const app = await getApp(s3, deps.bucket, tenant.tenantId, appId).catch(() => null);
+          const artId = app?.artifactId;
+          if (artId) {
+            const { ListObjectsV2Command } = await import('@aws-sdk/client-s3');
+            const r = await s3.send(new ListObjectsV2Command({ Bucket: deps.bucket, Prefix: `${tenantPrefix(tenant.tenantId)}artifacts/${artId}/` })).catch(() => null);
+            const f = (r?.Contents ?? []).filter((o) => /\.(exe|zip)$/i.test(o.Key ?? '')).sort((a, b) => (b.Size ?? 0) - (a.Size ?? 0))[0];
+            if (f) { installerBytes = f.Size ?? null; installerName = (f.Key ?? '').split('/').pop() ?? null; }
+          }
+          last = await readJsonObject<{ usedGb?: number; full?: boolean; hostKind?: string; jobId?: string; at?: string }>(
+            s3, deps.bucket, `${tenantPrefix(tenant.tenantId)}apps/${appId}/windows-disk.json`,
+          ).catch(() => null);
+        }
+        // 上一次在 GameLift 主機上把磁碟塞滿:實際需求未知但一定比用掉的大 → 當啟動器型處理(至少 150)。
+        const lastUsed = last && typeof last.usedGb === 'number' && !last.full ? last.usedGb : null;
+        const rec = last?.full ? { diskGb: Math.max(150, recommendDiskGb(installerBytes, null).diskGb), reason: 'full' as const } : recommendDiskGb(installerBytes, lastUsed);
+        const tiers = (Object.keys(WINDOWS_EC2_TIERS) as WindowsEc2Tier[]).map((k) => ({
+          id: k,
+          ...WINDOWS_EC2_TIERS[k],
+          usdPerHourAtRecommended: Math.round(windowsEc2UsdPerHour(k, rec.diskGb) * 10000) / 10000,
+          hostUsdPerHour: WINDOWS_EC2_HOURLY[WINDOWS_EC2_TIERS[k].instanceTypes[0]!],
+        }));
+        return json(200, {
+          available,
+          tiers,
+          disk: { ...WINDOWS_EC2_DISK, systemGb: WINDOWS_EC2_SYSTEM_GB, usdPerGbMonth: RUNTIME_PRICES.ebsGp3GbMonth.usd },
+          recommend: { tier: 'standard', ...rec, ...(rec.reason === 'full' || last?.full ? { host: 'ec2' } : {}) },
+          installer: installerBytes !== null ? { bytes: installerBytes, name: installerName } : null,
+          last,
+          gamelift: { usableGb: 12, usdPerHour: RUNTIME_PRICES.gameliftStreamHour[RUNTIME_SPECS.windows.streamClass]?.usd ?? null },
+          priceRetrieved: WINDOWS_EC2_PRICE_RETRIEVED,
+        });
       }
 
       case 'GET /budgets': {
@@ -3042,6 +3098,10 @@ async function handleSubmitTask(
   submitter?: { by: string; sub: string },
 ): Promise<ApiResponse> {
   const input = validateSubmit(req.body);
+  // Windows EC2 主機:映像還沒建好就先擋(不然要等 engine 起機失敗才知道)。
+  if (input.windowsHost === 'ec2' && !(deps.windowsEc2Available ? await deps.windowsEc2Available().catch(() => false) : false)) {
+    return json(409, { error: 'Windows EC2 GPU 主機尚未啟用(管理員還沒建立主機映像),請先改用 GameLift Streams 主機', code: 'WINDOWS_EC2_UNAVAILABLE' });
+  }
   const s3 = await deps.getTenantS3(tenantId);
 
   const adminCfg = deps.modelAdmin ? await deps.modelAdmin.readConfig() : null;

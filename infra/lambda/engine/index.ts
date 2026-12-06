@@ -157,6 +157,9 @@ async function readJobMeta(
   vlmModel?: string;
   /** 提交時的 UI 語系(五選一;未設 = zh-Hant 行為)。 */
   locale?: string;
+  /** Windows 執行主機:gamelift(預設)或 ec2(可選磁碟與 GPU 等級)。 */
+  windowsHost?: 'gamelift' | 'ec2';
+  windowsEc2?: { tier?: string; diskGb?: number };
 } | null> {
   try {
     const res = await s3.send(
@@ -185,8 +188,14 @@ async function readJobMeta(
       scripted?: boolean;
       vlmModel?: string;
       locale?: string;
+      windowsHost?: string;
+      windowsEc2?: { tier?: unknown; diskGb?: unknown };
     };
     return {
+      ...(job.windowsHost === 'ec2' ? { windowsHost: 'ec2' as const } : {}),
+      ...(job.windowsEc2 && typeof job.windowsEc2 === 'object'
+        ? { windowsEc2: { ...(typeof job.windowsEc2.tier === 'string' ? { tier: job.windowsEc2.tier } : {}), ...(typeof job.windowsEc2.diskGb === 'number' ? { diskGb: job.windowsEc2.diskGb } : {}) } }
+        : {}),
       appId: job.appId ?? '',
       locality: job.locality === 'attached' ? 'attached' : 'cloud',
       ...(job.abi ? { abi: job.abi } : {}),
@@ -455,7 +464,7 @@ export async function handler(event: EngineEvent): Promise<void> {
    * 計價計畫(cost-plan.json):單價 + 預算 + 執行資源啟動時間 + 任務前的知識庫查詢費用。
    * runner 依它計量並執行預算閘口;API 依它算費用明細。寫入失敗不擋執行(只是看不到明細、不擋預算)。
    */
-  const savePlan = async (startedAt: Date, extra: { instanceType?: string; keepAlive?: boolean } = {}) => {
+  const savePlan = async (startedAt: Date, extra: { instanceType?: string; keepAlive?: boolean; windowsHost?: 'gamelift' | 'ec2'; diskGb?: number } = {}) => {
     try {
       await writeCostPlan(s3, BUCKET, event.tenantId, event.jobId, buildCostPlan({
         backend: event.backend,
@@ -618,6 +627,39 @@ export async function handler(event: EngineEvent): Promise<void> {
           jobId: event.jobId,
           state: 'error',
           message: 'Windows 測試需要先在應用頁上傳遊戲(.exe 安裝檔或 .zip)',
+          updatedAt: new Date().toISOString(),
+        });
+      } else if (meta.windowsHost === 'ec2') {
+        // Windows(EC2 GPU 主機):磁碟與 GPU 等級可選。主機開機後由映像裡的 boot.ps1 跑同一份 host.ps1。
+        const { startWindowsEc2Run } = await import('./windowsEc2Host.js');
+        const { WINDOWS_EC2_TIERS, isWindowsEc2Tier } = await import('../api/windowsEc2Options.js');
+        const startedAt = new Date();
+        const tier = isWindowsEc2Tier(meta.windowsEc2?.tier) ? meta.windowsEc2!.tier : 'standard';
+        const run = await startWindowsEc2Run(
+          {
+            tenantId: event.tenantId,
+            jobId: event.jobId,
+            appId: meta.appId,
+            bucket: BUCKET,
+            prefix: `tenants/${event.tenantId}/jobs/${event.jobId}`,
+            artifactKey: meta.artifactKey,
+            ...(meta.package ? { package: meta.package } : {}),
+            ...(resolvedVlmModel ? { vlmModel: resolvedVlmModel } : {}),
+            ...(seatModel('agent') ? { agentModel: seatModel('agent')! } : {}),
+            ...(seatModel('subagent') ? { subagentModel: seatModel('subagent')! } : {}),
+            ...(event.maxSteps && event.maxSteps > 0 ? { maxSteps: event.maxSteps } : {}),
+            ...(meta.display ? { display: meta.display } : {}),
+            maxMinutes: (meta.maxHours ?? 1) * 60,
+            tier,
+            ...(typeof meta.windowsEc2?.diskGb === 'number' ? { diskGb: meta.windowsEc2.diskGb } : {}),
+          },
+          process.env.AWS_REGION ?? 'us-west-2',
+        );
+        await savePlan(startedAt, { instanceType: run.instanceType, diskGb: run.diskGb, windowsHost: 'ec2' });
+        await writeStatus(s3, BUCKET, event.tenantId, {
+          jobId: event.jobId,
+          state: 'running',
+          message: `Windows GPU 主機(EC2 ${run.instanceType} · ${WINDOWS_EC2_TIERS[tier].gpu} · 磁碟 ${run.diskGb} GB)開機中,約 5~10 分鐘;解析度 ${run.display.width}x${run.display.height},最長 ${Math.round(run.minutes / 60 * 10) / 10} 小時`,
           updatedAt: new Date().toISOString(),
         });
       } else {

@@ -7,6 +7,7 @@ import { kbDisplayName } from '../components/kb/builtinKbText.ts';
 import { loc5, pick5, type L5 } from '../i18n/locale5.ts';
 import { DisplaySelect, HoursSelect, RuntimeDetail, RuntimeSelect, defaultRuntime, displayError, effectiveHours, runtimeById, type Display, type RuntimeId } from '../components/tasks/RuntimeSelect.tsx';
 import { AndroidVersionSelect, EmulatorScreenSelect, FormFactorSelect, deviceFilterHint, type FormFactor } from '../components/tasks/DeviceOptionSelect.tsx';
+import WindowsHostPicker, { WINDOWS_HOST_DEFAULT, type WindowsHostValue } from '../components/tasks/WindowsHostPicker.tsx';
 import type { MessageKey } from '../i18n/messages.ts';
 import type { AppRef } from '../components/AppRef.tsx';
 import { modelLabel } from '../components/modelProvider.ts';
@@ -235,6 +236,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   }, [deviceArn, filteredDevices]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Windows 執行主機(GameLift Streams / EC2 GPU 主機 + 等級 + 磁碟)。 */
+  const [winHost, setWinHost] = useState<WindowsHostValue>(WINDOWS_HOST_DEFAULT);
   /** 送出後:單次預算被每月預算自動壓低時的提示。 */
   const [budgetNotice, setBudgetNotice] = useState<string | null>(null);
   // 自由文字搜尋:任務編號 / 案例 / 應用 / 裝置 / 訊息 / 送出者(見 taskSearch.ts)。
@@ -439,6 +442,9 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
         ...(backend === 'devicefarm' && maxSegments !== '1' ? { maxSegments: Number(maxSegments) } : {}),
         ...(backend === 'emulator' || backend === 'windows' ? { maxHours: effectiveHours(backend, maxHours) } : {}),
         ...(backend === 'windows' ? { display } : {}),
+        ...(backend === 'windows' && winHost.host === 'ec2'
+          ? { windowsHost: 'ec2', windowsEc2: { tier: winHost.tier, diskGb: winHost.diskGb } }
+          : {}),
         // 模擬器:Android 版本 + 螢幕尺寸(= 手機/平板版面)。
         ...(backend === 'emulator' ? { androidVersion, display: emuScreen } : {}),
         // 快照:起點 / pass 後更新 / 手動建立快照(沒選 = 乾淨開始,pass 時自動存一份)。
@@ -769,6 +775,10 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                   <div className="tasks__field">
                     <DisplaySelect value={display} onChange={setDisplay} labelClass="tasks__label" hintClass="tasks__field-hint" />
                   </div>
+                  {/* 執行主機:GameLift Streams(快、磁碟固定)或 EC2 GPU 主機(磁碟 / GPU 可選),附建議值與費用 */}
+                  {appId && (
+                    <WindowsHostPicker appId={appId} value={winHost} onChange={setWinHost} maxHours={effectiveHours(backend, maxHours)} />
+                  )}
                 </>
               )}
               {/* 模擬器:大量測系統穩定度時逐一換 Android 版本;平板版面靠螢幕尺寸。 */}

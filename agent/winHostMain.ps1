@@ -286,7 +286,27 @@ function KillTree($p) {
 
 <# C: 剩餘空間(GB)。啟動器型遊戲會在背景下載本體,磁碟滿了之後啟動器與 runner 都會壞。 #>
 function FreeGB { try { [math]::Round((Get-PSDrive C).Free / 1GB, 1) } catch { -1 } }
-Log "磁碟:C: 剩餘 $(FreeGB) GB" 'I' 'host'
+$freeAtStart = FreeGB
+Log "磁碟:C: 剩餘 $freeAtStart GB(主機類型:$(if ($env:PA_HOST_KIND) { $env:PA_HOST_KIND } else { 'gamelift' }))" 'I' 'host'
+
+<#
+  記下這個遊戲實際吃掉多少磁碟,下次送出時拿來建議磁碟大小(EC2 主機可調)。
+  寫在 App 底下(tenants/<t>/apps/<appId>/windows-disk.json),只記數字。
+  full = 磁碟在這次測試中被塞滿了(實際需求比 usedGb 還大)。
+#>
+function SaveDiskUsage {
+  try {
+    $free = FreeGB
+    if ($freeAtStart -lt 0 -or $free -lt 0) { return }
+    $used = [math]::Round([math]::Max(0, $freeAtStart - $free), 1)
+    $rec = @{ usedGb = $used; full = ($free -lt 2); freeAtStartGb = $freeAtStart; hostKind = $(if ($env:PA_HOST_KIND) { $env:PA_HOST_KIND } else { 'gamelift' }); jobId = $env:PA_JOB; at = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress
+    $appForDisk = if ($env:PA_APP) { $env:PA_APP } elseif ($job -and $job.appId) { [string]$job.appId } else { '' }
+    if ($appForDisk -match '^[A-Za-z0-9_-]+$') {
+      Write-S3Object -BucketName $env:PA_BUCKET -Key "tenants/$($env:PA_TENANT)/apps/$appForDisk/windows-disk.json" -Content $rec -ContentType 'application/json' -Region $region
+      Log "磁碟用量:這次用掉約 $used GB(開始時剩 $freeAtStart GB,結束時剩 $free GB$(if ($free -lt 2) { ',磁碟已滿' }))" 'I' 'host'
+    }
+  } catch { Log "記錄磁碟用量失敗:$_" 'W' 'host' }
+}
 
 $interactive = $false
 if (-not $restored) {
@@ -585,6 +605,7 @@ if (-not $shouldSave) {
   }
 }
 
+SaveDiskUsage
 # 結束遊戲 → 應用結束 → stream session 結束(停止計費)
 foreach ($p in $procs) { try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { } }
 Get-Process -Name $game.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
