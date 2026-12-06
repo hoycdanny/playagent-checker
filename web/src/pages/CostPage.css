@@ -301,3 +301,21 @@
 .cost-res__stop:hover:not(:disabled) { border-color: var(--accent, var(--brand)); }
 .cost-res__stop--danger { border-color: color-mix(in srgb, var(--status-fail) 50%, var(--border)); color: var(--status-fail); }
 .cost-res__stop:disabled { opacity: 0.6; cursor: default; }
+
+/* 每月預算 */
+.budget__sub { margin: 0 0 var(--space-2); font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.budget__row--on { background: var(--brand-soft); }
+.budget__money { display: inline-flex; align-items: center; gap: var(--space-2); }
+.budget__money--edit input { width: 110px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: 13px; }
+.budget__dollar { color: var(--text-tertiary); }
+.budget__link { padding: 0; border: 0; background: none; color: var(--brand); font-size: 12px; cursor: pointer; }
+.budget__link:hover { text-decoration: underline; }
+.budget__save { padding: 3px 10px; border: 1px solid var(--brand); border-radius: var(--radius-sm); background: var(--brand); color: var(--brand-contrast); font-size: 12px; cursor: pointer; }
+.budget__save:disabled { opacity: 0.6; }
+.budget__err { color: var(--status-fail); font-size: 12px; white-space: normal; }
+.budget__bar { position: relative; display: inline-block; width: 120px; height: 14px; border-radius: 7px; background: var(--surface-sunken); overflow: hidden; vertical-align: middle; }
+.budget__bar--none { background: transparent; }
+.budget__bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--status-pass); }
+.budget__bar-fill.is-warn { background: var(--status-error); }
+.budget__bar-fill.is-over { background: var(--status-fail); }
+.budget__bar-text { position: relative; display: block; text-align: center; font-size: 10px; line-height: 14px; color: var(--text-primary); font-variant-numeric: tabular-nums; }

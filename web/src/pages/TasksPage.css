@@ -831,3 +831,6 @@
   align-self: auto;
   white-space: nowrap;
 }
+
+/* 單次預算被每月預算壓低時的提示 */
+.tasks__budget-note { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--border)); border-radius: var(--radius-sm); background: var(--brand-soft); color: var(--text-primary); font-size: 13px; }

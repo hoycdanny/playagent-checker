@@ -74,6 +74,8 @@ const zhHant: GuideUpdate = {
         { title: '成員', body: '只看得到被分配的專案:在應用管理裡跑測試、看報告;可用知識管理。任務頁仍顯示該次測試的費用。' },
         { title: '分配專案', body: '在成員管理按「分配專案」,勾選可用的遊戲,或選「全部專案」。存檔後立即生效。新建的成員一開始沒有任何專案。' },
         { title: '角色生效時間', body: '改角色後,對方重新登入就生效;沒重新登入時最多約 1 小時(登入憑證換新時)。專案分配則是立即生效。' },
+        { title: '每月預算', body: '平台管理員在費用分析設定各租戶的每月上限,租戶管理員在上限內分給各專案。用完時無法送出新測試;還有剩時,每次測試的單次預算會自動壓到剩餘以內,到了就停止。月份以台北時間計。' },
+        { title: '每月預算', body: '平台管理員在費用分析設定各租戶的每月上限,租戶管理員在上限內分給各專案。用完時無法送出新測試;還有剩時,每次測試的單次預算會自動壓到剩餘以內,到了就停止。月份以台北時間計。' },
       ],
     },
     devices: {
@@ -158,6 +160,8 @@ const en: GuideUpdate = {
         { title: 'Member', body: 'Sees only assigned projects: runs tests and reads reports in Apps; can use Knowledge. The task page still shows the cost of that run.' },
         { title: 'Assign projects', body: 'In Members press “Assign projects” and tick the games, or choose “All projects”. It takes effect as soon as it is saved. A new member starts with no projects.' },
         { title: 'When a role change applies', body: 'A changed role applies when the person signs in again, or within about an hour otherwise (when the sign-in token refreshes). Project assignment applies immediately.' },
+        { title: 'Monthly budgets', body: 'On the Cost page the platform admin sets each tenant’s monthly cap and tenant admins split it across projects. When a budget is used up new tests cannot be submitted; otherwise each test’s own budget is capped to what remains and it stops there. Months follow Taipei time.' },
+        { title: 'Monthly budgets', body: 'On the Cost page the platform admin sets each tenant’s monthly cap and tenant admins split it across projects. When a budget is used up new tests cannot be submitted; otherwise each test’s own budget is capped to what remains and it stops there. Months follow Taipei time.' },
       ],
     },
     devices: {
@@ -242,6 +246,8 @@ const zhHans: GuideUpdate = {
         { title: '成员', body: '只看得到被分配的项目:在应用管理里跑测试、看报告;可用知识管理。任务页仍显示该次测试的费用。' },
         { title: '分配项目', body: '在成员管理按“分配项目”,勾选可用的游戏,或选“全部项目”。保存后立即生效。新建的成员一开始没有任何项目。' },
         { title: '角色生效时间', body: '改角色后,对方重新登录就生效;没重新登录时最多约 1 小时(登录凭证换新时)。项目分配则是立即生效。' },
+        { title: '每月预算', body: '平台管理员在费用分析设置各租户的每月上限,租户管理员在上限内分给各项目。用完时无法送出新测试;还有剩时,每次测试的单次预算会自动压到剩余以内,到了就停止。月份以台北时间计。' },
+        { title: '每月预算', body: '平台管理员在费用分析设置各租户的每月上限,租户管理员在上限内分给各项目。用完时无法送出新测试;还有剩时,每次测试的单次预算会自动压到剩余以内,到了就停止。月份以台北时间计。' },
       ],
     },
     devices: {
@@ -326,6 +332,8 @@ const ja: GuideUpdate = {
         { title: 'メンバー', body: '割り当てられたプロジェクトのみ表示:アプリ管理でテスト実行・レポート閲覧、ナレッジ管理を利用できます。タスク画面にはその回の費用が表示されます。' },
         { title: 'プロジェクトの割り当て', body: 'メンバー管理で「プロジェクトを割り当て」を押し、ゲームを選ぶか「すべてのプロジェクト」を選びます。保存するとすぐに反映されます。新しいメンバーは最初プロジェクトなしです。' },
         { title: 'ロール変更の反映', body: 'ロールの変更は再ログイン時、または最大約 1 時間後(ログイン情報の更新時)に反映されます。プロジェクトの割り当てはすぐに反映されます。' },
+        { title: '月の予算', body: '費用分析でプラットフォーム管理者が各テナントの月の上限を設定し、テナント管理者が上限内で各プロジェクトに割り当てます。予算を使い切ると新しいテストは送信できません。残りがある場合、各テストの予算は残額以内に自動で抑えられ、到達すると停止します。月は台北時間で区切ります。' },
+        { title: '月の予算', body: '費用分析でプラットフォーム管理者が各テナントの月の上限を設定し、テナント管理者が上限内で各プロジェクトに割り当てます。予算を使い切ると新しいテストは送信できません。残りがある場合、各テストの予算は残額以内に自動で抑えられ、到達すると停止します。月は台北時間で区切ります。' },
       ],
     },
     devices: {
@@ -410,6 +418,8 @@ const ko: GuideUpdate = {
         { title: '구성원', body: '배정된 프로젝트만 표시: 앱 관리에서 테스트 실행·보고서 확인, 지식 관리 사용. 작업 화면에는 해당 실행의 비용이 표시됩니다.' },
         { title: '프로젝트 배정', body: '구성원 관리에서 "프로젝트 배정"을 누르고 게임을 선택하거나 "모든 프로젝트"를 고릅니다. 저장하면 즉시 적용됩니다. 새 구성원은 처음에 프로젝트가 없습니다.' },
         { title: '역할 변경 적용 시점', body: '역할 변경은 다시 로그인할 때, 또는 최대 약 1시간 후(로그인 토큰 갱신 시) 적용됩니다. 프로젝트 배정은 즉시 적용됩니다.' },
+        { title: '월 예산', body: '비용 분석에서 플랫폼 관리자가 테넌트별 월 상한을 설정하고, 테넌트 관리자가 상한 안에서 프로젝트별로 나눕니다. 예산을 다 쓰면 새 테스트를 제출할 수 없고, 남아 있으면 테스트별 예산이 남은 금액 이내로 자동 제한되어 도달 시 중지됩니다. 월은 타이베이 시간 기준입니다.' },
+        { title: '월 예산', body: '비용 분석에서 플랫폼 관리자가 테넌트별 월 상한을 설정하고, 테넌트 관리자가 상한 안에서 프로젝트별로 나눕니다. 예산을 다 쓰면 새 테스트를 제출할 수 없고, 남아 있으면 테스트별 예산이 남은 금액 이내로 자동 제한되어 도달 시 중지됩니다. 월은 타이베이 시간 기준입니다.' },
       ],
     },
     devices: {

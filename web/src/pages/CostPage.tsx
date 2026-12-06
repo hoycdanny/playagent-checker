@@ -10,6 +10,7 @@ import { SERIES_COLORS, StackedBarChart, type StackSeries } from '../components/
 import { reportLang, type RLang } from '../components/report/reportText.ts';
 import { pick5 } from '../i18n/locale5.ts';
 import RunningResources from '../components/cost/RunningResources.tsx';
+import BudgetPanel from '../components/cost/BudgetPanel.tsx';
 import './ListPage.css';
 import './CostPage.css';
 
@@ -314,6 +315,8 @@ export default function CostPage() {
           )}
         </div>
       </header>
+
+      <BudgetPanel />
 
       <RunningResources />
 

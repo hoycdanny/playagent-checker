@@ -136,6 +136,8 @@ interface KnowledgeBaseSummary {
  */
 /** 提交表單的區塊標題等文字。[繁中, English, 简中, 日本語, 한국어] */
 const FORM_TEXT = {
+  budgetCappedApp: ['這次測試的預算已自動設為 US${n}(專案本月剩餘的預算),到了就會停止。', 'This test’s budget was set to US${n} (what remains of the project’s monthly budget); it stops there.', '这次测试的预算已自动设为 US${n}(项目本月剩余的预算),到了就会停止。', 'このテストの予算は US${n}(プロジェクトの今月の残り予算)に自動設定されました。到達すると停止します。', '이번 테스트의 예산이 US${n}(프로젝트 이번 달 남은 예산)로 자동 설정되었으며, 도달하면 중지됩니다.'],
+  budgetCappedTenant: ['這次測試的預算已自動設為 US${n}(租戶本月剩餘的上限),到了就會停止。', 'This test’s budget was set to US${n} (what remains of the tenant’s monthly cap); it stops there.', '这次测试的预算已自动设为 US${n}(租户本月剩余的上限),到了就会停止。', 'このテストの予算は US${n}(テナントの今月の残り上限)に自動設定されました。到達すると停止します。', '이번 테스트의 예산이 US${n}(테넌트 이번 달 남은 상한)로 자동 설정되었으며, 도달하면 중지됩니다.'],
   secWhat: ['測試什麼', 'What to test', '测试什么', '何をテストするか', '무엇을 테스트할지'],
   secWhere: ['在哪裡跑', 'Where to run', '在哪里跑', 'どこで実行するか', '어디서 실행할지'],
   secModels: ['AI 模型', 'AI models', 'AI 模型', 'AI モデル', 'AI 모델'],
@@ -233,6 +235,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   }, [deviceArn, filteredDevices]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 送出後:單次預算被每月預算自動壓低時的提示。 */
+  const [budgetNotice, setBudgetNotice] = useState<string | null>(null);
   // 自由文字搜尋:任務編號 / 案例 / 應用 / 裝置 / 訊息 / 送出者(見 taskSearch.ts)。
   // 其餘篩選器都是「從既有值挑一個」,唯獨「我知道這個 jobId,它在哪一列」沒有入口。
   const [query, setQuery] = useState<string>('');
@@ -415,7 +419,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setError(null);
     setSubmitting(true);
     try {
-      await apiPost('/tasks', {
+      const submitted = await apiPost<{ budgetCapped?: { capUsd: number; scope: 'app' | 'tenant' } }>('/tasks', {
         backend,
         appId,
         ...(caseId ? { caseId } : {}),
@@ -455,6 +459,10 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
             })()
           : {}),
       });
+      const capped = submitted?.budgetCapped;
+      setBudgetNotice(capped
+        ? ft(capped.scope === 'app' ? 'budgetCappedApp' : 'budgetCappedTenant').replace('{n}', capped.capUsd.toFixed(2))
+        : null);
       setShowForm(false);
       setCaseId('');
       setSnapStart(SNAPSHOT_START_DEFAULT);
@@ -587,6 +595,10 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
           )}
         </div>
       </header>
+
+      {budgetNotice && !showForm && (
+        <p className="tasks__budget-note" role="status">{budgetNotice}</p>
+      )}
 
       {showForm && (
         <form ref={formRef} className="tasks__form tform" onSubmit={onSubmit}>

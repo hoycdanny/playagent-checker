@@ -72,6 +72,17 @@ import {
 import { writeStatus, readStatus, isTerminal, effectiveState, type TaskState } from './status.js';
 import { classify, isStopKind, type ResourceView, type RunningResource } from './runningResources.js';
 import {
+  commitByApp,
+  decide,
+  parseMonthlyUsd,
+  readAppBudgets,
+  readTenantCaps,
+  setAppBudget,
+  setTenantCap,
+  taipeiMonth,
+  type SpendRow,
+} from './budgets.js';
+import {
   accessFor,
   appIdsInRequest,
   canSeeApp,
@@ -1258,6 +1269,53 @@ export async function handleRequest(
         return json(200, buildEstimate(backend, appId, views));
       }
 
+      case 'GET /budgets': {
+        // 本月預算:租戶上限 + 各專案預算與花費。平台管理員可用 ?tenant= 看別的租戶。
+        requireTenantAdmin(req.claims);
+        const t = role === 'platform-admin' && req.query?.['tenant'] ? req.query['tenant'] : tenant.tenantId;
+        if (!TENANT_ID_RE.test(t)) return json(400, { error: 'tenant 格式不正確' });
+        return json(200, { role, ...(await tenantBudgetView(deps, t)) });
+      }
+
+      case 'GET /budgets/tenants': {
+        // 全平台:每個租戶的上限與本月花費(平台管理員)。租戶清單 = 有成員的租戶 ∪ 設過上限的租戶。
+        requireAdmin(req.claims);
+        const caps = await readTenantCaps(deps.sharedS3, deps.bucket);
+        const fromMembers = deps.userAdmin ? (await deps.userAdmin.listMembers()).map((m) => m.tenantId) : [tenant.tenantId];
+        const ids = [...new Set([...fromMembers, ...Object.keys(caps.tenants), tenant.tenantId])]
+          .filter((x): x is string => !!x && TENANT_ID_RE.test(x))
+          .sort();
+        const items = await Promise.all(ids.map(async (id) => {
+          try {
+            const rows = await monthSpendRows(deps, id);
+            const { total } = commitByApp(rows);
+            return {
+              tenantId: id,
+              capUsd: caps.tenants[id]?.monthlyUsd ?? null,
+              spentUsd: Math.round(total.spentUsd * 100) / 100,
+              reservedUsd: Math.round(total.reservedUsd * 100) / 100,
+              runs: total.runs,
+            };
+          } catch (err) {
+            return { tenantId: id, capUsd: caps.tenants[id]?.monthlyUsd ?? null, error: err instanceof Error ? err.message : String(err) };
+          }
+        }));
+        return json(200, { month: taipeiMonth().month, items });
+      }
+
+      case 'PUT /budgets/tenant': {
+        // 租戶上限:只有平台管理員能設(租戶管理員只能在上限內分配)。
+        requireAdmin(req.claims);
+        const b = (req.body ?? {}) as { tenantId?: unknown; monthlyUsd?: unknown };
+        const t = typeof b.tenantId === 'string' ? b.tenantId.trim() : '';
+        if (!TENANT_ID_RE.test(t)) return json(400, { error: 'tenantId 僅允許英數與 - _,長度 2~64' });
+        const v = parseMonthlyUsd(b.monthlyUsd);
+        if (v === 'invalid') return json(400, { error: '每月上限須為大於 0 的金額(美元),或留空表示不設上限' });
+        await setTenantCap(deps.sharedS3, deps.bucket, t, v, usernameFromClaims(req.claims));
+        spendCache.delete(`${t}/${taipeiMonth().month}`);
+        return json(200, { tenantId: t, capUsd: v });
+      }
+
       case 'GET /cost': {
         // 費用分析:租戶管理員以上(一般成員在任務頁看自己那次的費用即可)。
         requireTenantAdmin(req.claims);
@@ -1277,16 +1335,7 @@ export async function handleRequest(
         // 區間內每個任務的執行環境 + 資料費用(cost-plan / usage;舊任務以時間估算)。模型與真機分鐘
         // 沿用既有算法(billableSpendUsd、Device Farm 計量分鐘),這裡只補「其餘」避免重複計算。
         const sinceMs = Date.now() - (nDays + 1) * 86_400_000;
-        const inWindow = tasks.filter((t) => Date.parse(t.createdAt) >= sinceMs);
-        const extra = new Map<string, { runtimeUsd: number; dataUsd: number }>();
-        for (let i = 0; i < inWindow.length; i += 16) {
-          await Promise.all(inWindow.slice(i, i + 16).map(async (t) => {
-            const v = await loadJobCost(s3, deps.bucket, tenant.tenantId, t.jobId, { withStorage: false, deviceSessions: null }).catch(() => null);
-            if (!v) return;
-            const sum = (cats: string[]) => v.lines.filter((l) => cats.includes(l.category)).reduce((s, l) => s + l.usd, 0);
-            extra.set(t.jobId, { runtimeUsd: sum(['runtime']), dataUsd: sum(['kb', 'network', 'requests']) });
-          }));
-        }
+        const extra = await jobExtraCosts(deps, s3, tenant.tenantId, tasks.filter((t) => Date.parse(t.createdAt) >= sinceMs));
         const daily = buildDailyCost(tasks, sessions, {
           days: nDays,
           includeUnattributed: isAdmin(req.claims),
@@ -2010,6 +2059,21 @@ export async function handleRequest(
             await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, target.email ?? username, null).catch(() => {});
           }
           return json(200, { username, deleted: true });
+        }
+        // 動態路由:PUT /budgets/apps/{appId} { monthlyUsd | null }(?tenant= 平台管理員指定租戶)
+        const appBudgetMatch = req.method === 'PUT' && /^\/budgets\/apps\/([^/]+)$/.exec(req.path);
+        if (appBudgetMatch) {
+          requireTenantAdmin(req.claims);
+          const appId = decodeURIComponent(appBudgetMatch[1]!);
+          if (!APP_ID_RE.test(appId)) return json(400, { error: 'appId 格式不正確' });
+          const t = role === 'platform-admin' && req.query?.['tenant'] ? req.query['tenant'] : tenant.tenantId;
+          if (!TENANT_ID_RE.test(t)) return json(400, { error: 'tenant 格式不正確' });
+          const v = parseMonthlyUsd((req.body as { monthlyUsd?: unknown } | null)?.monthlyUsd);
+          if (v === 'invalid') return json(400, { error: '每月預算須為大於 0 的金額(美元),或留空表示不設預算' });
+          const s3 = await deps.getTenantS3(t);
+          if (v !== null && !(await getApp(s3, deps.bucket, t, appId))) return json(404, { error: '找不到這個專案' });
+          await setAppBudget(s3, deps.bucket, t, appId, v, usernameFromClaims(req.claims));
+          return json(200, { tenantId: t, appId, budgetUsd: v });
         }
         // 動態路由:POST /users/{u}/role { role }(platform-admin / tenant-admin / member)。
         const memberRole = req.method === 'POST' && /^\/users\/([^/]+)\/role$/.exec(req.path);
@@ -3166,6 +3230,35 @@ async function handleSubmitTask(
     ? { ids: controlIds, source: caseControls ? ('case' as const) : ('genre' as const), ...(caseKeys.length ? { keys: caseKeys } : {}) }
     : undefined;
 
+  // 每月預算(專案預算 / 租戶上限):用完了就擋;還有剩就把這次的單次預算壓到剩餘以內,
+  // 執行端到單次預算時自動停止(budget_exceeded)。兩層都沒設 → 不讀花費、照常送出。
+  let budgetNote: { capUsd: number; scope: 'app' | 'tenant'; requestedUsd: number | null } | undefined;
+  {
+    const [caps, appBudgets] = await Promise.all([
+      readTenantCaps(deps.sharedS3, deps.bucket),
+      readAppBudgets(s3, deps.bucket, tenantId),
+    ]);
+    const appBudget = appBudgets.apps[input.appId]?.monthlyUsd;
+    const tenantCap = caps.tenants[tenantId]?.monthlyUsd;
+    if (appBudget !== undefined || tenantCap !== undefined) {
+      const { byApp, total } = commitByApp(await monthSpendRows(deps, tenantId, { fresh: true }));
+      const d = decide(appBudget, tenantCap, byApp.get(input.appId) ?? { spentUsd: 0, reservedUsd: 0, runs: 0, running: 0 }, total);
+      if (d.blocked) {
+        const what = d.blocked.scope === 'app' ? '這個專案的本月預算' : '這個租戶的本月上限';
+        return json(409, {
+          error: `${what}已用完(US$${d.blocked.committedUsd.toFixed(2)} / US$${d.blocked.budgetUsd.toFixed(2)},含執行中測試保留的金額)。請租戶管理員調高預算,或等下個月。`,
+          code: 'BUDGET_EXHAUSTED',
+          scope: d.blocked.scope,
+          budgetUsd: d.blocked.budgetUsd,
+          committedUsd: d.blocked.committedUsd,
+        });
+      }
+      if (d.capUsd !== undefined && (input.budgetUsd === undefined || input.budgetUsd > d.capUsd)) {
+        budgetNote = { capUsd: d.capUsd, scope: d.capScope!, requestedUsd: input.budgetUsd ?? null };
+        input.budgetUsd = d.capUsd;
+      }
+    }
+  }
   const job = await createJob(
     s3,
     deps.bucket,
@@ -3218,7 +3311,104 @@ async function handleSubmitTask(
     ...(input.budgetUsd !== undefined ? { budgetUsd: input.budgetUsd } : {}),
   });
 
-  return json(201, { jobId: job.jobId, locality: localityOf(input.backend) });
+  spendCache.delete(`${tenantId}/${taipeiMonth().month}`);
+  return json(201, { jobId: job.jobId, locality: localityOf(input.backend), ...(budgetNote ? { budgetCapped: budgetNote } : {}) });
+}
+
+/** 每個任務的執行環境 + 資料費用(cost-plan / usage;舊任務以時間估算)。費用分析與預算共用。 */
+async function jobExtraCosts(
+  deps: ApiDeps,
+  s3: S3Client,
+  tenantId: string,
+  tasks: Array<{ jobId: string }>,
+): Promise<Map<string, { runtimeUsd: number; dataUsd: number }>> {
+  const extra = new Map<string, { runtimeUsd: number; dataUsd: number }>();
+  for (let i = 0; i < tasks.length; i += 16) {
+    await Promise.all(tasks.slice(i, i + 16).map(async (t) => {
+      const v = await loadJobCost(s3, deps.bucket, tenantId, t.jobId, { withStorage: false, deviceSessions: null }).catch(() => null);
+      if (!v) return;
+      const sum = (cats: string[]) => v.lines.filter((l) => cats.includes(l.category)).reduce((s, l) => s + l.usd, 0);
+      extra.set(t.jobId, { runtimeUsd: sum(['runtime']), dataUsd: sum(['kb', 'network', 'requests']) });
+    }));
+  }
+  return extra;
+}
+
+/**
+ * 本月(台北時間)這個租戶的任務花費,逐筆(算法同費用分析)。
+ * 執行中的任務另讀 job.json 的單次預算,用來保留「還可能再花的」。
+ * 同一 Lambda 實例快取 60 秒:送出測試與預算頁都會用到,不必每次重算。
+ */
+const spendCache = new Map<string, { at: number; rows: SpendRow[] }>();
+async function monthSpendRows(deps: ApiDeps, tenantId: string, opts: { fresh?: boolean } = {}): Promise<SpendRow[]> {
+  const { startMs, dayOfMonth, month } = taipeiMonth();
+  const key = `${tenantId}/${month}`;
+  const hit = spendCache.get(key);
+  if (!opts.fresh && hit && Date.now() - hit.at < 60_000) return hit.rows;
+  const s3 = await deps.getTenantS3(tenantId);
+  const { items } = await listJobs(s3, deps.bucket, tenantId, verdictOpts(deps, s3, tenantId));
+  const tasks = items.filter((t) => Date.parse(t.createdAt) >= startMs);
+  const [sessions, extra] = await Promise.all([
+    deps.listDeviceSessions ? deps.listDeviceSessions().catch(() => null) : Promise.resolve(null),
+    jobExtraCosts(deps, s3, tenantId, tasks),
+  ]);
+  const daily = buildDailyCost(tasks, sessions, { days: dayOfMonth, extra });
+  const running = new Set(tasks.filter((t) => t.state === 'running' || t.state === 'queued').map((t) => t.jobId));
+  const runBudget = new Map<string, number>();
+  await Promise.all([...running].map(async (jobId) => {
+    const j = await readJsonObject<{ budgetUsd?: number }>(s3, deps.bucket, `${tenantPrefix(tenantId)}jobs/${jobId}/job.json`).catch(() => null);
+    if (typeof j?.budgetUsd === 'number') runBudget.set(jobId, j.budgetUsd);
+  }));
+  const rows: SpendRow[] = (daily.tasks ?? [])
+    .filter((r) => Date.parse(r.createdAt) >= startMs)
+    .map((r) => ({
+      appId: r.appId,
+      totalUsd: r.totalUsd,
+      running: running.has(r.jobId),
+      ...(runBudget.has(r.jobId) ? { runBudgetUsd: runBudget.get(r.jobId)! } : {}),
+    }));
+  spendCache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
+/** 預算頁的一個租戶:上限、本月已花 / 保留、各專案預算與花費。 */
+async function tenantBudgetView(deps: ApiDeps, tenantId: string) {
+  const s3 = await deps.getTenantS3(tenantId);
+  const [caps, appBudgets, apps, rows] = await Promise.all([
+    readTenantCaps(deps.sharedS3, deps.bucket),
+    readAppBudgets(s3, deps.bucket, tenantId),
+    listApps(s3, deps.bucket, tenantId),
+    monthSpendRows(deps, tenantId),
+  ]);
+  const { byApp, total } = commitByApp(rows);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const empty = { spentUsd: 0, reservedUsd: 0, runs: 0, running: 0 };
+  const ids = new Set([...apps.map((a) => a.id), ...Object.keys(appBudgets.apps), ...byApp.keys()]);
+  const nameOf = new Map(apps.map((a) => [a.id, a.name]));
+  const appRows = [...ids].map((id) => {
+    const c = byApp.get(id) ?? empty;
+    return {
+      appId: id,
+      name: nameOf.get(id) ?? id,
+      exists: nameOf.has(id),
+      budgetUsd: appBudgets.apps[id]?.monthlyUsd ?? null,
+      spentUsd: r2(c.spentUsd),
+      reservedUsd: r2(c.reservedUsd),
+      runs: c.runs,
+      running: c.running,
+    };
+  }).sort((a, b) => b.spentUsd - a.spentUsd || a.name.localeCompare(b.name));
+  const allocated = appRows.reduce((s, a) => s + (a.budgetUsd ?? 0), 0);
+  return {
+    month: taipeiMonth().month,
+    tenantId,
+    capUsd: caps.tenants[tenantId]?.monthlyUsd ?? null,
+    spentUsd: r2(total.spentUsd),
+    reservedUsd: r2(total.reservedUsd),
+    allocatedUsd: r2(allocated),
+    runs: total.runs,
+    apps: appRows,
+  };
 }
 
 /** 回傳清單、要依專案名單過濾的路由(只對被限定專案的成員)。 */
