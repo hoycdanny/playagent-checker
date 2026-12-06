@@ -267,9 +267,26 @@ function RunInstallerUntilInstalled($att, [datetime]$since) {
   (以及它的「已成功安裝」對話框)還留在畫面上,AI 一開場就對著它。taskkill /T 會連整棵樹收掉。
 #>
 function KillTree($p) {
-  try { $null = & taskkill.exe /PID $p.Id /T /F 2>&1 } catch { }
-  try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+  # 但不殺遊戲目錄裡的程序:安裝程式「完成後啟動遊戲」開的那一份帶著正確的啟動參數
+  # (棕色塵埃2 就是靠它),下面還要讀它的命令列。
+  $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+  $ids = New-Object System.Collections.Generic.HashSet[int]
+  $null = $ids.Add([int]$p.Id)
+  do {
+    $added = 0
+    foreach ($x in $all) { if ($ids.Contains([int]$x.ParentProcessId) -and $ids.Add([int]$x.ProcessId)) { $added++ } }
+  } while ($added -gt 0)
+  foreach ($x in $all) {
+    if (-not $ids.Contains([int]$x.ProcessId)) { continue }
+    $path = [string]$x.ExecutablePath
+    if ($path -and $path.StartsWith("$work\game", [StringComparison]::OrdinalIgnoreCase)) { continue }
+    try { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+  }
 }
+
+<# C: 剩餘空間(GB)。啟動器型遊戲會在背景下載本體,磁碟滿了之後啟動器與 runner 都會壞。 #>
+function FreeGB { try { [math]::Round((Get-PSDrive C).Free / 1GB, 1) } catch { -1 } }
+Log "磁碟:C: 剩餘 $(FreeGB) GB" 'I' 'host'
 
 $interactive = $false
 if (-not $restored) {
@@ -404,6 +421,10 @@ if (-not $restored) {
 if (-not $game) { Fail '安裝後找不到遊戲執行檔' }
 Log "game exe=$($game.FullName) args=$launchArgs restored=$restored interactive=$interactive"
 $installedOut = "$work\installed-game.json"
+if (-not $interactive -and -not $restored -and $task) {
+  # 安裝已經由主機自動完成:案例若寫「找到並執行安裝檔」,AI 會去桌面找一個已經不存在的安裝檔。
+  $task = "【說明】這個遊戲的安裝檔已經由系統自動執行並安裝完成,畫面上是安裝後開啟的 $($game.Name)。案例中「找到 / 執行安裝檔、完成安裝」的部分已完成,直接從目前畫面繼續驗證其餘項目,不要去桌面或檔案總管找安裝檔。`n$task"
+}
 if ($interactive) {
   $env:PA_INSTALLED_OUT = $installedOut
   # 不管案例寫什麼,先把安裝做完:安裝精靈畫面上 AI 才知道「下一步」是該按的。
@@ -453,7 +474,13 @@ $finalState = ''
 try {
   $null = Read-S3Object -BucketName $env:PA_BUCKET -Key "$($env:PA_PREFIX)/status.json" -File "$work\st.json" -Region $region
   $finalState = [string](Get-Content "$work\st.json" -Raw | ConvertFrom-Json).state
-  if ($finalState -eq 'running') { Status 'error' "runner 結束(exit $runnerExit)但沒有寫入結果,見主機 log 的 runner stderr 尾段"; $finalState = 'error' }
+  if ($finalState -eq 'running') {
+    $free = FreeGB
+    # 最常見的原因是磁碟滿了(啟動器在背景下載遊戲本體):直接講出來,不要只說「沒有寫入結果」。
+    $why = if ($free -ge 0 -and $free -lt 2) { "測試主機磁碟已滿(C: 只剩 $free GB),通常是遊戲啟動器在背景下載本體;這台主機放不下完整遊戲。" } else { "見主機 log 的 runner stderr 尾段。(C: 剩餘 $free GB)" }
+    Status 'error' "runner 結束(exit $runnerExit)但沒有寫入結果:$why"
+    $finalState = 'error'
+  }
 } catch { Log "status check failed: $_" }
 
 # AI 安裝模式:runner 找到的遊戲才是快照的啟動目標;沒找到(沒裝完)就不存快照 ——
