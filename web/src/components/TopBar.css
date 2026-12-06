@@ -1,9 +1,36 @@
 .topbar {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 10;
+}
+/* 底緣一道與登入頁相同的漸層光:登入前後同一個品牌語言 */
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--brand-grad);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+/* 品牌標誌(BrandMark;登入頁也用同一個) */
+.brandmark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: #fff;
+  background: var(--brand-grad);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--brand) 45%, transparent);
+  flex: none;
 }
 
 .topbar__row {
@@ -18,13 +45,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-weight: 600;
+  font-weight: 700;
   flex-shrink: 0;
-}
-
-.topbar__logo {
-  color: var(--brand);
-  font-size: 18px;
+  text-decoration: none;
 }
 
 .topbar__name {
@@ -42,6 +65,9 @@
 }
 
 .topbar__nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
@@ -54,8 +80,19 @@
 }
 
 .topbar__nav-link:hover {
-  background: var(--surface-raised);
+  background: var(--brand-soft);
   color: var(--text-primary);
+}
+
+/* 目前所在的區域 */
+.topbar__nav-link--active {
+  color: var(--brand);
+  background: var(--brand-soft);
+  font-weight: 600;
+}
+.topbar__mobile-link--active {
+  color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .topbar__actions {
@@ -115,6 +152,9 @@
 }
 
 .topbar__mobile-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
@@ -229,6 +269,7 @@
   .topbar__nav-link {
     padding: var(--space-2) 6px;
     font-size: 13px;
+    gap: 4px;
   }
   .topbar__actions {
     gap: var(--space-2);
@@ -239,6 +280,13 @@
   .topbar__user-info,
   .topbar__email {
     max-width: 130px;
+  }
+}
+
+/* 管理員有 9 個導覽項:中寬螢幕放不下 icon + 文字時先收掉 icon(文字保留) */
+@media (min-width: 721px) and (max-width: 1280px) {
+  .topbar__nav-link > svg {
+    display: none;
   }
 }
 

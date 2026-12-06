@@ -25,18 +25,26 @@
 
 /* 淺色主題 */
 :root[data-theme='light'] {
-  --bg: #f7f8fa;
+  --bg: #f4f6fb;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --border: #e2e5ea;
-  --border-strong: #c8cdd6;
-  --text-primary: #1a1d23;
-  --text-secondary: #4a5160;
-  --text-tertiary: #6b7280;
-  --brand: #3b5bdb;
-  --brand-hover: #2f4ac0;
+  --border: #e0e4ee;
+  --border-strong: #c5cbda;
+  --text-primary: #161a27;
+  --text-secondary: #464e63;
+  --text-tertiary: #6b7285;
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
   --brand-contrast: #ffffff;
-  --focus-ring: #3b5bdb;
+  --focus-ring: #4f46e5;
+  /* 與登入頁同一道漸層(青 → 靛 → 紫);淺色底上用深一階的色才看得清 */
+  --brand-grad: linear-gradient(120deg, #0891b2 0%, #4f46e5 55%, #9333ea 100%);
+  --brand-soft: rgba(79, 70, 229, 0.08);
+  --accent: #0891b2;
+  /* 背景:淡格線 + 兩團光暈(App.css 的 .app-shell 使用) */
+  --app-glow-1: rgba(8, 145, 178, 0.07);
+  --app-glow-2: rgba(79, 70, 229, 0.07);
+  --app-grid: rgba(79, 70, 229, 0.035);
 
   --status-pass: #1a7f3c;
   --status-fail: #c0392b;
@@ -76,18 +84,25 @@
 
 /* 深色主題 */
 :root[data-theme='dark'] {
-  --bg: #0e0f12;
-  --surface: #16181d;
-  --surface-raised: #1d2027;
-  --border: #2a2e37;
-  --border-strong: #3a3f4b;
-  --text-primary: #f2f4f8;
-  --text-secondary: #b7bec9;
-  --text-tertiary: #8a919e;
-  --brand: #7c8cff;
-  --brand-hover: #93a0ff;
-  --brand-contrast: #0e0f12;
-  --focus-ring: #7c8cff;
+  --bg: #070b18;
+  --surface: #0f1528;
+  --surface-raised: #161e38;
+  --border: #252f52;
+  --border-strong: #36426d;
+  --text-primary: #eef1ff;
+  --text-secondary: #b8c0dc;
+  --text-tertiary: #8b94b4;
+  --brand: #818cf8;
+  --brand-hover: #a5b4fc;
+  --brand-contrast: #070b18;
+  --focus-ring: #22d3ee;
+  /* 與登入頁同一道漸層(青 → 靛 → 紫) */
+  --brand-grad: linear-gradient(120deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
+  --brand-soft: rgba(129, 140, 248, 0.12);
+  --accent: #22d3ee;
+  --app-glow-1: rgba(34, 211, 238, 0.07);
+  --app-glow-2: rgba(99, 102, 241, 0.12);
+  --app-grid: rgba(148, 163, 255, 0.05);
 
   --status-pass: #4ec97a;
   --status-fail: #ff7a6b;
@@ -108,8 +123,8 @@
   --arch-slate: #9aa3b2;
 
   /* 任務詳情:凹陷的輸入區 / 軌道、Log 區、誰決定這一步的配色 */
-  --surface-sunken: #0f1217;
-  --code-bg: #0a0d12;
+  --surface-sunken: #0a1022;
+  --code-bg: #060a17;
   --code-text: #cbd5e1;
   --code-muted: #8b95a5;
   --code-strong: #ede9fe;

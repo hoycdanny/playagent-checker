@@ -2,6 +2,22 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  position: relative;
+  isolation: isolate;
+}
+/* 與登入頁同一套背景語言(淡格線 + 兩團光暈),但收得更淡:內頁是工作區,不能搶內容。
+   只用 token,亮暗主題各自的值在 styles/tokens.css。固定在視窗上,捲動時不跟著跑。 */
+.app-shell::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(720px 480px at 8% 0%, var(--app-glow-1), transparent 70%),
+    radial-gradient(820px 560px at 100% 100%, var(--app-glow-2), transparent 70%),
+    linear-gradient(var(--app-grid) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, var(--app-grid) 1px, transparent 1px) 0 0 / 44px 44px;
 }
 
 .app-shell__content {
@@ -10,7 +26,7 @@
 
 .app-shell__loading {
   height: 3px;
-  background: var(--brand);
+  background: var(--brand-grad);
   animation: app-shell-loading 1s ease infinite;
   transform-origin: left;
 }

@@ -6,6 +6,7 @@ import type { Locale } from '../i18n/messages.ts';
 import { zhHans } from './guide/zhHans.ts';
 import { ja } from './guide/ja.ts';
 import { ko } from './guide/ko.ts';
+import { guideUpdate } from './guide/updates.ts';
 
 export interface GuideModel {
   name: string;
@@ -523,8 +524,26 @@ const CONTENT: Record<Locale, GuideContent> = {
   ko,
 };
 
+/**
+ * 各語系內容 + ./guide/updates.ts 的功能更新(快照、手動接管、各執行環境的現況)。
+ * 更新是「併進去」而不是改寫各語系檔:執行環境依索引覆寫、新章節插在「測試任務」之後、
+ * 常見問題補在最後。原本的內容物件不會被改動(每次都複製一份)。
+ */
 export function guideContent(locale: Locale): GuideContent {
-  return CONTENT[locale] ?? en;
+  const base = CONTENT[locale] ?? en;
+  const up = guideUpdate(locale);
+  const sections: GuideSection[] = [];
+  for (const s of base.sections) {
+    if (s.id === 'runtimes' && s.steps) {
+      sections.push({ ...s, steps: s.steps.map((st, i) => up.runtimeOverrides[i] ?? st) });
+    } else if (s.id === 'troubleshoot') {
+      sections.push({ ...s, steps: [...(s.steps ?? []), ...up.troubleshootAppend] });
+    } else {
+      sections.push(s);
+    }
+    if (s.id === 'tasks') sections.push(...up.extraSections);
+  }
+  return { ...base, sections };
 }
 
 /** 給 ./guide/ 的翻譯檔當來源(維護時對照用)。 */

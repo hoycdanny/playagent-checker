@@ -26,6 +26,8 @@ const TABLE_FILES: readonly string[] = [
   'pages/guide/zhHans.ts',
   'pages/guide/ja.ts',
   'pages/guide/ko.ts',
+  // 使用說明的圖示導覽與功能更新(五個語系各一個物件,同 guideContent.ts 的形式)
+  'pages/guide/updates.ts',
   'components/report/zhHansReport.ts',
 ];
 

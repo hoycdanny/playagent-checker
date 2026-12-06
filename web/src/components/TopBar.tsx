@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider.tsx';
+import { InfoIcon, type InfoIconName } from './tasks/InfoIcon.tsx';
+import { BrandMark, ThemeGlyph } from './BrandMark.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { useTheme } from '../theme/ThemeProvider.tsx';
 import { LanguageSelect } from './LanguageSelect.tsx';
 import './TopBar.css';
+
+/** 導覽項的 icon:一眼認得出是哪一區(文字仍在,icon 只是輔助)。 */
+const NAV_ICON: Record<string, InfoIconName> = {
+  '/guide': 'book',
+  '/apps': 'gamepad',
+  '/devices': 'phone',
+  '/knowledge': 'db',
+  '/cost': 'coin',
+  '/members': 'user',
+  '/model-admin': 'cpu',
+  '/system': 'tool',
+};
 
 const BASE_NAV_KEYS = [
   { key: 'nav.guide' as const, path: '/guide' },
@@ -30,6 +45,9 @@ export function TopBar() {
     ]
     : BASE_NAV_KEYS;
   const [menuOpen, setMenuOpen] = useState(false);
+  // 目前所在的區域(/apps/xxx、/tasks/xxx 也算「應用管理」:任務與報告都掛在應用底下)。
+  const { pathname } = useLocation();
+  const section = /^\/(apps|tasks|reports|cases|memory)(\/|$)/.test(pathname) ? '/apps' : `/${pathname.split('/')[1] ?? ''}`;
 
   // 視窗放大回桌面寬度時自動關閉行動選單,避免狀態殘留。
   useEffect(() => {
@@ -45,22 +63,22 @@ export function TopBar() {
   return (
     <header className="topbar" role="banner">
       <div className="topbar__row">
-        <div className="topbar__brand">
-          <span className="topbar__logo" aria-hidden="true">
-            ▸
-          </span>
+        <a className="topbar__brand" href="#/guide">
+          <BrandMark className="topbar__logo" />
           <span className="topbar__name">{t('app.name')}</span>
-        </div>
+        </a>
 
         {/* 桌面導覽 */}
         <nav className="topbar__nav" aria-label={t('app.name')}>
           {navKeys.map((item) => (
             <a
               key={item.path}
-              className="topbar__nav-link"
+              className={`topbar__nav-link${section === item.path ? ' topbar__nav-link--active' : ''}`}
               href={`#${item.path}`}
+              {...(section === item.path ? { 'aria-current': 'page' as const } : {})}
             >
-              {t(item.key)}
+              {NAV_ICON[item.path] && <InfoIcon name={NAV_ICON[item.path]!} size={15} />}
+              <span>{t(item.key)}</span>
             </a>
           ))}
         </nav>
@@ -75,7 +93,7 @@ export function TopBar() {
             aria-label={t('theme.toggle')}
             title={theme === 'dark' ? t('theme.light') : t('theme.dark')}
           >
-            <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+            <ThemeGlyph theme={theme} />
           </button>
 
           <div className="topbar__user">
@@ -122,11 +140,12 @@ export function TopBar() {
           {navKeys.map((item) => (
             <a
               key={item.path}
-              className="topbar__mobile-link"
+              className={`topbar__mobile-link${section === item.path ? ' topbar__mobile-link--active' : ''}`}
               href={`#${item.path}`}
               onClick={() => setMenuOpen(false)}
             >
-              {t(item.key)}
+              {NAV_ICON[item.path] && <InfoIcon name={NAV_ICON[item.path]!} size={16} />}
+              <span>{t(item.key)}</span>
             </a>
           ))}
         </nav>

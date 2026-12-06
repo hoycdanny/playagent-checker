@@ -355,3 +355,148 @@
   font-weight: 700;
   vertical-align: middle;
 }
+
+/* ── 六步上手(圖示導覽) ── */
+.guide__tour {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-3);
+  counter-reset: none;
+}
+.guide__tour-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: var(--space-4) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+/* 步驟之間的箭頭(最後一格沒有) */
+.guide__tour-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: calc(-1 * var(--space-3) / 2 - 5px);
+  top: 38px;
+  width: 10px;
+  height: 10px;
+  border-top: 2px solid var(--brand);
+  border-right: 2px solid var(--brand);
+  transform: rotate(45deg);
+  opacity: 0.55;
+}
+.guide__tour-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  color: #fff;
+  background: var(--brand-grad);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 30%, transparent);
+}
+.guide__tour-num {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.guide__tour-title {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.guide__tour-body {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.guide__cta--inline {
+  margin-top: var(--space-4);
+  text-align: left;
+}
+
+/* ── 主要功能卡片 ── */
+.guide__cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-3);
+}
+.guide__card {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+.guide__card:hover {
+  border-color: var(--brand);
+}
+.guide__card-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.guide__card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.guide__card-text strong {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.guide__card-text span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ── 詳細說明(收合) ── */
+.guide__details {
+  margin-bottom: var(--space-6);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-4);
+}
+.guide__details-summary {
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--brand);
+  margin-bottom: var(--space-4);
+  list-style-position: inside;
+}
+.guide__details[open] > .guide__details-summary {
+  margin-bottom: var(--space-6);
+}
+
+@media (max-width: 1100px) {
+  .guide__tour { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .guide__tour-step:nth-child(3)::after { display: none; }
+}
+@media (max-width: 640px) {
+  .guide__tour { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .guide__tour-step::after { display: none; }
+}

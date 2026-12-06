@@ -4,6 +4,9 @@ import { LanguageSelect } from '../components/LanguageSelect.tsx';
 import { isAuthConfigured } from '../config.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { InfoIcon, type InfoIconName } from '../components/tasks/InfoIcon.tsx';
+import { LoginIllustration } from '../components/LoginIllustration.tsx';
+import { BrandMark, ThemeGlyph } from '../components/BrandMark.tsx';
+import { useTheme } from '../theme/ThemeProvider.tsx';
 import './LoginPage.css';
 
 /** [繁中, English, 简中, 日本語, 한국어] */
@@ -11,8 +14,8 @@ type L5 = readonly [string, string, string, string, string];
 const LOC_IDX: Record<string, number> = { 'zh-Hant': 0, en: 1, 'zh-Hans': 2, ja: 3, ko: 4 };
 
 /**
- * 登入頁左側:一句話說清楚這是什麼,再用四組「痛點 → 平台怎麼解」說明為什麼需要它。
- * 字刻意少:每組痛點與解法各一行,細節留給登入後的使用說明。
+ * 登入頁左側:一句話 + 一張圖講完這是什麼(AI 看畫面 → 自己點 → 交出報告),
+ * 再用四個「圖示 + 短句」講它能做什麼。字刻意少,細節留給登入後的使用說明。
  */
 const INTRO = {
   eyebrow: ['AI 遊戲與 App 測試平台', 'AI testing platform for games and apps', 'AI 游戏与 App 测试平台', 'AI ゲーム・アプリテスト基盤', 'AI 게임·앱 테스트 플랫폼'] as L5,
@@ -25,35 +28,20 @@ const INTRO = {
     '테스트할 내용을 한 문장으로 쓰면 AI가 화면을 보며 직접 조작하고 증거가 담긴 보고서를 돌려줍니다.',
   ] as L5,
   pipeline: [
-    ['截圖', 'Capture', '截图', 'キャプチャ', '캡처'],
-    ['理解', 'Understand', '理解', '理解', '이해'],
-    ['決策', 'Decide', '决策', '判断', '결정'],
-    ['操作', 'Act', '操作', '操作', '조작'],
-    ['報告', 'Report', '报告', 'レポート', '보고'],
-  ] as readonly L5[],
+    { icon: 'phone', name: ['截圖', 'Capture', '截图', 'キャプチャ', '캡처'] },
+    { icon: 'eye', name: ['理解', 'Understand', '理解', '理解', '이해'] },
+    { icon: 'sparkle', name: ['決策', 'Decide', '决策', '判断', '결정'] },
+    { icon: 'hand', name: ['操作', 'Act', '操作', '操作', '조작'] },
+    { icon: 'chart', name: ['報告', 'Report', '报告', 'レポート', '보고'] },
+  ] as ReadonlyArray<{ icon: InfoIconName; name: L5 }>,
+  /** 能做什麼:四個圖示 + 短句(取代原本的四組「痛點 → 解法」長句)。 */
+  highlights: [
+    { icon: 'eye', text: ['看畫面就會測', 'Tests by looking at the screen', '看画面就会测', '画面を見てテスト', '화면만 보고 테스트'] },
+    { icon: 'play', text: ['整場錄影・自動判定', 'Full recording, automatic verdicts', '整场录像・自动判定', '全編録画・自動判定', '전체 녹화·자동 판정'] },
+    { icon: 'package', text: ['快照:免重裝、免重登', 'Snapshots skip install and sign-in', '快照:免重装、免重登', 'スナップショットで再インストール・再ログイン不要', '스냅샷으로 재설치·재로그인 생략'] },
+    { icon: 'coin', text: ['每一筆費用都看得到', 'Every charge itemised', '每一笔费用都看得到', '費用をすべて可視化', '모든 비용을 항목별로 확인'] },
+  ] as ReadonlyArray<{ icon: InfoIconName; text: L5 }>,
   whyTitle: ['解決什麼問題', 'What it solves', '解决什么问题', '解決する課題', '해결하는 문제'] as L5,
-  why: [
-    {
-      icon: 'clock',
-      pain: ['回歸測試靠人工,版本一多就測不完', 'Manual regression can’t keep up with releases', '回归测试靠人工,版本一多就测不完', '手動の回帰テストがリリースに追いつかない', '수동 회귀 테스트가 릴리스를 따라가지 못함'],
-      fix: ['AI 自動操作,一次送出、同時跑多個環境', 'AI runs the tests, many environments at once', 'AI 自动操作,一次提交、同时跑多个环境', 'AI が自動で操作し、複数環境を同時に実行', 'AI가 자동 조작, 여러 환경을 동시에 실행'],
-    },
-    {
-      icon: 'eye',
-      pain: ['Unity、Cocos 沒有 UI 元件,腳本寫不了', 'Unity and Cocos games have no UI tree to script', 'Unity、Cocos 没有 UI 元件,脚本写不了', 'Unity や Cocos には UI 要素がなくスクリプト化できない', 'Unity, Cocos에는 UI 요소가 없어 스크립트 작성 불가'],
-      fix: ['只看畫面操作,改版也不必重寫腳本', 'Works from the screen; no scripts to rewrite', '只看画面操作,改版也不必重写脚本', '画面だけで操作、改版してもスクリプト不要', '화면만 보고 조작, 개편돼도 스크립트 재작성 불필요'],
-    },
-    {
-      icon: 'check',
-      pain: ['問題靠口頭回報,難以重現與追蹤', 'Bugs reported by word of mouth are hard to reproduce', '问题靠口头回报,难以重现与追踪', '口頭の報告では不具合を再現・追跡しにくい', '구두 보고로는 문제를 재현·추적하기 어려움'],
-      fix: ['逐步截圖、整場錄影、自動判定成敗', 'Step screenshots, full recording, automatic verdicts', '逐步截图、整场录像、自动判定成败', 'ステップ画像・全編録画・自動判定', '단계별 스크린샷·전체 녹화·자동 판정'],
-    },
-    {
-      icon: 'coin',
-      pain: ['雲端真機與 AI 費用看不清楚', 'Cloud device and AI costs are opaque', '云端真机与 AI 费用看不清楚', 'クラウド実機と AI の費用が見えない', '클라우드 실기기와 AI 비용이 불투명함'],
-      fix: ['每筆費用逐項列出,達預算自動停止', 'Every charge itemised; runs stop at the budget', '每笔费用逐项列出,达预算自动停止', '費用を項目ごとに表示、予算で自動停止', '모든 비용을 항목별 표시, 예산 도달 시 자동 중지'],
-    },
-  ] as ReadonlyArray<{ icon: InfoIconName; pain: L5; fix: L5 }>,
   runtimesTitle: ['執行環境', 'Runtimes', '执行环境', '実行環境', '실행 환경'] as L5,
   runtimes: [
     { icon: 'cloud', name: ['Web', 'Web', 'Web', 'Web', 'Web'] },
@@ -116,9 +104,7 @@ export function meetsPasswordPolicy(pw: string): boolean {
 function Brand({ name }: { name: string }) {
   return (
     <span className="login__brand">
-      <span className="login__logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l10-6.5z" fill="currentColor" /></svg>
-      </span>
+      <BrandMark className="login__logo" />
       <span className="login__brand-name">{name}</span>
     </span>
   );
@@ -128,6 +114,7 @@ export function LoginPage() {
   const { t, locale } = useI18n();
   const pick = (v: L5) => v[LOC_IDX[locale] ?? 1] ?? v[1];
   const { login, completeNewPassword } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -207,30 +194,30 @@ export function LoginPage() {
             <p className="login__lead">{pick(INTRO.lead)}</p>
           </div>
 
-          {/* AI 的工作流程:一行看完 */}
+          {/* 主視覺:AI 看畫面 → 自己點 → 交出報告 */}
+          <div className="login__art">
+            <LoginIllustration />
+          </div>
+
+          {/* AI 的工作流程:五個圖示一條線 */}
           <ol className="login__pipe">
-            {INTRO.pipeline.map((s, i) => (
-              <li key={s[1]} className="login__pipe-step">
-                <span className="login__pipe-dot" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-                <span>{pick(s)}</span>
+            {INTRO.pipeline.map((s) => (
+              <li key={s.name[1]} className="login__pipe-step">
+                <span className="login__pipe-dot" aria-hidden="true"><InfoIcon name={s.icon} size={15} /></span>
+                <span>{pick(s.name)}</span>
               </li>
             ))}
           </ol>
 
-          <section className="login__why" aria-labelledby="login-why-title">
-            <h3 id="login-why-title" className="login__section-title">{pick(INTRO.whyTitle)}</h3>
-            <ul className="login__why-list">
-              {INTRO.why.map((w) => (
-                <li key={w.pain[1]} className="login__why-item">
-                  <span className="login__why-icon" aria-hidden="true"><InfoIcon name={w.icon} size={18} /></span>
-                  <span className="login__why-text">
-                    <span className="login__why-pain">{pick(w.pain)}</span>
-                    <strong className="login__why-fix">{pick(w.fix)}</strong>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {/* 能做什麼:圖示 + 短句 */}
+          <ul className="login__hl" aria-label={pick(INTRO.whyTitle)}>
+            {INTRO.highlights.map((h) => (
+              <li key={h.text[1]} className="login__hl-item">
+                <span className="login__hl-icon" aria-hidden="true"><InfoIcon name={h.icon} size={18} /></span>
+                <span>{pick(h.text)}</span>
+              </li>
+            ))}
+          </ul>
 
           <section className="login__rt" aria-labelledby="login-rt-title">
             <h3 id="login-rt-title" className="login__section-title">{pick(INTRO.runtimesTitle)}</h3>
@@ -255,6 +242,15 @@ export function LoginPage() {
       <main className="login__panel" role="main">
         <div className="login__panel-top">
           <LanguageSelect className="login__lang" />
+          <button
+            type="button"
+            className="login__theme"
+            onClick={toggleTheme}
+            aria-label={t('theme.toggle')}
+            title={theme === 'dark' ? t('theme.light') : t('theme.dark')}
+          >
+            <ThemeGlyph theme={theme} />
+          </button>
         </div>
 
         {challenge ? (

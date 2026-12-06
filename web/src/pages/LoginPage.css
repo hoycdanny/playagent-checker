@@ -1,6 +1,8 @@
 /*
- * 登入頁:深色科技風。整頁固定深色(登入前還沒有使用者的主題偏好),
- * 左側介紹、右側玻璃質感表單卡;背景是淡格線 + 兩團光暈 + 一道緩慢的掃描線。
+ * 登入頁:科技風。左側一張主視覺 + 圖示短句,右側玻璃質感表單卡;
+ * 背景是淡格線 + 兩團光暈 + 一道緩慢的掃描線。
+ * 深色是預設;右上角可切亮色(跟登入後同一個主題設定,data-theme)。
+ * 顏色都收在 --lg-* 變數裡,亮色主題只換這些值(見檔尾)。
  */
 .login {
   --lg-bg: #060a17;
@@ -10,7 +12,27 @@
   --lg-line: rgba(148, 163, 255, 0.16);
   --lg-cyan: #22d3ee;
   --lg-indigo: #6366f1;
+  --lg-purple: #a855f7;
   --lg-grad: linear-gradient(120deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
+  --lg-head-grad: linear-gradient(120deg, #ffffff 0%, #c7d2fe 60%, #67e8f9 100%);
+  --lg-tile: rgba(255, 255, 255, 0.035);
+  --lg-card: rgba(15, 22, 48, 0.72);
+  --lg-card-border: rgba(148, 163, 255, 0.2);
+  --lg-input: rgba(255, 255, 255, 0.04);
+  --lg-autofill: #111833;
+  --lg-panel: linear-gradient(180deg, rgba(10, 15, 35, 0.55), rgba(6, 10, 23, 0.75));
+  --lg-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --lg-error: #fca5a5;
+  /* 主視覺(LoginIllustration) */
+  --lg-device: #0d1430;
+  --lg-device-edge: rgba(148, 163, 255, 0.35);
+  --lg-screen-top: #1a1f4a;
+  --lg-screen-bot: #0b1026;
+  --lg-reel: rgba(255, 255, 255, 0.07);
+  --lg-sym: #fbbf24;
+  --lg-report: rgba(15, 22, 48, 0.9);
+  --lg-bar: rgba(220, 228, 255, 0.22);
+  --lg-pass: #22c55e;
 
   position: relative;
   min-height: 100vh;
@@ -117,7 +139,7 @@
   font-weight: 750;
   line-height: 1.15;
   letter-spacing: -0.01em;
-  background: linear-gradient(120deg, #ffffff 0%, #c7d2fe 60%, #67e8f9 100%);
+  background: var(--lg-head-grad);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -194,7 +216,7 @@
   gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--lg-tile);
   border: 1px solid var(--lg-line);
   transition: border-color 160ms ease, background-color 160ms ease;
 }
@@ -267,7 +289,7 @@
   flex-direction: column;
   padding: 24px 40px;
   border-left: 1px solid var(--lg-line);
-  background: linear-gradient(180deg, rgba(10, 15, 35, 0.55), rgba(6, 10, 23, 0.75));
+  background: var(--lg-panel);
   backdrop-filter: blur(6px);
 }
 .login__panel-top {
@@ -297,9 +319,9 @@
   gap: 18px;
   padding: 32px 30px;
   border-radius: 16px;
-  background: rgba(15, 22, 48, 0.72);
-  border: 1px solid rgba(148, 163, 255, 0.2);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+  background: var(--lg-card);
+  border: 1px solid var(--lg-card-border);
+  box-shadow: var(--lg-shadow), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
 }
 /* 卡片上緣一道漸層光 */
 .login__card::before {
@@ -357,8 +379,8 @@
   border-radius: 9px;
   font-size: 15px;
   color: var(--lg-text);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(148, 163, 255, 0.22);
+  background: var(--lg-input);
+  border: 1px solid var(--lg-card-border);
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -372,14 +394,14 @@
 /* Chrome 自動填入會蓋成淺色底:改回深色 */
 .login__field input:-webkit-autofill {
   -webkit-text-fill-color: var(--lg-text);
-  -webkit-box-shadow: 0 0 0 40px #111833 inset;
+  -webkit-box-shadow: 0 0 0 40px var(--lg-autofill) inset;
   caret-color: var(--lg-text);
 }
 
 .login__error {
   margin: 0;
   font-size: 13px;
-  color: #fca5a5;
+  color: var(--lg-error);
 }
 
 .login__submit {
@@ -443,4 +465,252 @@
   .login__card-brand {
     display: flex;
   }
+}
+
+/* ── 主視覺(LoginIllustration) ── */
+.login__art {
+  width: 100%;
+  max-width: 520px;
+}
+.lgill {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.lgill__device {
+  fill: var(--lg-device);
+  stroke: var(--lg-device-edge);
+  stroke-width: 1.5;
+}
+.lgill__reels rect {
+  fill: var(--lg-reel);
+}
+.lgill__sym > * {
+  fill: var(--lg-sym);
+  opacity: 0.9;
+}
+.lgill__coin {
+  fill: var(--lg-sym);
+  opacity: 0.75;
+}
+.lgill__btn-text {
+  fill: #fff;
+  font: 700 14px var(--font-sans, sans-serif);
+  letter-spacing: 0.12em;
+}
+.lgill__scan {
+  fill: var(--lg-cyan);
+  opacity: 0.16;
+  animation: lgill-scan 3.2s ease-in-out infinite;
+}
+@keyframes lgill-scan {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(168px); }
+  100% { transform: translateY(0); }
+}
+.lgill__target {
+  fill: none;
+  stroke: var(--lg-cyan);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transform-origin: 124px 182px;
+  animation: lgill-lock 3.2s ease-in-out infinite;
+}
+@keyframes lgill-lock {
+  0%, 40% { transform: scale(1.35); opacity: 0; }
+  60%, 100% { transform: scale(1); opacity: 1; }
+}
+.lgill__ripple {
+  fill: none;
+  stroke: var(--lg-cyan);
+  stroke-width: 2;
+  transform-origin: 132px 190px;
+  animation: lgill-ripple 3.2s ease-out infinite;
+}
+@keyframes lgill-ripple {
+  0%, 62% { transform: scale(0.4); opacity: 0; }
+  70% { opacity: 0.9; }
+  100% { transform: scale(3); opacity: 0; }
+}
+.lgill__cursor {
+  fill: #fff;
+  stroke: var(--lg-indigo);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.lgill__ai circle:first-child {
+  fill: var(--lg-card);
+  stroke: url(#lgill-grad);
+  stroke-width: 2;
+}
+.lgill__eye {
+  fill: none;
+  stroke: var(--lg-cyan);
+  stroke-width: 2;
+}
+.lgill__pupil {
+  fill: var(--lg-cyan);
+}
+.lgill__link {
+  fill: none;
+  stroke: var(--lg-indigo);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 5;
+  animation: lgill-flow 1.4s linear infinite;
+}
+@keyframes lgill-flow {
+  to { stroke-dashoffset: -20; }
+}
+.lgill__card {
+  fill: var(--lg-report);
+  stroke: var(--lg-card-border);
+  stroke-width: 1.2;
+}
+.lgill__line {
+  fill: var(--lg-bar);
+}
+.lgill__line--title {
+  fill: var(--lg-muted);
+}
+.lgill__pass {
+  fill: var(--lg-pass);
+}
+.lgill__pass-text {
+  fill: #fff;
+  font: 700 11px var(--font-sans, sans-serif);
+  letter-spacing: 0.1em;
+}
+.lgill__check-bg {
+  fill: color-mix(in srgb, var(--lg-pass) 20%, transparent);
+}
+.lgill__check {
+  fill: none;
+  stroke: var(--lg-pass);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lgill__row {
+  animation: lgill-row 3.2s ease-out infinite;
+}
+@keyframes lgill-row {
+  0% { opacity: 0.25; }
+  30%, 100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lgill__scan, .lgill__target, .lgill__ripple, .lgill__link, .lgill__row { animation: none; }
+  .lgill__ripple { opacity: 0; }
+}
+
+/* ── 能做什麼:圖示 + 短句 ── */
+.login__hl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.login__hl-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lg-text);
+  background: var(--lg-tile);
+  border: 1px solid var(--lg-line);
+}
+.login__hl-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--lg-cyan);
+  background: color-mix(in srgb, var(--lg-cyan) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-cyan) 30%, transparent);
+}
+/* 流程節點改放 icon */
+.login__pipe-dot {
+  color: var(--lg-cyan);
+}
+
+/* ── 右上:亮暗切換 ── */
+.login__panel-top {
+  align-items: center;
+  gap: 8px;
+}
+.login__theme {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 34px;
+  border-radius: 8px;
+  color: var(--lg-text);
+  background: var(--lg-input);
+  border: 1px solid var(--lg-line);
+  cursor: pointer;
+}
+.login__theme:hover {
+  border-color: var(--lg-cyan);
+}
+.login__lang select {
+  background: var(--lg-input);
+}
+
+@media (max-width: 1180px) {
+  .login__hl { grid-template-columns: 1fr; }
+}
+/* 筆電高度:主視覺縮小,左側一屏放得下(含最下面那行說明) */
+@media (max-height: 940px) {
+  .login__art { max-width: 400px; }
+  .login__intro-inner { gap: 20px; }
+}
+@media (max-height: 820px) {
+  .login__art { max-width: 340px; }
+}
+
+/* ── 亮色主題:只換 --lg-* 的值,版面與動畫完全相同 ── */
+:root[data-theme='light'] .login {
+  --lg-bg: #eef2ff;
+  --lg-text: #141a33;
+  --lg-muted: rgba(20, 26, 51, 0.68);
+  --lg-faint: rgba(20, 26, 51, 0.5);
+  --lg-line: rgba(79, 70, 229, 0.16);
+  --lg-cyan: #0891b2;
+  --lg-indigo: #4f46e5;
+  --lg-purple: #9333ea;
+  --lg-grad: linear-gradient(120deg, #0891b2 0%, #4f46e5 55%, #9333ea 100%);
+  --lg-head-grad: linear-gradient(120deg, #1e1b4b 0%, #4338ca 60%, #0891b2 100%);
+  --lg-tile: rgba(255, 255, 255, 0.7);
+  --lg-card: rgba(255, 255, 255, 0.88);
+  --lg-card-border: rgba(79, 70, 229, 0.22);
+  --lg-input: #ffffff;
+  --lg-autofill: #ffffff;
+  --lg-panel: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(238, 242, 255, 0.85));
+  --lg-shadow: 0 24px 60px rgba(30, 27, 75, 0.14);
+  --lg-error: #b91c1c;
+  --lg-device: #1e1b4b;
+  --lg-device-edge: rgba(79, 70, 229, 0.45);
+  --lg-screen-top: #312e81;
+  --lg-screen-bot: #1e1b4b;
+  --lg-report: #ffffff;
+  --lg-bar: rgba(20, 26, 51, 0.14);
+  --lg-pass: #16a34a;
+}
+:root[data-theme='light'] .login__bg {
+  background:
+    radial-gradient(600px 420px at 12% 18%, rgba(8, 145, 178, 0.14), transparent 70%),
+    radial-gradient(700px 520px at 78% 82%, rgba(79, 70, 229, 0.16), transparent 70%),
+    radial-gradient(420px 320px at 60% 10%, rgba(147, 51, 234, 0.1), transparent 70%);
+}
+:root[data-theme='light'] .login__notice {
+  color: #92400e;
 }

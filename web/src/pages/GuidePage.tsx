@@ -2,6 +2,8 @@ import { Suspense, lazy } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { guideContent } from './guideContent.ts';
+import { guideUpdate } from './guide/updates.ts';
+import { InfoIcon } from '../components/tasks/InfoIcon.tsx';
 import { useQuery } from '../api/useQuery.ts';
 import { apiGet, type ListResponse } from '../api/client.ts';
 import FlowGraph from '../components/FlowGraph.tsx';
@@ -31,7 +33,8 @@ const UI = {
 } as const;
 
 /**
- * 使用說明頁,四大區塊:
+ * 使用說明頁。最上面是「看圖就懂」的兩組卡片(六步上手、主要功能),
+ * 原本的四大區塊收進「展開詳細說明」裡,需要時再看:
  *  ① 系統用途(≤100 字)
  *  ② 技術架構說明 —— 大型操作流程圖
  *  ③ 系統架構說明 —— AWS 架構圖(每框標 AWS 服務)
@@ -40,6 +43,7 @@ const UI = {
 export default function GuidePage() {
   const { locale } = useI18n();
   const g = guideContent(locale);
+  const up = guideUpdate(locale);
   const ui = (k: keyof typeof UI) => UI[k][LOC_IDX[locale] ?? 1] ?? UI[k][1];
   // 完整可用模型清單:直接向後端 /models 取得(隨 Bedrock 目錄更新,不會過時)。
   const models = useQuery<ListResponse<CatalogModel>>('models-all', () =>
@@ -52,7 +56,47 @@ export default function GuidePage() {
       {/* Hero */}
       <header className="guide__hero">
         <h1 className="guide__hero-title">{g.heroTitle}</h1>
+        <p className="guide__hero-lead">{g.purposeBody}</p>
       </header>
+
+      {/* 六步上手:一個 icon + 一行字,看圖就知道要做什麼 */}
+      <section className="guide__block" aria-labelledby="guide-tour">
+        <h2 id="guide-tour" className="guide__h2">{up.tourTitle}</h2>
+        <p className="guide__lead">{up.tourLead}</p>
+        <ol className="guide__tour">
+          {up.tour.map((c, i) => (
+            <li key={c.title} className="guide__tour-step">
+              <span className="guide__tour-icon" aria-hidden="true"><InfoIcon name={c.icon} size={22} /></span>
+              <span className="guide__tour-num" aria-hidden="true">{i + 1}</span>
+              <strong className="guide__tour-title">{c.title}</strong>
+              <span className="guide__tour-body">{c.body}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="guide__cta guide__cta--inline">
+          <Link to="/apps" className="guide__cta-btn">{ui('cta')}</Link>
+        </div>
+      </section>
+
+      {/* 主要功能 */}
+      <section className="guide__block" aria-labelledby="guide-features">
+        <h2 id="guide-features" className="guide__h2">{up.featuresTitle}</h2>
+        <ul className="guide__cards">
+          {up.features.map((c) => (
+            <li key={c.title} className="guide__card">
+              <span className="guide__card-icon" aria-hidden="true"><InfoIcon name={c.icon} size={20} /></span>
+              <span className="guide__card-text">
+                <strong>{c.title}</strong>
+                <span>{c.body}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* 詳細說明:原本的四大區塊。預設收合,畫面上先只有圖示卡片。 */}
+      <details className="guide__details">
+        <summary className="guide__details-summary">{up.detailsToggle}</summary>
 
       {/* ① 系統用途 */}
       <div className="guide__block">
@@ -168,6 +212,8 @@ export default function GuidePage() {
           </div>
         ))}
       </div>
+
+      </details>
 
       <div className="guide__cta">
         <Link to="/apps" className="guide__cta-btn">
