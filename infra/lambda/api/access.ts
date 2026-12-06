@@ -40,10 +40,19 @@ export function memberKey(username: string): string {
   return username.trim().toLowerCase();
 }
 
+/**
+ * 名單用 email 當 key:本 pool 以 email 登入,Cognito 的 username 是內部 UUID
+ * (token 的 cognito:username 也是 UUID),email 才是成員管理頁與名單共用的識別。
+ */
 export function usernameFromClaims(claims: unknown): string {
   const c = (claims ?? {}) as Record<string, unknown>;
-  const u = c['cognito:username'] ?? c['email'] ?? c['sub'] ?? '';
+  const u = c['email'] ?? c['cognito:username'] ?? c['sub'] ?? '';
   return memberKey(String(u));
+}
+
+/** 成員紀錄 → 名單 key(優先 email)。 */
+export function memberAccessKey(m: { email?: string | null; username: string }): string {
+  return memberKey(m.email ?? m.username);
 }
 
 export interface MemberAccessEntry {

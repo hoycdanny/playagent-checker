@@ -77,6 +77,7 @@ import {
   canSeeApp,
   isRole,
   jobIdInPath,
+  memberAccessKey,
   memberKey,
   readAccessFile,
   roleFromClaims,
@@ -686,7 +687,7 @@ export async function handleRequest(
         });
         // 一般成員一定寫名單(沒給 = 空,建好後由租戶管理員分配);管理員不需要名單。
         if (newRole === 'member') {
-          await setMemberApps(await deps.getTenantS3(input.tenantId), deps.bucket, input.tenantId, member.username, apps === '*' ? null : (apps ?? []), usernameFromClaims(req.claims));
+          await setMemberApps(await deps.getTenantS3(input.tenantId), deps.bucket, input.tenantId, memberAccessKey(member), apps === '*' ? null : (apps ?? []), usernameFromClaims(req.claims));
         }
         return json(201, { ...member, role: newRole, apps: newRole === 'member' && apps !== '*' ? (apps ?? []) : '*' });
       }
@@ -1989,9 +1990,9 @@ export async function handleRequest(
           await deps.userAdmin.setTenant(movedName, tenantId);
           // 一般成員換到新租戶:先給空名單,由新租戶的管理員分配專案(不會一搬過去就看到全部遊戲)。
           if (before && !before.admin && !before.tenantAdmin) {
-            await setMemberApps(await deps.getTenantS3(tenantId), deps.bucket, tenantId, movedName, [], usernameFromClaims(req.claims));
+            await setMemberApps(await deps.getTenantS3(tenantId), deps.bucket, tenantId, before.email ?? movedName, [], usernameFromClaims(req.claims));
             if (before.tenantId && before.tenantId !== tenantId && TENANT_ID_RE.test(before.tenantId)) {
-              await setMemberApps(await deps.getTenantS3(before.tenantId), deps.bucket, before.tenantId, movedName, null).catch(() => {});
+              await setMemberApps(await deps.getTenantS3(before.tenantId), deps.bucket, before.tenantId, before.email ?? movedName, null).catch(() => {});
             }
           }
           return json(200, { username: decodeURIComponent(memberUpdate[1]!), tenantId });
@@ -2006,7 +2007,7 @@ export async function handleRequest(
           await deps.userAdmin.deleteMember(username);
           // 一併清掉他的專案名單(同一個 email 之後重建時不會繼承舊分配)。
           if (target?.tenantId) {
-            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, username, null).catch(() => {});
+            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, target.email ?? username, null).catch(() => {});
           }
           return json(200, { username, deleted: true });
         }
@@ -2025,7 +2026,7 @@ export async function handleRequest(
           await deps.userAdmin.setRole(username, next);
           // 降成一般成員:先給空名單,再由租戶管理員分配(不要一降級就看到全部專案)。
           if (next === 'member' && target?.tenantId && (target.admin || target.tenantAdmin)) {
-            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, username, [], usernameFromClaims(req.claims));
+            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, target.email ?? username, [], usernameFromClaims(req.claims));
           }
           return json(200, { username, role: next, note: '角色在對方下次換新登入憑證時生效(最多約 1 小時,重新登入立即生效)' });
         }
@@ -2047,10 +2048,10 @@ export async function handleRequest(
             if (parsed === 'invalid' || parsed === undefined) return json(400, { error: 'apps 必須是專案 id 陣列,或 "*"(全部專案)' });
             const known = new Set(apps.map((x) => x.id));
             if (parsed !== '*' && parsed.some((id) => !known.has(id))) return json(400, { error: '有專案不在對方的租戶裡' });
-            await setMemberApps(s3, deps.bucket, targetTenant, username, parsed === '*' ? null : parsed, usernameFromClaims(req.claims));
+            await setMemberApps(s3, deps.bucket, targetTenant, target?.email ?? username, parsed === '*' ? null : parsed, usernameFromClaims(req.claims));
           }
           const file = await readAccessFile(s3, deps.bucket, targetTenant);
-          const entry = file.members[memberKey(username)];
+          const entry = file.members[memberKey(target?.email ?? username)];
           return json(200, {
             username,
             tenantId: targetTenant,
@@ -2621,7 +2622,7 @@ async function guardMemberTarget(
   if (!ua) return null;
   const target = ua.getMember
     ? await ua.getMember(username)
-    : (await ua.listMembers()).find((m) => memberKey(m.username) === memberKey(username)) ?? null;
+    : (await ua.listMembers()).find((m) => memberKey(m.username) === memberKey(username) || memberKey(m.email ?? '') === memberKey(username)) ?? null;
   if (role === 'platform-admin') return target;
   if (!target || target.tenantId !== tenantId) throw new MemberNotFoundError('找不到這個成員');
   if (target.admin) throw new ForbiddenError('租戶管理員不能管理平台管理員');
@@ -2642,7 +2643,7 @@ async function withMemberAccess(
   }));
   return members.map((m) => {
     const r: Role = m.admin ? 'platform-admin' : m.tenantAdmin ? 'tenant-admin' : 'member';
-    const entry = m.tenantId ? files.get(m.tenantId)?.members[memberKey(m.username)] : undefined;
+    const entry = m.tenantId ? files.get(m.tenantId)?.members[memberAccessKey(m)] : undefined;
     return { ...m, role: r, apps: r !== 'member' || !entry ? '*' : entry.apps };
   });
 }

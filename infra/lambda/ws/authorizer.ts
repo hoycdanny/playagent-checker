@@ -112,7 +112,8 @@ export async function handler(event: WsAuthorizerEvent): Promise<PolicyResponse>
       tenantId,
       sub: String(payload.sub),
       role: 'user',
-      username: String(payload['cognito:username'] ?? payload['email'] ?? '').toLowerCase(),
+      // 名單以 email 為 key(本 pool 的 cognito:username 是 UUID)。
+      username: String(payload['email'] ?? payload['cognito:username'] ?? '').toLowerCase(),
       groups: Array.isArray(groups) ? groups.join(',') : '',
     });
   } catch {
