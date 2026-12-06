@@ -25,32 +25,32 @@
 
 /* 淺色主題 */
 :root[data-theme='light'] {
-  --bg: #f4f6fb;
+  --bg: #f2f3f3;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --border: #e0e4ee;
-  --border-strong: #c5cbda;
-  --text-primary: #161a27;
-  --text-secondary: #464e63;
-  --text-tertiary: #6b7285;
-  --brand: #4f46e5;
-  --brand-hover: #4338ca;
+  --border: #d5dbdb;
+  --border-strong: #aab7b8;
+  --text-primary: #16191f;
+  --text-secondary: #414d5c;
+  --text-tertiary: #5f6b7a;
+  --brand: #0972d3;
+  --brand-hover: #033160;
   --brand-contrast: #ffffff;
-  --focus-ring: #4f46e5;
+  --focus-ring: #0972d3;
   /* 與登入頁同一道漸層(青 → 靛 → 紫);淺色底上用深一階的色才看得清 */
-  --brand-grad: linear-gradient(120deg, #0891b2 0%, #4f46e5 55%, #9333ea 100%);
-  --brand-soft: rgba(79, 70, 229, 0.08);
-  --accent: #0891b2;
+  --brand-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
+  --brand-soft: rgba(9, 114, 211, 0.08);
+  --accent: #ec7211;
   /* 背景:淡格線 + 兩團光暈(App.css 的 .app-shell 使用) */
-  --app-glow-1: rgba(8, 145, 178, 0.07);
-  --app-glow-2: rgba(79, 70, 229, 0.07);
-  --app-grid: rgba(79, 70, 229, 0.035);
+  --app-glow-1: rgba(255, 153, 0, 0.06);
+  --app-glow-2: rgba(9, 114, 211, 0.05);
+  --app-grid: rgba(35, 47, 62, 0.035);
 
-  --status-pass: #1a7f3c;
-  --status-fail: #c0392b;
+  --status-pass: #037f0c;
+  --status-fail: #d91515;
   --status-error: #b15c00;
   --status-cancelled: #5a6472;
-  --status-running: #2f6fd0;
+  --status-running: #0972d3;
 
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.1);
@@ -80,35 +80,42 @@
   --hue-script: #8b3fd1;
   --hue-warn: #c0392b;
   --hue-sub: #0e8a86;
+  --on-accent: #16191f;
+  --nav-bg: #232f3e;
+  --nav-border: #414d5c;
+  --nav-text: #ffffff;
+  --nav-muted: #d5dbdb;
+  --nav-hover: rgba(255, 255, 255, 0.08);
+  --nav-active: #ff9900;
 }
 
 /* 深色主題 */
 :root[data-theme='dark'] {
-  --bg: #070b18;
-  --surface: #0f1528;
-  --surface-raised: #161e38;
-  --border: #252f52;
-  --border-strong: #36426d;
-  --text-primary: #eef1ff;
-  --text-secondary: #b8c0dc;
-  --text-tertiary: #8b94b4;
-  --brand: #818cf8;
-  --brand-hover: #a5b4fc;
-  --brand-contrast: #070b18;
-  --focus-ring: #22d3ee;
+  --bg: #0f1b2a;
+  --surface: #192534;
+  --surface-raised: #232f3e;
+  --border: #414d5c;
+  --border-strong: #5f6b7a;
+  --text-primary: #e9ebed;
+  --text-secondary: #c6c6cd;
+  --text-tertiary: #9ba7b6;
+  --brand: #539fe5;
+  --brand-hover: #89bdee;
+  --brand-contrast: #0f1b2a;
+  --focus-ring: #539fe5;
   /* 與登入頁同一道漸層(青 → 靛 → 紫) */
-  --brand-grad: linear-gradient(120deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
-  --brand-soft: rgba(129, 140, 248, 0.12);
-  --accent: #22d3ee;
-  --app-glow-1: rgba(34, 211, 238, 0.07);
-  --app-glow-2: rgba(99, 102, 241, 0.12);
-  --app-grid: rgba(148, 163, 255, 0.05);
+  --brand-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
+  --brand-soft: rgba(83, 159, 229, 0.14);
+  --accent: #ff9900;
+  --app-glow-1: rgba(255, 153, 0, 0.06);
+  --app-glow-2: rgba(83, 159, 229, 0.07);
+  --app-grid: rgba(233, 235, 237, 0.03);
 
-  --status-pass: #4ec97a;
-  --status-fail: #ff7a6b;
+  --status-pass: #29ad32;
+  --status-fail: #ff5d64;
   --status-error: #f0a24b;
   --status-cancelled: #9aa3b2;
-  --status-running: #6ba8ff;
+  --status-running: #539fe5;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
@@ -123,8 +130,8 @@
   --arch-slate: #9aa3b2;
 
   /* 任務詳情:凹陷的輸入區 / 軌道、Log 區、誰決定這一步的配色 */
-  --surface-sunken: #0a1022;
-  --code-bg: #060a17;
+  --surface-sunken: #0b1520;
+  --code-bg: #0b1520;
   --code-text: #cbd5e1;
   --code-muted: #8b95a5;
   --code-strong: #ede9fe;
@@ -138,6 +145,13 @@
   --hue-script: #c084fc;
   --hue-warn: #f87171;
   --hue-sub: #2dd4bf;
+  --on-accent: #0f1b2a;
+  --nav-bg: #232f3e;
+  --nav-border: #414d5c;
+  --nav-text: #ffffff;
+  --nav-muted: #d5dbdb;
+  --nav-hover: rgba(255, 255, 255, 0.08);
+  --nav-active: #ff9900;
 }
 
 * {

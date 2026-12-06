@@ -1,7 +1,7 @@
+/* 頂欄:AWS Console 的 Squid Ink 深藍底(亮暗主題都一樣,與 Console 相同),目前區域用 AWS 橘標示 */
 .topbar {
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--nav-border);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -27,7 +27,7 @@
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--brand-grad);
   box-shadow: 0 0 14px color-mix(in srgb, var(--brand) 45%, transparent);
   flex: none;
@@ -295,4 +295,55 @@
   .topbar__lang select {
     max-width: 96px;
   }
+}
+
+/* ── 深色頂欄上的文字與控制項(覆寫上面依主題的 surface / text 色) ── */
+.topbar__name {
+  color: var(--nav-text);
+}
+.topbar::after {
+  height: 1px;
+  opacity: 0.9;
+}
+.topbar__nav-link,
+.topbar__mobile-link {
+  color: var(--nav-muted);
+}
+.topbar__nav-link:hover,
+.topbar__mobile-link:hover {
+  background: var(--nav-hover);
+  color: var(--nav-text);
+}
+.topbar__nav-link--active,
+.topbar__mobile-link--active {
+  color: var(--nav-active);
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--nav-active);
+  border-radius: 0;
+}
+.topbar__lang select,
+.topbar__theme,
+.topbar__menu-btn,
+.topbar__logout {
+  background: transparent;
+  color: var(--nav-text);
+  border-color: var(--nav-border);
+}
+.topbar__lang select option {
+  color: #16191f;
+}
+.topbar__theme:hover,
+.topbar__menu-btn:hover,
+.topbar__logout:hover {
+  border-color: var(--nav-muted);
+  color: var(--nav-text);
+}
+.topbar__email {
+  color: var(--nav-text);
+}
+.topbar__tenant {
+  color: var(--nav-muted);
+}
+.topbar__mobile-nav {
+  border-top-color: var(--nav-border);
 }

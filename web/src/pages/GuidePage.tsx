@@ -214,12 +214,6 @@ export default function GuidePage() {
       </div>
 
       </details>
-
-      <div className="guide__cta">
-        <Link to="/apps" className="guide__cta-btn">
-          {ui('cta')}
-        </Link>
-      </div>
     </section>
   );
 }

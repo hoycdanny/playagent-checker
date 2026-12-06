@@ -5,34 +5,34 @@
  * 顏色都收在 --lg-* 變數裡,亮色主題只換這些值(見檔尾)。
  */
 .login {
-  --lg-bg: #060a17;
-  --lg-text: #e6ebff;
-  --lg-muted: rgba(220, 228, 255, 0.62);
-  --lg-faint: rgba(220, 228, 255, 0.42);
-  --lg-line: rgba(148, 163, 255, 0.16);
-  --lg-cyan: #22d3ee;
-  --lg-indigo: #6366f1;
-  --lg-purple: #a855f7;
-  --lg-grad: linear-gradient(120deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
-  --lg-head-grad: linear-gradient(120deg, #ffffff 0%, #c7d2fe 60%, #67e8f9 100%);
-  --lg-tile: rgba(255, 255, 255, 0.035);
-  --lg-card: rgba(15, 22, 48, 0.72);
-  --lg-card-border: rgba(148, 163, 255, 0.2);
+  --lg-bg: #0f1b2a;
+  --lg-text: #e9ebed;
+  --lg-muted: rgba(233, 235, 237, 0.68);
+  --lg-faint: rgba(233, 235, 237, 0.46);
+  --lg-line: rgba(141, 153, 168, 0.22);
+  --lg-cyan: #ff9900;
+  --lg-indigo: #539fe5;
+  --lg-purple: #ec7211;
+  --lg-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
+  --lg-head-grad: linear-gradient(120deg, #ffffff 0%, #ffe0b3 55%, #ff9900 100%);
+  --lg-tile: rgba(255, 255, 255, 0.04);
+  --lg-card: rgba(25, 37, 52, 0.86);
+  --lg-card-border: rgba(141, 153, 168, 0.3);
   --lg-input: rgba(255, 255, 255, 0.04);
-  --lg-autofill: #111833;
-  --lg-panel: linear-gradient(180deg, rgba(10, 15, 35, 0.55), rgba(6, 10, 23, 0.75));
+  --lg-autofill: #192534;
+  --lg-panel: linear-gradient(180deg, rgba(35, 47, 62, 0.6), rgba(15, 27, 42, 0.85));
   --lg-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   --lg-error: #fca5a5;
   /* 主視覺(LoginIllustration) */
-  --lg-device: #0d1430;
-  --lg-device-edge: rgba(148, 163, 255, 0.35);
-  --lg-screen-top: #1a1f4a;
-  --lg-screen-bot: #0b1026;
+  --lg-device: #232f3e;
+  --lg-device-edge: rgba(141, 153, 168, 0.4);
+  --lg-screen-top: #2b3c52;
+  --lg-screen-bot: #16202d;
   --lg-reel: rgba(255, 255, 255, 0.07);
   --lg-sym: #fbbf24;
-  --lg-report: rgba(15, 22, 48, 0.9);
+  --lg-report: rgba(25, 37, 52, 0.95);
   --lg-bar: rgba(220, 228, 255, 0.22);
-  --lg-pass: #22c55e;
+  --lg-pass: #29ad32;
 
   position: relative;
   min-height: 100vh;
@@ -42,6 +42,8 @@
   color: var(--lg-text);
   overflow: hidden;
   isolation: isolate;
+  --lg-edge: #8d99a8;
+  --lg-on-accent: #0f1b2a;
 }
 
 /* ── 背景 ── */
@@ -51,9 +53,9 @@
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(600px 420px at 12% 18%, rgba(34, 211, 238, 0.16), transparent 70%),
-    radial-gradient(700px 520px at 78% 82%, rgba(99, 102, 241, 0.22), transparent 70%),
-    radial-gradient(420px 320px at 60% 10%, rgba(168, 85, 247, 0.12), transparent 70%);
+    radial-gradient(600px 420px at 12% 18%, color-mix(in srgb, var(--lg-cyan) 16%, transparent), transparent 70%),
+    radial-gradient(700px 520px at 78% 82%, color-mix(in srgb, var(--lg-indigo) 22%, transparent), transparent 70%),
+    radial-gradient(420px 320px at 60% 10%, color-mix(in srgb, var(--lg-purple) 12%, transparent), transparent 70%);
 }
 .login__bg::before {
   content: '';
@@ -73,7 +75,7 @@
   right: 0;
   height: 140px;
   top: -140px;
-  background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.07), transparent);
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--lg-cyan) 7%, transparent), transparent);
   animation: login-scan 9s linear infinite;
 }
 @keyframes login-scan {
@@ -99,9 +101,9 @@
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  color: #fff;
+  color: #232f3e;
   background: var(--lg-grad);
-  box-shadow: 0 0 18px rgba(99, 102, 241, 0.55);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--lg-indigo) 55%, transparent);
 }
 
 /* ── 左側介紹 ── */
@@ -168,7 +170,7 @@
   left: 10%;
   right: 10%;
   height: 1px;
-  background: linear-gradient(90deg, rgba(34, 211, 238, 0.7), rgba(99, 102, 241, 0.7), rgba(168, 85, 247, 0.7));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lg-cyan) 70%, transparent), color-mix(in srgb, var(--lg-indigo) 70%, transparent), color-mix(in srgb, var(--lg-purple) 70%, transparent));
 }
 .login__pipe-step {
   position: relative;
@@ -190,8 +192,8 @@
   font-size: 11px;
   color: var(--lg-cyan);
   background: var(--lg-bg);
-  border: 1px solid rgba(34, 211, 238, 0.55);
-  box-shadow: 0 0 12px rgba(34, 211, 238, 0.25);
+  border: 1px solid color-mix(in srgb, var(--lg-cyan) 55%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--lg-cyan) 25%, transparent);
 }
 
 .login__section-title {
@@ -221,8 +223,8 @@
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 .login__why-item:hover {
-  border-color: rgba(34, 211, 238, 0.4);
-  background: rgba(34, 211, 238, 0.05);
+  border-color: color-mix(in srgb, var(--lg-cyan) 40%, transparent);
+  background: color-mix(in srgb, var(--lg-cyan) 5%, transparent);
 }
 .login__why-icon {
   flex: none;
@@ -233,8 +235,8 @@
   height: 34px;
   border-radius: 9px;
   color: var(--lg-cyan);
-  background: rgba(34, 211, 238, 0.1);
-  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: color-mix(in srgb, var(--lg-cyan) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-cyan) 25%, transparent);
 }
 .login__why-text {
   display: flex;
@@ -270,8 +272,8 @@
   border-radius: 999px;
   font-size: 12.5px;
   color: var(--lg-text);
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.3);
+  background: color-mix(in srgb, var(--lg-indigo) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-indigo) 30%, transparent);
 }
 
 .login__foot {
@@ -333,7 +335,7 @@
   height: 2px;
   border-radius: 2px;
   background: var(--lg-grad);
-  box-shadow: 0 0 14px rgba(99, 102, 241, 0.7);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--lg-indigo) 70%, transparent);
 }
 .login__card-brand {
   display: none;
@@ -386,7 +388,7 @@
 }
 .login__field input:focus-visible {
   border-color: var(--lg-cyan);
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lg-cyan) 18%, transparent);
 }
 .login__field input:disabled {
   opacity: 0.55;
@@ -410,18 +412,19 @@
   border: none;
   border-radius: 9px;
   font-size: 15px;
-  font-weight: 650;
-  color: #fff;
+  font-weight: 700;
+  /* 橘底配深色字:AWS Console 主色按鈕的對比方式(白字在橘底上對比不足) */
+  color: var(--lg-on-accent);
   background: var(--lg-grad);
   background-size: 160% 100%;
   background-position: 0% 0;
-  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--lg-cyan) 30%, transparent);
   cursor: pointer;
   transition: background-position 300ms ease, box-shadow 200ms ease, transform 120ms ease;
 }
 .login__submit:hover:not(:disabled) {
   background-position: 100% 0;
-  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.5);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--lg-cyan) 45%, transparent);
 }
 .login__submit:active:not(:disabled) {
   transform: translateY(1px);
@@ -495,7 +498,7 @@
   opacity: 0.75;
 }
 .lgill__btn-text {
-  fill: #fff;
+  fill: var(--lg-on-accent);
   font: 700 14px var(--font-sans, sans-serif);
   letter-spacing: 0.12em;
 }
@@ -679,38 +682,35 @@
 
 /* ── 亮色主題:只換 --lg-* 的值,版面與動畫完全相同 ── */
 :root[data-theme='light'] .login {
-  --lg-bg: #eef2ff;
-  --lg-text: #141a33;
-  --lg-muted: rgba(20, 26, 51, 0.68);
-  --lg-faint: rgba(20, 26, 51, 0.5);
-  --lg-line: rgba(79, 70, 229, 0.16);
-  --lg-cyan: #0891b2;
-  --lg-indigo: #4f46e5;
-  --lg-purple: #9333ea;
-  --lg-grad: linear-gradient(120deg, #0891b2 0%, #4f46e5 55%, #9333ea 100%);
-  --lg-head-grad: linear-gradient(120deg, #1e1b4b 0%, #4338ca 60%, #0891b2 100%);
-  --lg-tile: rgba(255, 255, 255, 0.7);
-  --lg-card: rgba(255, 255, 255, 0.88);
-  --lg-card-border: rgba(79, 70, 229, 0.22);
+  --lg-bg: #f2f3f3;
+  --lg-text: #16191f;
+  --lg-muted: rgba(22, 25, 31, 0.7);
+  --lg-faint: rgba(22, 25, 31, 0.52);
+  --lg-line: rgba(95, 107, 122, 0.22);
+  --lg-cyan: #ec7211;
+  --lg-indigo: #0972d3;
+  --lg-purple: #ff9900;
+  --lg-grad: linear-gradient(120deg, #ffb84d 0%, #ff9900 45%, #ec7211 100%);
+  --lg-head-grad: linear-gradient(120deg, #232f3e 0%, #232f3e 45%, #ec7211 100%);
+  --lg-tile: #ffffff;
+  --lg-card: #ffffff;
+  --lg-card-border: rgba(95, 107, 122, 0.3);
   --lg-input: #ffffff;
   --lg-autofill: #ffffff;
-  --lg-panel: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(238, 242, 255, 0.85));
+  --lg-panel: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(242, 243, 243, 0.95));
   --lg-shadow: 0 24px 60px rgba(30, 27, 75, 0.14);
   --lg-error: #b91c1c;
-  --lg-device: #1e1b4b;
-  --lg-device-edge: rgba(79, 70, 229, 0.45);
-  --lg-screen-top: #312e81;
-  --lg-screen-bot: #1e1b4b;
+  --lg-device: #232f3e;
+  --lg-device-edge: rgba(35, 47, 62, 0.5);
+  --lg-screen-top: #2b3c52;
+  --lg-screen-bot: #16202d;
   --lg-report: #ffffff;
-  --lg-bar: rgba(20, 26, 51, 0.14);
-  --lg-pass: #16a34a;
+  --lg-bar: rgba(22, 25, 31, 0.14);
+  --lg-pass: #037f0c;
+  --lg-edge: #5f6b7a;
+  --lg-on-accent: #16191f;
 }
-:root[data-theme='light'] .login__bg {
-  background:
-    radial-gradient(600px 420px at 12% 18%, rgba(8, 145, 178, 0.14), transparent 70%),
-    radial-gradient(700px 520px at 78% 82%, rgba(79, 70, 229, 0.16), transparent 70%),
-    radial-gradient(420px 320px at 60% 10%, rgba(147, 51, 234, 0.1), transparent 70%);
-}
+
 :root[data-theme='light'] .login__notice {
   color: #92400e;
 }
