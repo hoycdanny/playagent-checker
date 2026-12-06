@@ -60,7 +60,7 @@ describe('App 路由守衛', () => {
     seedAuth();
     renderApp();
     const navs = screen.getAllByRole('navigation');
-    expect(within(navs[0]!).getAllByRole('link')).toHaveLength(5);
+    expect(within(navs[0]!).getAllByRole('link')).toHaveLength(4);
     // 頂欄顯示租戶
     expect(screen.getByText(/acme/)).toBeInTheDocument();
   });

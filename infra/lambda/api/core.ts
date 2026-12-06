@@ -69,7 +69,8 @@ import {
   type JobSnapshotPlan,
   type JobRecord,
 } from './tasks.js';
-import { writeStatus, readStatus, isTerminal, type TaskState } from './status.js';
+import { writeStatus, readStatus, isTerminal, effectiveState, type TaskState } from './status.js';
+import { classify, isStopKind, type ResourceView, type RunningResource } from './runningResources.js';
 import { ACCEPTANCE_STANDARD_TAG } from './report/acceptance.js';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -281,6 +282,13 @@ export interface ApiDeps {
   listCloudDevices?: () => Promise<CloudDevice[]>;
   /** 列出執行基礎設施現況(容器 / EC2 主機 / GameLift Streams)。選填;未注入時 GET /devices/infra 回空資料。 */
   listRuntimeInfra?: () => Promise<RuntimeInfra>;
+  /**
+   * 列出執行中的計費資源(費用分析頁「執行中的資源」)。fresh = 不用快取(停止前重新確認)。
+   * 選填;未注入時 GET /cost/resources 回空清單、停止回 501。
+   */
+  listRunningResources?: (opts?: { fresh?: boolean }) => Promise<{ items: RunningResource[]; errors?: string[] }>;
+  /** 停止一個執行中的資源(StopTask / TerminateInstances / TerminateStreamSession / StopRemoteAccessSession)。 */
+  stopRunningResource?: (r: RunningResource) => Promise<void>;
   /** 用 LLM 判讀測試項目表的結構(欄位對應);未注入時 POST /cases/parse-sheet 回 501。 */
   parseSheet?: (grid: string[][]) => Promise<unknown>;
   /** 取 AWS 真實成本(Cost Explorer)。選填;未注入或失敗時費用頁只顯示估算成本。 */
@@ -973,6 +981,41 @@ export async function handleRequest(
           ? await deps.listRuntimeInfra()
           : { containers: [], hosts: [], streams: null, errors: ['未啟用'] };
         return json(200, infra);
+      }
+
+      case 'GET /cost/resources': {
+        // 執行中的計費資源 + 估算已花費用 + 停止影響(所屬任務是否仍在跑)。
+        if (!deps.listRunningResources) return json(200, { items: [], errors: ['未啟用'] });
+        const caller = { tenantId: tenant.tenantId, admin: isAdmin(req.claims) };
+        const listed = await deps.listRunningResources();
+        const items = await viewResources(deps, caller, listed.items);
+        return json(200, { items, ...(listed.errors?.length ? { errors: listed.errors } : {}), at: new Date().toISOString() });
+      }
+
+      case 'POST /cost/resources/stop': {
+        // 停止一個資源。只信任 kind + id:其餘(cluster、所屬任務、租戶)一律重新向 AWS 查一次,
+        // 權限與影響也在這裡重新判斷,不採用前端畫面上的舊資料。
+        if (!deps.listRunningResources || !deps.stopRunningResource) return json(501, { error: '停止資源未設定' });
+        const b = (req.body ?? {}) as { kind?: unknown; id?: unknown; confirmRunning?: unknown };
+        if (!isStopKind(b.kind) || typeof b.id !== 'string' || !b.id) return json(400, { error: 'kind 與 id 為必填' });
+        const caller = { tenantId: tenant.tenantId, admin: isAdmin(req.claims) };
+        const listed = await deps.listRunningResources({ fresh: true });
+        const target = listed.items.find((r) => r.kind === b.kind && r.id === b.id);
+        if (!target) return json(404, { error: '找不到這個資源(可能已經停止)' });
+        const [view] = await viewResources(deps, caller, [target]);
+        if (!view || !view.canStop) throw new ForbiddenError('沒有權限停止這個資源');
+        if (view.impact === 'running' && b.confirmRunning !== true) {
+          return json(409, { error: '這個資源所屬的測試仍在執行,停止會中止該測試', impact: view.impact, jobId: view.job?.jobId });
+        }
+        // 所屬測試還在跑:先走一般的停止測試流程(寫取消旗標 + 狀態落 cancelled),
+        // 報告與任務列表才會顯示「已停止」而不是之後變成失聯。
+        let cancelledJob: string | undefined;
+        if (view.impact === 'running' && target.jobId && target.tenantId) {
+          const r = await handleCancelTask(deps, target.tenantId, target.jobId);
+          if (r.status === 200) cancelledJob = target.jobId;
+        }
+        await deps.stopRunningResource(target);
+        return json(200, { stopped: { kind: target.kind, id: target.id }, impact: view.impact, ...(cancelledJob ? { cancelledJob } : {}) });
       }
 
       case 'GET /memory': {
@@ -2962,6 +3005,38 @@ async function handleSubmitTask(
   });
 
   return json(201, { jobId: job.jobId, locality: localityOf(input.backend) });
+}
+
+/**
+ * 執行中資源 → 畫面資料:對每個所屬任務讀一次 status.json(套用失聯判定),再交給 classify。
+ * 只讀呼叫者看得到的任務(自己租戶;管理員則全部)。讀不到狀態 → null(影響顯示「無法判斷」)。
+ */
+async function viewResources(
+  deps: ApiDeps,
+  caller: { tenantId: string; admin: boolean },
+  items: RunningResource[],
+): Promise<ResourceView[]> {
+  const now = Date.now();
+  const states = new Map<string, string | null>();
+  const keyOf = (r: RunningResource) => `${r.tenantId}/${r.jobId}`;
+  const wanted = new Map<string, RunningResource>();
+  for (const r of items) {
+    if (!r.jobId || !r.tenantId || !isValidJobId(r.jobId)) continue;
+    if (!caller.admin && r.tenantId !== caller.tenantId) continue;
+    wanted.set(keyOf(r), r);
+  }
+  await Promise.all(
+    [...wanted.entries()].map(async ([k, r]) => {
+      try {
+        const s3 = await deps.getTenantS3(r.tenantId!);
+        const st = await readStatus(s3, deps.bucket, r.tenantId!, r.jobId!);
+        states.set(k, st ? effectiveState(st.status, now).state : null);
+      } catch {
+        states.set(k, null);
+      }
+    }),
+  );
+  return items.map((r) => classify(r, caller, states.get(keyOf(r)), now));
 }
 
 /**

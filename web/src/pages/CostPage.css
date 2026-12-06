@@ -286,3 +286,18 @@
 .cost__shared-cell { color: var(--text-secondary); border-left: 1px dashed var(--border); }
 .cost__shared-cat th,
 .cost__shared-cat td { font-weight: 600; background: color-mix(in srgb, var(--brand) 5%, transparent); }
+
+/* 執行中的資源(原裝置管理頁併入):每列一個計費資源 + 停止的影響 */
+.cost-res__head-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
+.cost-res__name { display: block; font-weight: 600; }
+.cost-res__meta { display: block; font-size: 11px; color: var(--text-tertiary); font-weight: 400; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.cost-res__kpi--idle { border-top: 3px solid var(--status-error); }
+.cost-res__row--idle { background: color-mix(in srgb, var(--status-error) 6%, transparent); }
+.cost-res__impact { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); color: var(--text-secondary); white-space: normal; max-width: 280px; }
+.cost-res__impact--idle { border-color: color-mix(in srgb, var(--status-pass) 50%, var(--border)); color: var(--status-pass); }
+.cost-res__impact--running { border-color: color-mix(in srgb, var(--status-fail) 50%, var(--border)); color: var(--status-fail); }
+.cost-res__impact--unknown { border-color: color-mix(in srgb, var(--status-error) 50%, var(--border)); color: var(--status-error); }
+.cost-res__stop { padding: 4px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); font-size: 12px; cursor: pointer; }
+.cost-res__stop:hover:not(:disabled) { border-color: var(--accent, var(--brand)); }
+.cost-res__stop--danger { border-color: color-mix(in srgb, var(--status-fail) 50%, var(--border)); color: var(--status-fail); }
+.cost-res__stop:disabled { opacity: 0.6; cursor: default; }

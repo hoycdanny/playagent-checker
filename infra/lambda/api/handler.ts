@@ -10,16 +10,28 @@ import {
   ListDevicesCommand,
   ListProjectsCommand,
   ListRemoteAccessSessionsCommand,
+  StopRemoteAccessSessionCommand,
   type Device,
 } from '@aws-sdk/client-device-farm';
-import { ECSClient, ListClustersCommand, ListTasksCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
-import { EC2Client, DescribeInstancesCommand } from '@aws-sdk/client-ec2';
+import { ECSClient, ListClustersCommand, ListTasksCommand, DescribeTasksCommand, StopTaskCommand } from '@aws-sdk/client-ecs';
+import { EC2Client, DescribeInstancesCommand, TerminateInstancesCommand } from '@aws-sdk/client-ec2';
 import { SSMClient, GetParametersByPathCommand } from '@aws-sdk/client-ssm';
 import {
   GameLiftStreamsClient,
   GetStreamGroupCommand,
+  GetStreamSessionCommand,
   ListStreamSessionsCommand,
+  TerminateStreamSessionCommand,
 } from '@aws-sdk/client-gameliftstreams';
+import {
+  DEVICE_FARM_USD_PER_HOUR,
+  containerUsdPerHour,
+  fillTenants,
+  hostUsdPerHour,
+  jobFromEnv,
+  streamUsdPerHour,
+  type RunningResource,
+} from './runningResources.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { handleRequest, type ApiDeps, type ApiRequest, type CloudDevice, type RuntimeInfra } from './core.js';
 import { assumeTenantS3 } from './tenantCredentials.js';
@@ -279,6 +291,188 @@ async function findStreamGroupId(): Promise<string | null> {
   return null;
 }
 
+// ── 執行中的計費資源(費用分析頁「執行中的資源」)───────────────────────
+// 四段各自 try/catch(同 listRuntimeInfra):一段讀不到記進 errors,不假裝 0。
+// 快取 30 秒;停止前 fresh=true 重新查一次,以 AWS 當下狀態判斷權限與影響。
+let resourcesCache: { at: number; data: { items: RunningResource[]; errors?: string[] } } | null = null;
+const ACTIVE_STREAM = new Set(['ACTIVATING', 'ACTIVE', 'CONNECTED', 'PENDING_CLIENT_RECONNECTION', 'RECONNECTING']);
+const ENDED_DF = new Set(['COMPLETED', 'STOPPING']);
+
+async function listRunningResources(opts?: { fresh?: boolean }): Promise<{ items: RunningResource[]; errors?: string[] }> {
+  if (!opts?.fresh && resourcesCache && Date.now() - resourcesCache.at < INFRA_TTL_MS) return resourcesCache.data;
+  const errors: string[] = [];
+  const items: RunningResource[] = [];
+
+  // 1) Fargate 容器:從 RunTask 時注入的環境變數(PA_JOB / PA_TENANT / PA_PREFIX)對回任務。
+  try {
+    const clusters = (await ecs.send(new ListClustersCommand({}))).clusterArns ?? [];
+    for (const cluster of clusters.slice(0, 10)) {
+      const arns = (await ecs.send(new ListTasksCommand({ cluster, desiredStatus: 'RUNNING' }))).taskArns ?? [];
+      for (let i = 0; i < arns.length; i += 100) {
+        const d = await ecs.send(new DescribeTasksCommand({ cluster, tasks: arns.slice(i, i + 100) }));
+        for (const task of d.tasks ?? []) {
+          const env = (task.overrides?.containerOverrides ?? []).flatMap((o) => o.environment ?? []);
+          const owner = jobFromEnv(env);
+          const vcpu = Number(task.cpu) / 1024;
+          const memGb = Number(task.memory) / 1024;
+          const started = task.startedAt ?? task.createdAt;
+          items.push({
+            kind: 'container',
+            id: task.taskArn ?? '',
+            label: task.containers?.[0]?.name ?? (task.group ?? 'task'),
+            ...(Number.isFinite(vcpu) && Number.isFinite(memGb) ? { spec: `${vcpu} vCPU / ${memGb} GB` } : {}),
+            status: task.lastStatus ?? 'UNKNOWN',
+            ...(started ? { startedAt: new Date(started).toISOString() } : {}),
+            usdPerHour: containerUsdPerHour(task.cpu, task.memory, task.ephemeralStorage?.sizeInGiB),
+            ...owner,
+            ...(task.group?.startsWith('service:') ? { managed: true } : {}),
+            scope: cluster,
+          });
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(`containers: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // 2) 每任務 EC2 主機(帶 playagent:jobId / playagent:tenantId 標籤)。
+  try {
+    let nt: string | undefined;
+    do {
+      const res = await ec2.send(new DescribeInstancesCommand({
+        Filters: [
+          { Name: 'instance-state-name', Values: ['pending', 'running'] },
+          { Name: 'tag-key', Values: ['playagent:jobId'] },
+        ],
+        ...(nt ? { NextToken: nt } : {}),
+      }));
+      for (const inst of (res.Reservations ?? []).flatMap((r) => r.Instances ?? [])) {
+        const tag = (k: string) => inst.Tags?.find((x) => x.Key === k)?.Value;
+        const jobId = tag('playagent:jobId');
+        const tenantId = tag('playagent:tenantId');
+        items.push({
+          kind: 'host',
+          id: inst.InstanceId ?? '',
+          label: inst.InstanceType ?? 'ec2',
+          ...(inst.Placement?.AvailabilityZone ? { spec: inst.Placement.AvailabilityZone } : {}),
+          status: inst.State?.Name ?? 'unknown',
+          ...(inst.LaunchTime ? { startedAt: new Date(inst.LaunchTime).toISOString() } : {}),
+          usdPerHour: hostUsdPerHour(inst.InstanceType ?? ''),
+          ...(jobId ? { jobId } : {}),
+          ...(tenantId ? { tenantId } : {}),
+        });
+      }
+      nt = res.NextToken;
+    } while (nt);
+  } catch (err) {
+    errors.push(`hosts: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // 3) GameLift Streams session:engine 開 session 時 Description = jobId、UserId = tenantId。
+  try {
+    const groupId = await findStreamGroupId();
+    if (groupId) {
+      const g = await gls.send(new GetStreamGroupCommand({ Identifier: groupId }));
+      const rate = streamUsdPerHour(g.StreamClass);
+      let nt: string | undefined;
+      let pages = 0;
+      do {
+        const s = await gls.send(new ListStreamSessionsCommand({ Identifier: groupId, ...(nt ? { NextToken: nt } : {}) }));
+        for (const sum of s.Items ?? []) {
+          if (!sum.Arn || !ACTIVE_STREAM.has(String(sum.Status))) continue;
+          let jobId: string | undefined;
+          try {
+            const full = await gls.send(new GetStreamSessionCommand({ Identifier: groupId, StreamSessionIdentifier: sum.Arn }));
+            jobId = full.Description || undefined;
+          } catch {
+            /* 讀不到細節 → 對不回任務(顯示「無法判斷」) */
+          }
+          items.push({
+            kind: 'stream',
+            id: sum.Arn,
+            label: g.StreamClass ?? 'GameLift Streams',
+            ...(sum.Location ? { spec: sum.Location } : {}),
+            status: String(sum.Status),
+            ...(sum.CreatedAt ? { startedAt: new Date(sum.CreatedAt).toISOString() } : {}),
+            usdPerHour: rate,
+            ...(jobId ? { jobId } : {}),
+            ...(sum.UserId ? { tenantId: sum.UserId } : {}),
+            scope: groupId,
+          });
+        }
+        nt = s.NextToken;
+        pages += 1;
+      } while (nt && pages < 10);
+    }
+  } catch (err) {
+    errors.push(`streams: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // 4) Device Farm 遠端 session(真機,按分鐘計費);session 名稱帶 jobId。
+  try {
+    const projectArn = await findDeviceFarmProject();
+    if (projectArn) {
+      let nt: string | undefined;
+      do {
+        const res = await deviceFarm.send(new ListRemoteAccessSessionsCommand({ arn: projectArn, ...(nt ? { nextToken: nt } : {}) }));
+        for (const s of res.remoteAccessSessions ?? []) {
+          if (!s.arn || ENDED_DF.has(String(s.status))) continue;
+          const jobId = jobIdFromSessionName(s.name ?? '');
+          items.push({
+            kind: 'device',
+            id: s.arn,
+            label: s.device?.name ?? s.name ?? 'Device Farm',
+            ...(s.device?.os ? { spec: `${s.device.platform ?? ''} ${s.device.os}`.trim() } : {}),
+            status: String(s.status ?? 'UNKNOWN'),
+            ...(s.started ?? s.created ? { startedAt: new Date((s.started ?? s.created)!).toISOString() } : {}),
+            usdPerHour: s.billingMethod === 'UNMETERED' ? 0 : DEVICE_FARM_USD_PER_HOUR,
+            ...(jobId ? { jobId } : {}),
+          });
+        }
+        nt = res.nextToken;
+      } while (nt);
+    }
+  } catch (err) {
+    errors.push(`devices: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const data = { items: fillTenants(items), ...(errors.length > 0 ? { errors } : {}) };
+  resourcesCache = { at: Date.now(), data };
+  return data;
+}
+
+async function stopRunningResource(r: RunningResource): Promise<void> {
+  switch (r.kind) {
+    case 'container':
+      await ecs.send(new StopTaskCommand({ cluster: r.scope, task: r.id, reason: 'Stopped from PlayAgent cost page' }));
+      break;
+    case 'host':
+      // IAM 只允許終止帶 hostLifecycle=per-job 標籤的主機(常駐主機不受影響)。
+      await ec2.send(new TerminateInstancesCommand({ InstanceIds: [r.id] }));
+      break;
+    case 'stream':
+      await gls.send(new TerminateStreamSessionCommand({ Identifier: r.scope ?? '', StreamSessionIdentifier: r.id }));
+      break;
+    case 'device':
+      await deviceFarm.send(new StopRemoteAccessSessionCommand({ arn: r.id }));
+      break;
+  }
+  resourcesCache = null;
+  infraCache = null;
+}
+
+let dfProjectArn: string | undefined;
+async function findDeviceFarmProject(): Promise<string | undefined> {
+  if (dfProjectArn) return dfProjectArn;
+  let pt: string | undefined;
+  do {
+    const res = await deviceFarm.send(new ListProjectsCommand({ ...(pt ? { nextToken: pt } : {}) }));
+    dfProjectArn = res.projects?.find((p) => p.name === DF_PROJECT)?.arn;
+    pt = dfProjectArn ? undefined : res.nextToken;
+  } while (pt);
+  return dfProjectArn;
+}
+
 // Device Farm session 實際計量分鐘(費用頁依任務歸屬用);快取 2 分鐘。
 const DF_PROJECT = process.env.DF_PROJECT ?? 'playagent-checker';
 let deviceSessionCache: { at: number; items: DeviceSessionUsage[] } | null = null;
@@ -338,6 +532,8 @@ const deps: ApiDeps = {
   },
   listCloudDevices,
   listRuntimeInfra,
+  listRunningResources,
+  stopRunningResource,
   parseSheet: (grid) => parseSheetLayout({ bedrock }, grid),
   listDeviceSessions,
   // Cost Explorer 每次查詢約 US$0.01 且資料本來就有 ~24h 延遲:同一 Lambda 實例快取 10 分鐘。

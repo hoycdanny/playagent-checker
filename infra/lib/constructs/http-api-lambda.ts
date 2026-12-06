@@ -291,6 +291,34 @@ export class HttpApiLambda extends Construct {
         resources: [`arn:aws:gameliftstreams:${props.region}:${acct}:*`],
       }),
     );
+    // 費用分析頁「執行中的資源」:讀 session 細節(Description = jobId),以及停止閒置資源。
+    // 停止的權限與影響由後端 POST /cost/resources/stop 判斷(租戶 / 管理員、所屬任務是否仍在跑);
+    // IAM 這層再限縮範圍:EC2 只能終止 per-job 主機,ECS 只能停本帳號本區的 task。
+    this.apiFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['gameliftstreams:GetStreamSession', 'gameliftstreams:TerminateStreamSession'],
+        resources: [`arn:aws:gameliftstreams:${props.region}:${acct}:*`],
+      }),
+    );
+    this.apiFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ecs:StopTask'],
+        resources: [`arn:aws:ecs:${props.region}:${acct}:task/*`],
+      }),
+    );
+    this.apiFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ec2:TerminateInstances'],
+        resources: ['*'],
+        conditions: { StringEquals: { 'aws:ResourceTag/hostLifecycle': 'per-job' } },
+      }),
+    );
+    this.apiFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['devicefarm:StopRemoteAccessSession'],
+        resources: ['*'],
+      }),
+    );
     // stream group id 由 worker 的 setup 腳本寫在 /playagent/<stack>/windows-gls/*。
     this.apiFn.addToRolePolicy(
       new iam.PolicyStatement({

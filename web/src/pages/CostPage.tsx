@@ -9,6 +9,7 @@ import AppBadge, { useAppLookup } from '../components/AppRef.tsx';
 import { SERIES_COLORS, StackedBarChart, type StackSeries } from '../components/charts/StackedBarChart.tsx';
 import { reportLang, type RLang } from '../components/report/reportText.ts';
 import { pick5 } from '../i18n/locale5.ts';
+import RunningResources from '../components/cost/RunningResources.tsx';
 import './ListPage.css';
 import './CostPage.css';
 
@@ -313,6 +314,8 @@ export default function CostPage() {
           )}
         </div>
       </header>
+
+      <RunningResources />
 
       <div className="cost__tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'test'} className={`cost__tab${tab === 'test' ? ' cost__tab--active' : ''}`} onClick={() => setTab('test')}>{tx('tabTest', lang)}</button>

@@ -538,6 +538,8 @@ export function guideContent(locale: Locale): GuideContent {
       sections.push({ ...s, steps: s.steps.map((st, i) => up.runtimeOverrides[i] ?? st) });
     } else if (s.id === 'troubleshoot') {
       sections.push({ ...s, steps: [...(s.steps ?? []), ...up.troubleshootAppend] });
+    } else if (up.sectionOverrides[s.id]) {
+      sections.push(up.sectionOverrides[s.id]!);
     } else {
       sections.push(s);
     }

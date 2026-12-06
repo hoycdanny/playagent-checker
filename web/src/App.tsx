@@ -16,7 +16,6 @@ const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage.tsx'));
 const LiveViewerPage = lazy(() => import('./pages/LiveViewerPage.tsx'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage.tsx'));
 const ReportViewPage = lazy(() => import('./pages/ReportViewPage.tsx'));
-const DevicesPage = lazy(() => import('./pages/DevicesPage.tsx'));
 const MemoryPage = lazy(() => import('./pages/MemoryPage.tsx'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage.tsx'));
 const CostPage = lazy(() => import('./pages/CostPage.tsx'));
@@ -88,7 +87,8 @@ function AppRoutes() {
         <Route path="/tasks/:jobId" element={<TaskDetailPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reports/:jobId" element={<ReportViewPage />} />
-        <Route path="/devices" element={<DevicesPage />} />
+        {/* 裝置管理已併入費用分析(執行中的資源);舊連結導過去。 */}
+        <Route path="/devices" element={<Navigate to="/cost" replace />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/knowledge" element={<KnowledgePage />} />
         <Route path="/cost" element={<CostPage />} />

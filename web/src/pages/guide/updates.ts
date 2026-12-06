@@ -3,6 +3,7 @@
  *   - tour:六步快速上手(一個 icon + 一行字),頁面最上方
  *   - features:主要功能卡片(icon + 一行字)
  *   - runtimeOverrides:「執行環境怎麼選」裡跟現況不符的那幾格(依索引覆寫)
+ *   - sectionOverrides:整段換掉的章節(依 id)
  *   - extraSections:新功能的詳細說明(插在「測試任務」之後)
  *   - troubleshootAppend:常見問題補充
  * 內容須忠實反映實際系統;改功能時記得同步改這裡。
@@ -28,6 +29,8 @@ export interface GuideUpdate {
   features: GuideCard[];
   detailsToggle: string;
   runtimeOverrides: Record<number, GuideStep>;
+  /** 整段換掉(依 section id),例:裝置管理併入費用分析後的「執行中的資源」。 */
+  sectionOverrides: Record<string, GuideSection>;
   extraSections: GuideSection[];
   troubleshootAppend: GuideStep[];
 }
@@ -59,6 +62,18 @@ const zhHant: GuideUpdate = {
     0: { title: 'Web 瀏覽器', body: '雲端無頭 Chromium(Playwright)。給網頁遊戲或網站用,啟動最快、最便宜(約每小時 US$0.05)。支援狀態快照(cookie、localStorage、IndexedDB),可以從已登入的狀態開始。' },
     4: { title: 'Android 容器(Redroid)', body: '每個任務開一台 ARM 雲端主機跑 Android 容器(約每小時 US$0.17),可以跑 1~72 小時、也適合大量平行。支援快照(整份 /data:已安裝、已登入)。限制:有反模擬器檢查的遊戲會自己關閉,這類請改用真機;不支援雙指縮放。' },
     5: { title: 'Windows PC 遊戲(GameLift Streams)', body: '雲端 NVIDIA GPU 主機,需要管理員先做一次性設定才會出現。安裝檔會真的執行(啟動器型遊戲也能裝好),並支援快照:裝好的遊戲存起來,下次免重新下載。有含聲音的整場錄影與主機日誌。執行時數依送出時的選擇,超過 60 分鐘會自動接上保活;解析度總像素最多 1920×1080;開機約 5~15 分鐘。' },
+  },
+  sectionOverrides: {
+    devices: {
+      id: 'devices',
+      title: '執行中的資源(在費用分析頁)',
+      intro: '原本的「裝置管理」已併入「費用分析」頁最上方:看現在有哪些資源在計費、各花了多少,閒置的可以直接停掉。',
+      steps: [
+        { title: '看得到什麼', body: '容器(Fargate)、Android 主機(EC2)、Windows 串流(GameLift Streams)、真機(Device Farm)。每一列有所屬測試、已執行時間、每小時單價與目前累計(依官方單價估算,實際以 AWS 帳單為準)。' },
+        { title: '停止的影響', body: '「閒置」= 所屬測試已結束,停止不影響任何進行中的工作。「使用中」= 測試還在跑,停止會中止那個測試(記為「已停止」),會先跳確認。「無法判斷」= 對不到所屬測試,只有管理員能停。' },
+        { title: '誰能停', body: '一般成員只能停自己租戶測試的資源;其他人的資源只顯示存在與費用。管理員可以停全部(平台常駐服務除外)。' },
+      ],
+    },
   },
   extraSections: [
     {
@@ -120,6 +135,18 @@ const en: GuideUpdate = {
     4: { title: 'Android container (Redroid)', body: 'One ARM cloud host per task running Android in a container (about US$0.17/hour). Runs for 1–72 hours and suits large parallel runs. Supports snapshots (the whole /data: installed and signed in). Limits: games with anti-emulator checks close themselves (use a real device for those); no pinch.' },
     5: { title: 'Windows PC game (GameLift Streams)', body: 'A cloud NVIDIA GPU host; appears only after an admin does a one-time setup. Installers really run (launcher-type games install fully), and snapshots keep the installed game so later runs skip the download. Full recording with audio and host logs. Run length follows your choice; beyond 60 minutes a keep-alive is attached automatically. At most 1920×1080 total pixels; start-up takes about 5–15 minutes.' },
   },
+  sectionOverrides: {
+    devices: {
+      id: 'devices',
+      title: 'Running resources (on the Cost page)',
+      intro: 'The former Devices page is now at the top of the Cost page: see what is billing right now, what each item has cost, and stop idle ones.',
+      steps: [
+        { title: 'What is listed', body: 'Containers (Fargate), Android hosts (EC2), Windows streams (GameLift Streams) and real devices (Device Farm). Each row shows its run, time running, hourly price and cost so far (estimated from list prices; the AWS bill is authoritative).' },
+        { title: 'Impact of stopping', body: '“Idle” means its run has ended, so stopping affects no work in progress. “In use” means the run is still going; stopping aborts it (recorded as stopped) after a confirmation. “Unknown” means no matching run was found; only admins can stop those.' },
+        { title: 'Who can stop', body: 'Members can stop resources of their own tenant’s runs; other people’s resources show only that they exist and what they cost. Admins can stop everything except platform services.' },
+      ],
+    },
+  },
   extraSections: [
     {
       id: 'snapshots',
@@ -179,6 +206,18 @@ const zhHans: GuideUpdate = {
     0: { title: 'Web 浏览器', body: '云端无头 Chromium(Playwright)。给网页游戏或网站用,启动最快、最便宜(约每小时 US$0.05)。支持状态快照(cookie、localStorage、IndexedDB),可以从已登录的状态开始。' },
     4: { title: 'Android 容器(Redroid)', body: '每个任务启动一台 ARM 云主机跑 Android 容器(约每小时 US$0.17),可以跑 1~72 小时,也适合大量并行。支持快照(整份 /data:已安装、已登录)。限制:有反模拟器检查的游戏会自己关闭,这类请改用真机;不支持双指缩放。' },
     5: { title: 'Windows PC 游戏(GameLift Streams)', body: '云端 NVIDIA GPU 主机,需要管理员先做一次性设置才会出现。安装包会真的执行(启动器型游戏也能装好),并支持快照:装好的游戏存起来,下次免重新下载。有含声音的整场录像与主机日志。运行时长依送出时的选择,超过 60 分钟会自动接上保活;分辨率总像素最多 1920×1080;开机约 5~15 分钟。' },
+  },
+  sectionOverrides: {
+    devices: {
+      id: 'devices',
+      title: '运行中的资源(在费用分析页)',
+      intro: '原本的「设备管理」已并入「费用分析」页最上方:看现在有哪些资源在计费、各花了多少,闲置的可以直接停掉。',
+      steps: [
+        { title: '看得到什么', body: '容器(Fargate)、Android 主机(EC2)、Windows 串流(GameLift Streams)、真机(Device Farm)。每一行有所属测试、已运行时间、每小时单价与目前累计(依官方单价估算,实际以 AWS 账单为准)。' },
+        { title: '停止的影响', body: '「闲置」= 所属测试已结束,停止不影响任何进行中的工作。「使用中」= 测试还在跑,停止会中止那个测试(记为「已停止」),会先弹出确认。「无法判断」= 对不到所属测试,只有管理员能停。' },
+        { title: '谁能停', body: '一般成员只能停自己租户测试的资源;其他人的资源只显示存在与费用。管理员可以停全部(平台常驻服务除外)。' },
+      ],
+    },
   },
   extraSections: [
     {
@@ -240,6 +279,18 @@ const ja: GuideUpdate = {
     4: { title: 'Android コンテナ(Redroid)', body: 'タスクごとに ARM クラウドホストを起動し、コンテナで Android を実行(1 時間約 US$0.17)。1〜72 時間実行でき、大量並列にも向きます。スナップショット(/data 全体:インストール・ログイン済み)に対応。制限:エミュレーター検知のあるゲームは自分で終了するため実機を使ってください。ピンチ非対応。' },
     5: { title: 'Windows PC ゲーム(GameLift Streams)', body: 'クラウドの NVIDIA GPU ホスト。管理者が一度設定すると表示されます。インストーラーを実際に実行し(ランチャー型ゲームも完全にインストール可能)、スナップショットでインストール済みのゲームを保存して次回の再ダウンロードを省けます。音声付き全編録画とホストログあり。実行時間は送信時の選択に従い、60 分を超えると自動でキープアライブを接続。総画素数は最大 1920×1080、起動は約 5〜15 分。' },
   },
+  sectionOverrides: {
+    devices: {
+      id: 'devices',
+      title: '実行中のリソース(費用分析ページ)',
+      intro: '以前の「デバイス管理」は「費用分析」ページの最上部に統合されました。現在課金中のリソースとそれぞれの費用を確認し、アイドル状態のものはそのまま停止できます。',
+      steps: [
+        { title: '表示される内容', body: 'コンテナ(Fargate)、Android ホスト(EC2)、Windows ストリーム(GameLift Streams)、実機(Device Farm)。各行に所属テスト、実行時間、1 時間あたりの単価、これまでの累計(公式単価からの推定。正確な金額は AWS 請求を参照)を表示します。' },
+        { title: '停止の影響', body: '「アイドル」= 所属テストは終了済みで、停止しても進行中の作業に影響しません。「使用中」= テストがまだ実行中で、停止するとそのテストは中断されます(「停止済み」として記録、事前に確認あり)。「判別不可」= 所属テストが見つからないもので、管理者のみ停止できます。' },
+        { title: '停止できる人', body: 'メンバーは自分のテナントのテストのリソースのみ停止できます。他の人のリソースは存在と費用のみ表示されます。管理者はプラットフォーム常駐サービスを除くすべてを停止できます。' },
+      ],
+    },
+  },
   extraSections: [
     {
       id: 'snapshots',
@@ -299,6 +350,18 @@ const ko: GuideUpdate = {
     0: { title: 'Web 브라우저', body: '클라우드 헤드리스 Chromium(Playwright). 웹 게임과 사이트용으로 시작이 가장 빠르고 가장 저렴합니다(시간당 약 US$0.05). 상태 스냅샷(쿠키, localStorage, IndexedDB)을 지원해 로그인된 상태에서 시작할 수 있습니다.' },
     4: { title: 'Android 컨테이너(Redroid)', body: '작업마다 ARM 클라우드 호스트를 띄워 컨테이너로 Android를 실행합니다(시간당 약 US$0.17). 1~72시간 실행할 수 있고 대량 병렬에도 적합합니다. 스냅샷(/data 전체: 설치·로그인 완료)을 지원합니다. 제한: 에뮬레이터 감지가 있는 게임은 스스로 종료되므로 실기기를 사용하세요. 핀치는 지원하지 않습니다.' },
     5: { title: 'Windows PC 게임(GameLift Streams)', body: '클라우드 NVIDIA GPU 호스트로, 관리자가 한 번 설정해야 나타납니다. 설치 프로그램을 실제로 실행하며(런처형 게임도 완전히 설치), 스냅샷으로 설치된 게임을 저장해 다음에는 다시 다운로드하지 않습니다. 소리 포함 전체 녹화와 호스트 로그가 있습니다. 실행 시간은 제출 시 선택을 따르며 60분을 넘으면 자동으로 킵얼라이브가 연결됩니다. 총 픽셀은 최대 1920×1080, 시작에 약 5~15분이 걸립니다.' },
+  },
+  sectionOverrides: {
+    devices: {
+      id: 'devices',
+      title: '실행 중인 리소스(비용 분석 페이지)',
+      intro: '기존 "장치 관리"는 "비용 분석" 페이지 맨 위로 통합되었습니다. 지금 과금 중인 리소스와 각 비용을 확인하고, 유휴 리소스는 바로 중지할 수 있습니다.',
+      steps: [
+        { title: '표시 내용', body: '컨테이너(Fargate), Android 호스트(EC2), Windows 스트림(GameLift Streams), 실제 기기(Device Farm). 각 행에 소속 테스트, 실행 시간, 시간당 단가, 현재까지 누적(공식 단가 기준 추정, 실제 금액은 AWS 청구 기준)을 표시합니다.' },
+        { title: '중지 영향', body: '"유휴" = 소속 테스트가 종료되어 중지해도 진행 중인 작업에 영향이 없습니다. "사용 중" = 테스트가 아직 실행 중이며, 확인 후 중지하면 해당 테스트가 중단됩니다("중지됨"으로 기록). "판단 불가" = 소속 테스트를 찾지 못한 리소스로, 관리자만 중지할 수 있습니다.' },
+        { title: '중지 권한', body: '구성원은 자기 테넌트 테스트의 리소스만 중지할 수 있고, 다른 사람의 리소스는 존재와 비용만 표시됩니다. 관리자는 플랫폼 상주 서비스를 제외한 모든 리소스를 중지할 수 있습니다.' },
+      ],
+    },
   },
   extraSections: [
     {

@@ -12,7 +12,6 @@ import './TopBar.css';
 const NAV_ICON: Record<string, InfoIconName> = {
   '/guide': 'book',
   '/apps': 'gamepad',
-  '/devices': 'phone',
   '/knowledge': 'db',
   '/cost': 'coin',
   '/members': 'user',
@@ -25,8 +24,7 @@ const BASE_NAV_KEYS = [
   { key: 'nav.apps' as const, path: '/apps' },
   // 測試案例 / 測試任務 / 測試報告 / 記憶地圖 不放在導覽列 —— 它們都綁在某個應用上,
   // 入口是「應用管理 → 進入工作區」的分頁。路由仍然有效(#/cases 等),
-  // 只是不佔用上方版面。
-  { key: 'nav.devices' as const, path: '/devices' },
+  // 只是不佔用上方版面。裝置管理已併入費用分析(執行中的資源)。
   { key: 'nav.knowledge' as const, path: '/knowledge' },
   { key: 'nav.cost' as const, path: '/cost' },
 ];
