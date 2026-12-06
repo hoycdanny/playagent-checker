@@ -261,6 +261,16 @@ function RunInstallerUntilInstalled($att, [datetime]$since) {
   return $false
 }
 
+<#
+  連子程序一起收(覆寫 host.ps1 的版本)。host.ps1 用的 Kill($true) 是 .NET 5+ 才有,
+  主機的 PowerShell 5.1 會退回只殺父程序 —— Inno 的 setup.exe 一死,真正在跑的 *.tmp
+  (以及它的「已成功安裝」對話框)還留在畫面上,AI 一開場就對著它。taskkill /T 會連整棵樹收掉。
+#>
+function KillTree($p) {
+  try { $null = & taskkill.exe /PID $p.Id /T /F 2>&1 } catch { }
+  try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+}
+
 $interactive = $false
 if (-not $restored) {
   # baseline:安裝之前記下已經存在的東西,之後新出現的就是這個遊戲的(快照的範圍)。
@@ -353,7 +363,35 @@ if (-not $restored) {
       if (-not $game) { $game = $all | Where-Object { $_.FullName -like "*\$($env:PA_PKG)" -or $_.Name -eq $env:PA_PKG } | Select-Object -First 1 }
     }
     if (-not $game -and $links.Count -gt 0) { $game = Get-Item $links[0].exe; $launchArgs = $links[0].args }
-    if (-not $game) { $game = $all | Where-Object { $_.Name -notmatch 'unins|setup|crash|redist|vc_|dxsetup|helper|launcher' } | Sort-Object Length -Descending | Select-Object -First 1 }
+    Log "安裝出的 exe($($all.Count) 個):$(@($all | Sort-Object Length -Descending | Select-Object -First 12 | ForEach-Object { "$($_.Name)($([math]::Round($_.Length / 1MB, 1))MB)" }) -join ', ')" 'I' 'install'
+    if (-not $game) {
+      <#
+        沒有捷徑、也沒有指定識別碼:不要只挑「最大的 exe」。
+        實測(新楓之谷 = Gamania Games Manager):最大的是 GGMWebStart.exe,它只在網頁呼叫時才有用,
+        單獨啟動不開任何視窗 → AI 對著全黑畫面 12 步後停止。
+        改成「試開候選、留第一個真的開出視窗的」:名稱像輔助程式的排後面,其餘依大小;最多試 5 個。
+      #>
+      $aux = 'unins|setup|crash|redist|vc_|dxsetup|helper|webstart|service|agent|update|patch|report|elevat|broker|cefsub|renderer|install'
+      $cands = @($all | Sort-Object @{ Expression = { if ($_.Name -match $aux) { 1 } else { 0 } } }, @{ Expression = 'Length'; Descending = $true } | Select-Object -First 5)
+      foreach ($c in $cands) {
+        $before = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object Id)
+        try { $pp = Start-Process -FilePath $c.FullName -WorkingDirectory $c.DirectoryName -PassThru -ErrorAction Stop } catch { Log "試開 $($c.Name) 失敗:$_" 'W' 'install'; continue }
+        $win = $null
+        for ($k = 0; $k -lt 10 -and -not $win; $k++) {
+          Start-Sleep 2
+          # 視窗可能是它開的另一個程序(啟動器交棒):看這次新出現、且有可見主視窗的程序。
+          $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and $_.MainWindowHandle -ne 0 -and $_.ProcessName -notmatch '^(explorer|conhost|WerFault)$' } | Select-Object -First 1
+        }
+        Log "試開 $($c.Name):$(if ($win) { "開出視窗「$($win.MainWindowTitle)」($($win.ProcessName))" } else { '20 秒內沒有任何視窗' })" 'I' 'install'
+        Get-Process -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and $_.Path -and $_.Path -notmatch '\\Windows\\' } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep 2
+        if ($win) { $game = $c; break }
+      }
+      if (-not $game) {
+        $game = $cands | Select-Object -First 1
+        if ($game) { Log "候選都沒有開出視窗,先用 $($game.Name)(可能要從網頁或其他程式帶參數啟動)" 'W' 'install' }
+      }
+    }
     # 捷徑沒有給參數、而安裝程式啟動同一個 exe 時有帶 → 用安裝程式那組。
     if ($game -and -not $launchArgs -and $spawnArgs.ContainsKey($game.FullName.ToLower()) -and $spawnArgs[$game.FullName.ToLower()]) {
       $launchArgs = $spawnArgs[$game.FullName.ToLower()]
