@@ -26,22 +26,30 @@ const BASE_NAV_KEYS = [
   // 入口是「應用管理 → 進入工作區」的分頁。路由仍然有效(#/cases 等),
   // 只是不佔用上方版面。裝置管理已併入費用分析(執行中的資源)。
   { key: 'nav.knowledge' as const, path: '/knowledge' },
+];
+
+/** 租戶管理員以上:自己租戶的費用與成員。 */
+const TENANT_ADMIN_NAV_KEYS = [
   { key: 'nav.cost' as const, path: '/cost' },
+  { key: 'nav.members' as const, path: '/members' },
+];
+
+/** 平台管理員:模型與系統。 */
+const PLATFORM_ADMIN_NAV_KEYS = [
+  { key: 'nav.modelAdmin' as const, path: '/model-admin' },
+  { key: 'nav.system' as const, path: '/system' },
 ];
 
 export function TopBar() {
   const { t } = useI18n();
   const { theme, toggleTheme } = useTheme();
-  const { email, tenantId, isAdmin, logout } = useAuth();
-  // 成員管理與系統更新僅 admin 可見(真正授權在後端 requireAdmin)。
-  const navKeys = isAdmin
-    ? [
-      ...BASE_NAV_KEYS,
-      { key: 'nav.members' as const, path: '/members' },
-      { key: 'nav.modelAdmin' as const, path: '/model-admin' },
-      { key: 'nav.system' as const, path: '/system' },
-    ]
-    : BASE_NAV_KEYS;
+  const { email, tenantId, isAdmin, isTenantAdmin, logout } = useAuth();
+  // 選單依角色顯示(真正授權在後端 requireTenantAdmin / requireAdmin)。
+  const navKeys = [
+    ...BASE_NAV_KEYS,
+    ...(isTenantAdmin ? TENANT_ADMIN_NAV_KEYS : []),
+    ...(isAdmin ? PLATFORM_ADMIN_NAV_KEYS : []),
+  ];
   const [menuOpen, setMenuOpen] = useState(false);
   // 目前所在的區域(/apps/xxx、/tasks/xxx 也算「應用管理」:任務與報告都掛在應用底下)。
   const { pathname } = useLocation();

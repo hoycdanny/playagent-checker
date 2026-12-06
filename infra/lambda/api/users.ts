@@ -10,6 +10,8 @@ import {
   AdminDeleteUserCommand,
   AdminUpdateUserAttributesCommand,
   ListUsersInGroupCommand,
+  AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 
 /** 成員管理列表的一列(不含機密,只回可顯示欄位)。 */
@@ -20,8 +22,10 @@ export interface MemberRecord {
   enabled: boolean;
   status: string | null;
   createdAt: string | null;
-  /** 是否在 admins 群組(管理員)。 */
+  /** 是否在 admins 群組(平台管理員)。 */
   admin?: boolean;
+  /** 是否在 tenant-admins 群組(租戶管理員)。 */
+  tenantAdmin?: boolean;
   /**
    * 帳號最後一次被修改的時間(Cognito UserLastModifiedDate)。
    * 注意:**不是最後登入時間** —— Cognito 的 ListUsers 不提供登入時間,
@@ -36,6 +40,8 @@ export interface CreateMemberInput {
   tenantId: string;
   /** 是否加入 admins 群組(建立管理員)。 */
   admin?: boolean;
+  /** 是否加入 tenant-admins 群組(租戶管理員)。 */
+  tenantAdmin?: boolean;
 }
 
 /** 成員管理(admin 專用):對 Cognito user pool 的使用者管理。注入以利測試。 */
@@ -51,10 +57,31 @@ export interface UserAdmin {
   setTenant(username: string, tenantId: string): Promise<void>;
   /** 永久刪除成員。 */
   deleteMember(username: string): Promise<void>;
+  /** 讀單一成員(含租戶與角色);找不到回 null。租戶管理員操作前用它確認對象在自己租戶。 */
+  getMember?(username: string): Promise<MemberRecord | null>;
+  /** 設角色:平台管理員 / 租戶管理員 / 一般成員(兩個群組互斥)。 */
+  setRole?(username: string, role: 'platform-admin' | 'tenant-admin' | 'member'): Promise<void>;
 }
 
 /** admin 群組名(與 CDK / tenant.ts ADMIN_GROUP 一致)。 */
 const ADMIN_GROUP = 'admins';
+/** 租戶管理員群組名(與 CDK / access.ts TENANT_ADMIN_GROUP 一致)。 */
+const TENANT_ADMIN_GROUP = 'tenant-admins';
+
+async function groupMembers(client: CognitoIdentityProviderClient, userPoolId: string, group: string): Promise<Set<string>> {
+  const set = new Set<string>();
+  try {
+    let t: string | undefined;
+    do {
+      const g = await client.send(new ListUsersInGroupCommand({ UserPoolId: userPoolId, GroupName: group, Limit: 60, ...(t ? { NextToken: t } : {}) }));
+      for (const u of g.Users ?? []) if (u.Username) set.add(u.Username);
+      t = g.NextToken;
+    } while (t);
+  } catch {
+    /* 群組讀不到(例:新群組還沒部署):當作沒有人在這個群組 */
+  }
+  return set;
+}
 
 function attr(
   attrs: { Name?: string; Value?: string }[] | undefined,
@@ -78,24 +105,10 @@ export function makeUserAdmin(
       // 管理員名單用一次 ListUsersInGroup 取得(每個使用者各打一次
       // AdminListGroupsForUser 會變成 N 次 API 呼叫)。取不到就當作沒有人是管理員,
       // 但不讓整個清單失敗。
-      const adminSet = new Set<string>();
-      try {
-        let t: string | undefined;
-        do {
-          const g = await client.send(
-            new ListUsersInGroupCommand({
-              UserPoolId: userPoolId,
-              GroupName: ADMIN_GROUP,
-              Limit: 60,
-              ...(t ? { NextToken: t } : {}),
-            }),
-          );
-          for (const u of g.Users ?? []) if (u.Username) adminSet.add(u.Username);
-          t = g.NextToken;
-        } while (t);
-      } catch {
-        /* 群組讀不到:admin 欄位留空,其餘照常回 */
-      }
+      const [adminSet, tenantAdminSet] = await Promise.all([
+        groupMembers(client, userPoolId, ADMIN_GROUP),
+        groupMembers(client, userPoolId, TENANT_ADMIN_GROUP),
+      ]);
       const members: MemberRecord[] = [];
       let paginationToken: string | undefined;
       do {
@@ -115,6 +128,7 @@ export function makeUserAdmin(
             status: u.UserStatus ?? null,
             createdAt: u.UserCreateDate ? u.UserCreateDate.toISOString() : null,
             admin: adminSet.has(u.Username ?? ''),
+            tenantAdmin: tenantAdminSet.has(u.Username ?? ''),
             updatedAt: u.UserLastModifiedDate ? u.UserLastModifiedDate.toISOString() : null,
           });
         }
@@ -144,16 +158,17 @@ export function makeUserAdmin(
           Permanent: true,
         }),
       );
-      if (input.admin) {
+      if (input.admin || input.tenantAdmin) {
         await client.send(
           new AdminAddUserToGroupCommand({
             UserPoolId: userPoolId,
             Username: input.email,
-            GroupName: ADMIN_GROUP,
+            GroupName: input.admin ? ADMIN_GROUP : TENANT_ADMIN_GROUP,
           }),
         );
       }
       return {
+        tenantAdmin: input.tenantAdmin === true && input.admin !== true,
         username: input.email,
         email: input.email,
         tenantId: input.tenantId,
@@ -204,6 +219,40 @@ export function makeUserAdmin(
 
     async deleteMember(username) {
       await client.send(new AdminDeleteUserCommand({ UserPoolId: userPoolId, Username: username }));
+    },
+
+    async getMember(username) {
+      try {
+        const u = await client.send(new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }));
+        const g = await client.send(new AdminListGroupsForUserCommand({ UserPoolId: userPoolId, Username: username }));
+        const groups = new Set((g.Groups ?? []).map((x) => x.GroupName ?? ''));
+        return {
+          username: u.Username ?? username,
+          email: attr(u.UserAttributes, 'email'),
+          tenantId: attr(u.UserAttributes, 'custom:tenantId'),
+          enabled: u.Enabled !== false,
+          status: u.UserStatus ?? null,
+          createdAt: u.UserCreateDate ? u.UserCreateDate.toISOString() : null,
+          admin: groups.has(ADMIN_GROUP),
+          tenantAdmin: groups.has(TENANT_ADMIN_GROUP),
+        };
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'UserNotFoundException') return null;
+        throw err;
+      }
+    },
+
+    async setRole(username, role) {
+      // 先加新群組再移舊群組:中途失敗時最多多一個權限,不會變成沒有角色而被鎖在外面。
+      const want = role === 'platform-admin' ? ADMIN_GROUP : role === 'tenant-admin' ? TENANT_ADMIN_GROUP : null;
+      if (want) await client.send(new AdminAddUserToGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: want }));
+      for (const g of [ADMIN_GROUP, TENANT_ADMIN_GROUP]) {
+        if (g === want) continue;
+        await client.send(new AdminRemoveUserFromGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: g })).catch((e) => {
+          // 本來就不在該群組 → 忽略。
+          if ((e as { name?: string })?.name !== 'ResourceNotFoundException') throw e;
+        });
+      }
     },
   };
 }

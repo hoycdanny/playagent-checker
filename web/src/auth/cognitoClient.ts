@@ -112,20 +112,27 @@ interface IdTokenClaims {
  * 僅供顯示地解碼 idToken(不做簽名驗證):讓頂欄能顯示 email 與租戶,不需 round-trip。
  * 真正的授權在控制面由 API Gateway JWT authorizer 完成,前端從不信任此本地解碼值。
  */
+/** 三個角色(與後端 access.ts 一致):平台管理員 / 租戶管理員 / 一般成員。 */
+export type Role = 'platform-admin' | 'tenant-admin' | 'member';
+
 export function decodeIdToken(idToken: string): {
   email: string | null;
   tenantId: string | null;
   isAdmin: boolean;
+  role: Role;
 } {
+  const none = { email: null, tenantId: null, isAdmin: false, role: 'member' as Role };
   try {
     const payload = idToken.split('.')[1];
-    if (!payload) return { email: null, tenantId: null, isAdmin: false };
+    if (!payload) return none;
     const json = JSON.parse(
       atob(payload.replace(/-/g, '+').replace(/_/g, '/')),
     ) as IdTokenClaims;
-    // cognito:groups 可能是陣列;含 "admins" 即為管理員(僅供 UI 顯示,真正授權在後端)。
+    // cognito:groups 可能是陣列。僅供 UI 顯示哪些選單,真正授權在後端。
     const groups = json['cognito:groups'];
-    const isAdmin = Array.isArray(groups) && groups.includes('admins');
+    const g = Array.isArray(groups) ? (groups as unknown[]) : [];
+    const isAdmin = g.includes('admins');
+    const role: Role = isAdmin ? 'platform-admin' : g.includes('tenant-admins') ? 'tenant-admin' : 'member';
     return {
       email: typeof json.email === 'string' ? json.email : null,
       tenantId:
@@ -133,8 +140,9 @@ export function decodeIdToken(idToken: string): {
           ? json['custom:tenantId']
           : null,
       isAdmin,
+      role,
     };
   } catch {
-    return { email: null, tenantId: null, isAdmin: false };
+    return none;
   }
 }

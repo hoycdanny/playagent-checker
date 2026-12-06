@@ -76,6 +76,7 @@ function Shell() {
 function AppRoutes() {
   const location = useLocation();
   const { t } = useI18n();
+  const { isTenantAdmin } = useAuth();
   return (
     <ErrorBoundary key={location.pathname} label={t('boundary.page')}>
       <Routes>
@@ -91,8 +92,9 @@ function AppRoutes() {
         <Route path="/devices" element={<Navigate to="/cost" replace />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/knowledge" element={<KnowledgePage />} />
-        <Route path="/cost" element={<CostPage />} />
-        <Route path="/members" element={<MembersPage />} />
+        {/* 費用與成員:租戶管理員以上(後端同樣擋)。一般成員走到這裡就回應用管理。 */}
+        <Route path="/cost" element={isTenantAdmin ? <CostPage /> : <Navigate to="/apps" replace />} />
+        <Route path="/members" element={isTenantAdmin ? <MembersPage /> : <Navigate to="/apps" replace />} />
         <Route path="/system" element={<SystemUpdatePage />} />
         <Route path="/model-admin" element={<ModelAdminPage />} />
         <Route path="*" element={<Navigate to="/guide" replace />} />

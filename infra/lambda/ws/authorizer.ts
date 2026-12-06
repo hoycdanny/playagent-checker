@@ -106,10 +106,14 @@ export async function handler(event: WsAuthorizerEvent): Promise<PolicyResponse>
     const payload = await verifier.verify(token);
     const tenantId = (payload['custom:tenantId'] as string | undefined) ?? '';
     if (!tenantId) return policy('Deny', event.methodArn, 'unknown');
+    // 專案存取檢查在 subscribe 時做(connection.ts):需要 username 與群組才知道是不是被限定專案的成員。
+    const groups = payload['cognito:groups'];
     return policy('Allow', event.methodArn, String(payload.sub), {
       tenantId,
       sub: String(payload.sub),
       role: 'user',
+      username: String(payload['cognito:username'] ?? payload['email'] ?? '').toLowerCase(),
+      groups: Array.isArray(groups) ? groups.join(',') : '',
     });
   } catch {
     return policy('Deny', event.methodArn, 'unknown');

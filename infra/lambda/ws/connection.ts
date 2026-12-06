@@ -1,5 +1,6 @@
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -18,6 +19,34 @@ function connKey(tenantId: string, jobId: string, connectionId: string): string 
 interface AuthzContext {
   tenantId?: string;
   sub?: string;
+  username?: string;
+  /** 逗號分隔的 Cognito 群組(authorizer 填)。 */
+  groups?: string;
+}
+
+const JOB_ID_RE = /^job-[a-z0-9-]+$/;
+
+async function readJson<T>(key: string): Promise<T | null> {
+  try {
+    const r = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+    return JSON.parse((await r.Body?.transformToString()) ?? 'null') as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 被限定專案的成員只能訂閱自己專案的任務(同 API 的 guardProjectAccess)。
+ * 管理員、租戶管理員、沒有名單的舊成員 → 放行。
+ */
+async function maySubscribe(ctx: AuthzContext, tenantId: string, jobId: string): Promise<boolean> {
+  const groups = (ctx.groups ?? '').split(',').filter(Boolean);
+  if (groups.includes('admins') || groups.includes('tenant-admins')) return true;
+  const access = await readJson<{ members?: Record<string, { apps?: string[] }> }>(`tenants/${tenantId}/access/members.json`);
+  const entry = access?.members?.[(ctx.username ?? '').toLowerCase()];
+  if (!entry) return true;
+  const job = await readJson<{ appId?: string }>(`tenants/${tenantId}/jobs/${jobId}/job.json`);
+  return !!job?.appId && (entry.apps ?? []).includes(job.appId);
 }
 
 /**
@@ -52,6 +81,11 @@ export async function handler(
   if (routeKey === 'subscribe') {
     const body = event.body ? (JSON.parse(event.body) as { jobId?: string }) : {};
     const jobId = body.jobId ?? '';
+    // jobId 直接拼進 S3 key:先驗形狀。
+    if (!JOB_ID_RE.test(jobId)) return { statusCode: 400 };
+    if (tenantId && !(await maySubscribe(event.requestContext.authorizer ?? {}, tenantId, jobId))) {
+      return { statusCode: 403 };
+    }
     if (tenantId && jobId) {
       await s3.send(
         new PutObjectCommand({

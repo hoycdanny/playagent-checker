@@ -500,6 +500,7 @@ export class HttpApiLambda extends Construct {
           'cognito-idp:AdminEnableUser',
           'cognito-idp:AdminAddUserToGroup',
           'cognito-idp:AdminListGroupsForUser',
+          'cognito-idp:AdminGetUser',
           // 成員管理頁的其餘動作:取消管理員、改租戶、刪成員、列管理員群組成員。
           // 全部 scope 在本 user pool;真正的守門是後端 requireAdmin。
           'cognito-idp:AdminRemoveUserFromGroup',

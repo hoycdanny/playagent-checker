@@ -6,7 +6,7 @@ import {
   ForbiddenError,
   type TenantContext,
 } from './tenant.js';
-import type { UserAdmin, CreateMemberInput } from './users.js';
+import type { UserAdmin, CreateMemberInput, MemberRecord } from './users.js';
 import { tenantPrefix } from './tenantCredentials.js';
 import {
   ARTIFACT_KINDS,
@@ -71,6 +71,20 @@ import {
 } from './tasks.js';
 import { writeStatus, readStatus, isTerminal, effectiveState, type TaskState } from './status.js';
 import { classify, isStopKind, type ResourceView, type RunningResource } from './runningResources.js';
+import {
+  accessFor,
+  appIdsInRequest,
+  canSeeApp,
+  isRole,
+  jobIdInPath,
+  memberKey,
+  readAccessFile,
+  roleFromClaims,
+  setMemberApps,
+  usernameFromClaims,
+  type Access,
+  type Role,
+} from './access.js';
 import { ACCEPTANCE_STANDARD_TAG } from './report/acceptance.js';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -485,15 +499,64 @@ export async function handleRequest(
   }
 
   const route = `${req.method} ${req.path}`;
+  const role = roleFromClaims(req.claims);
 
   try {
+    // 專案(遊戲)存取:只有被限定專案的成員才需要檢查;管理員與舊成員不讀名單。
+    let access: Access | null = null;
+    const getAccess = async (): Promise<Access> => {
+      if (access) return access;
+      const username = usernameFromClaims(req.claims);
+      const file = role === 'member' ? await readAccessFile(await deps.getTenantS3(tenant.tenantId), deps.bucket, tenant.tenantId) : null;
+      access = accessFor(role, username, file);
+      return access;
+    };
+    if (role === 'member') {
+      const denied = await guardProjectAccess(req, deps, tenant.tenantId, getAccess);
+      if (denied) return denied;
+    }
+    const res = await routeRequest();
+    if (role === 'member' && res.status === 200 && LIST_ROUTES.has(route)) {
+      const a = await getAccess();
+      if (!a.allApps) return { ...res, body: filterListBody(route, res.body, a) };
+    }
+    if (role === 'member' && res.status === 200 && req.method === 'GET' && /^\/knowledge-bases\/[^/]+\/usage$/.test(req.path)) {
+      // 知識庫的「誰在用」:不列出自己看不到的專案與任務。
+      const a = await getAccess();
+      const u = res.body as { apps?: Array<{ appId: string }>; jobs?: Array<{ appId?: string }> } | null;
+      if (!a.allApps && u) {
+        return { ...res, body: { ...u, apps: (u.apps ?? []).filter((x) => canSeeApp(a, x.appId)), jobs: (u.jobs ?? []).filter((x) => canSeeApp(a, x.appId)) } };
+      }
+    }
+    if (role === 'member' && res.status === 201 && route === 'POST /apps') {
+      // 成員自己建的專案自動加進他的名單(否則建完就看不到)。
+      const a = await getAccess();
+      const id = (res.body as { id?: unknown } | null)?.id;
+      if (!a.allApps && typeof id === 'string') {
+        await setMemberApps(await deps.getTenantS3(tenant.tenantId), deps.bucket, tenant.tenantId, a.username, [...a.apps, id], a.username);
+      }
+    }
+    return res;
+  } catch (err) {
+    return mapError(err);
+  }
+
+  async function routeRequest(): Promise<ApiResponse> {
+  try {
     switch (route) {
-      case 'GET /me':
+      case 'GET /me': {
+        const a = role === 'member' ? await (async () => {
+          const file = await readAccessFile(await deps.getTenantS3(tenant.tenantId), deps.bucket, tenant.tenantId).catch(() => null);
+          return accessFor(role, usernameFromClaims(req.claims), file);
+        })() : accessFor(role, usernameFromClaims(req.claims), null);
         return json(200, {
           tenantId: tenant.tenantId,
           email: tenant.email,
+          role,
+          apps: a.allApps ? '*' : [...a.apps],
           isAdmin: isAdmin(req.claims),
         });
+      }
 
       // ── 系統更新(admin 專用)────────────────────────────────────────
       // 這些路由最終會觸發 CodeBuild 以 CDK 重新部署整個平台,blast radius 是整個帳號,
@@ -593,20 +656,39 @@ export async function handleRequest(
       }
 
       case 'GET /users': {
-        // 成員管理(admin 專用):列出本 user pool 使用者。
-        requireAdmin(req.claims);
+        // 成員管理:平台管理員看全部;租戶管理員只看自己租戶。每列附角色與可用專案。
+        requireTenantAdmin(req.claims);
         if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
-        const items = await deps.userAdmin.listMembers();
-        return json(200, { items });
+        const all = await deps.userAdmin.listMembers();
+        const mine = role === 'platform-admin' ? all : all.filter((m) => m.tenantId === tenant.tenantId);
+        const items = await withMemberAccess(deps, mine);
+        return json(200, { items, role, tenantId: tenant.tenantId });
       }
 
       case 'POST /users': {
-        // 成員管理(admin 專用):新增使用者(email/密碼/租戶;可選設為 admin)。
-        requireAdmin(req.claims);
+        // 新增成員。租戶管理員:租戶固定為自己的、只能給「成員 / 租戶管理員」。
+        requireTenantAdmin(req.claims);
         if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
         const input = validateCreateMember(req.body);
-        const member = await deps.userAdmin.createMember(input);
-        return json(201, member);
+        const b = (req.body ?? {}) as { role?: unknown; apps?: unknown };
+        const newRole: Role = isRole(b.role) ? b.role : input.admin ? 'platform-admin' : 'member';
+        if (role === 'tenant-admin') {
+          if (newRole === 'platform-admin') throw new ForbiddenError('租戶管理員不能建立平台管理員');
+          input.tenantId = tenant.tenantId;
+        }
+        if (!TENANT_ID_RE.test(input.tenantId)) return json(400, { error: 'tenantId 僅允許英數與 - _,長度 2~64' });
+        const apps = parseAppsInput(b.apps);
+        if (apps === 'invalid') return json(400, { error: 'apps 必須是專案 id 陣列,或 "*"(全部專案)' });
+        const member = await deps.userAdmin.createMember({
+          ...input,
+          admin: newRole === 'platform-admin',
+          tenantAdmin: newRole === 'tenant-admin',
+        });
+        // 一般成員一定寫名單(沒給 = 空,建好後由租戶管理員分配);管理員不需要名單。
+        if (newRole === 'member') {
+          await setMemberApps(await deps.getTenantS3(input.tenantId), deps.bucket, input.tenantId, member.username, apps === '*' ? null : (apps ?? []), usernameFromClaims(req.claims));
+        }
+        return json(201, { ...member, role: newRole, apps: newRole === 'member' && apps !== '*' ? (apps ?? []) : '*' });
       }
 
       case 'GET /apps': {
@@ -984,6 +1066,7 @@ export async function handleRequest(
       }
 
       case 'GET /cost/resources': {
+        requireTenantAdmin(req.claims);
         // 執行中的計費資源 + 估算已花費用 + 停止影響(所屬任務是否仍在跑)。
         if (!deps.listRunningResources) return json(200, { items: [], errors: ['未啟用'] });
         const caller = { tenantId: tenant.tenantId, admin: isAdmin(req.claims) };
@@ -993,6 +1076,7 @@ export async function handleRequest(
       }
 
       case 'POST /cost/resources/stop': {
+        requireTenantAdmin(req.claims);
         // 停止一個資源。只信任 kind + id:其餘(cluster、所屬任務、租戶)一律重新向 AWS 查一次,
         // 權限與影響也在這裡重新判斷,不採用前端畫面上的舊資料。
         if (!deps.listRunningResources || !deps.stopRunningResource) return json(501, { error: '停止資源未設定' });
@@ -1174,6 +1258,8 @@ export async function handleRequest(
       }
 
       case 'GET /cost': {
+        // 費用分析:租戶管理員以上(一般成員在任務頁看自己那次的費用即可)。
+        requireTenantAdmin(req.claims);
         // 費用分析(方案 C):AWS 真實成本(Cost Explorer)+ 系統內任務估算成本對照。
         // 估算成本:由本租戶任務清單彙整(依應用/模型/月)。
         const s3 = await deps.getTenantS3(tenant.tenantId);
@@ -1847,9 +1933,10 @@ export async function handleRequest(
         const memberToggle =
           req.method === 'POST' && /^\/users\/([^/]+)\/(disable|enable)$/.exec(req.path);
         if (memberToggle) {
-          requireAdmin(req.claims);
+          requireTenantAdmin(req.claims);
           if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
           const username = decodeURIComponent(memberToggle[1]!);
+          await guardMemberTarget(deps, role, tenant.tenantId, username);
           const enable = memberToggle[2] === 'enable';
           // 自己停用自己 = 立刻把自己鎖在門外,而且沒有別人能幫你開(可能只有一個管理員)。
           if (!enable && isSelf(req.claims, username)) {
@@ -1865,8 +1952,9 @@ export async function handleRequest(
         //   DELETE /users/{u}                          永久刪除
         const memberPassword = req.method === 'POST' && /^\/users\/([^/]+)\/password$/.exec(req.path);
         if (memberPassword) {
-          requireAdmin(req.claims);
+          requireTenantAdmin(req.claims);
           if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
+          await guardMemberTarget(deps, role, tenant.tenantId, decodeURIComponent(memberPassword[1]!));
           const b = (req.body ?? {}) as { password?: unknown };
           const password = typeof b.password === 'string' ? b.password : '';
           if (password.length < 8) return json(400, { error: '密碼至少 8 碼' });
@@ -1896,17 +1984,80 @@ export async function handleRequest(
           if (!TENANT_ID_RE.test(tenantId)) {
             return json(400, { error: 'tenantId 僅允許英數與 - _,長度 2~64' });
           }
-          await deps.userAdmin.setTenant(decodeURIComponent(memberUpdate[1]!), tenantId);
+          const movedName = decodeURIComponent(memberUpdate[1]!);
+          const before = deps.userAdmin.getMember ? await deps.userAdmin.getMember(movedName) : null;
+          await deps.userAdmin.setTenant(movedName, tenantId);
+          // 一般成員換到新租戶:先給空名單,由新租戶的管理員分配專案(不會一搬過去就看到全部遊戲)。
+          if (before && !before.admin && !before.tenantAdmin) {
+            await setMemberApps(await deps.getTenantS3(tenantId), deps.bucket, tenantId, movedName, [], usernameFromClaims(req.claims));
+            if (before.tenantId && before.tenantId !== tenantId && TENANT_ID_RE.test(before.tenantId)) {
+              await setMemberApps(await deps.getTenantS3(before.tenantId), deps.bucket, before.tenantId, movedName, null).catch(() => {});
+            }
+          }
           return json(200, { username: decodeURIComponent(memberUpdate[1]!), tenantId });
         }
         const memberDelete = req.method === 'DELETE' && /^\/users\/([^/]+)$/.exec(req.path);
         if (memberDelete) {
-          requireAdmin(req.claims);
+          requireTenantAdmin(req.claims);
           if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
           const username = decodeURIComponent(memberDelete[1]!);
           if (isSelf(req.claims, username)) return json(400, { error: '不能刪除自己的帳號' });
+          const target = await guardMemberTarget(deps, role, tenant.tenantId, username);
           await deps.userAdmin.deleteMember(username);
+          // 一併清掉他的專案名單(同一個 email 之後重建時不會繼承舊分配)。
+          if (target?.tenantId) {
+            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, username, null).catch(() => {});
+          }
           return json(200, { username, deleted: true });
+        }
+        // 動態路由:POST /users/{u}/role { role }(platform-admin / tenant-admin / member)。
+        const memberRole = req.method === 'POST' && /^\/users\/([^/]+)\/role$/.exec(req.path);
+        if (memberRole) {
+          requireTenantAdmin(req.claims);
+          if (!deps.userAdmin?.setRole) return json(501, { error: '成員管理未設定' });
+          const username = decodeURIComponent(memberRole[1]!);
+          const next = (req.body as { role?: unknown } | null)?.role;
+          if (!isRole(next)) return json(400, { error: 'role 必須是 platform-admin / tenant-admin / member' });
+          if (role === 'tenant-admin' && next === 'platform-admin') throw new ForbiddenError('租戶管理員不能指派平台管理員');
+          // 改自己的角色只可能是降級,降完就管不到這頁了。
+          if (isSelf(req.claims, username)) return json(400, { error: '不能改自己的角色' });
+          const target = await guardMemberTarget(deps, role, tenant.tenantId, username);
+          await deps.userAdmin.setRole(username, next);
+          // 降成一般成員:先給空名單,再由租戶管理員分配(不要一降級就看到全部專案)。
+          if (next === 'member' && target?.tenantId && (target.admin || target.tenantAdmin)) {
+            await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, username, [], usernameFromClaims(req.claims));
+          }
+          return json(200, { username, role: next, note: '角色在對方下次換新登入憑證時生效(最多約 1 小時,重新登入立即生效)' });
+        }
+        // 動態路由:GET|PUT /users/{u}/apps —— 成員可用的專案(遊戲)。
+        //   GET → { all, apps, available: [{ id, name }] }(available = 對方租戶的全部專案)
+        //   PUT { apps: string[] | "*" }
+        const memberApps = /^\/users\/([^/]+)\/apps$/.exec(req.path);
+        if (memberApps && (req.method === 'GET' || req.method === 'PUT')) {
+          requireTenantAdmin(req.claims);
+          if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
+          const username = decodeURIComponent(memberApps[1]!);
+          const target = await guardMemberTarget(deps, role, tenant.tenantId, username);
+          const targetTenant = target?.tenantId ?? tenant.tenantId;
+          if (!TENANT_ID_RE.test(targetTenant)) return json(400, { error: '對方的租戶設定不正確' });
+          const s3 = await deps.getTenantS3(targetTenant);
+          const apps = await listApps(s3, deps.bucket, targetTenant);
+          if (req.method === 'PUT') {
+            const parsed = parseAppsInput((req.body as { apps?: unknown } | null)?.apps);
+            if (parsed === 'invalid' || parsed === undefined) return json(400, { error: 'apps 必須是專案 id 陣列,或 "*"(全部專案)' });
+            const known = new Set(apps.map((x) => x.id));
+            if (parsed !== '*' && parsed.some((id) => !known.has(id))) return json(400, { error: '有專案不在對方的租戶裡' });
+            await setMemberApps(s3, deps.bucket, targetTenant, username, parsed === '*' ? null : parsed, usernameFromClaims(req.claims));
+          }
+          const file = await readAccessFile(s3, deps.bucket, targetTenant);
+          const entry = file.members[memberKey(username)];
+          return json(200, {
+            username,
+            tenantId: targetTenant,
+            all: !entry,
+            apps: entry?.apps ?? [],
+            available: apps.map((x) => ({ id: x.id, name: x.name })),
+          });
         }
         // 動態路由:GET /system/update/{buildId}(進度)與 .../log(建置輸出)。
         const buildLog = req.method === 'GET' && /^\/system\/update\/([^/]+)\/log$/.exec(req.path);
@@ -2318,7 +2469,16 @@ export async function handleRequest(
       }
     }
   } catch (err) {
+    return mapError(err);
+  }
+  }
+}
+
+/** 已知錯誤 → HTTP 回應;未知錯誤往上拋(handler 回 500)。 */
+function mapError(err: unknown): ApiResponse {
+  {
     if (err instanceof ForbiddenError) return json(403, { error: err.message });
+    if (err instanceof MemberNotFoundError) return json(404, { error: err.message });
     if (err instanceof AppNotFoundError) return json(404, { error: err.message });
     if (err instanceof CaseNotFoundError) return json(404, { error: err.message });
     if (err instanceof KbNotFoundError) return json(404, { error: err.message });
@@ -2422,6 +2582,10 @@ export function caseHasItems(yaml: string): boolean {
 }
 
 /** 要求呼叫者為 admin(JWT cognito:groups 含 admins);否則丟 ForbiddenError → 403。 */
+function requireTenantAdmin(claims: unknown): void {
+  if (roleFromClaims(claims) === 'member') throw new ForbiddenError('需要租戶管理員以上的權限');
+}
+
 function requireAdmin(claims: unknown): void {
   if (!isAdmin(claims)) throw new ForbiddenError('需要管理員權限');
 }
@@ -2442,6 +2606,55 @@ function isSelf(claims: unknown, username: string): boolean {
   return target !== '' && (target === email || target === name);
 }
 
+/**
+ * 租戶管理員只能動自己租戶裡、不是平台管理員的人。平台管理員不受限。
+ * 對象不在自己租戶時回「找不到」(404 語意),不透露別的租戶有誰。
+ * 回傳對象(平台管理員且查不到 getMember 時為 null)。
+ */
+async function guardMemberTarget(
+  deps: ApiDeps,
+  role: Role,
+  tenantId: string,
+  username: string,
+): Promise<MemberRecord | null> {
+  const ua = deps.userAdmin;
+  if (!ua) return null;
+  const target = ua.getMember
+    ? await ua.getMember(username)
+    : (await ua.listMembers()).find((m) => memberKey(m.username) === memberKey(username)) ?? null;
+  if (role === 'platform-admin') return target;
+  if (!target || target.tenantId !== tenantId) throw new MemberNotFoundError('找不到這個成員');
+  if (target.admin) throw new ForbiddenError('租戶管理員不能管理平台管理員');
+  return target;
+}
+
+class MemberNotFoundError extends Error {}
+
+/** 成員清單附上角色與可用專案(依各自租戶的名單)。 */
+async function withMemberAccess(
+  deps: ApiDeps,
+  members: MemberRecord[],
+): Promise<Array<MemberRecord & { role: Role; apps: string[] | '*' }>> {
+  const tenants = [...new Set(members.map((m) => m.tenantId).filter((t): t is string => !!t && TENANT_ID_RE.test(t)))];
+  const files = new Map<string, Awaited<ReturnType<typeof readAccessFile>> | null>();
+  await Promise.all(tenants.map(async (t) => {
+    files.set(t, await readAccessFile(await deps.getTenantS3(t), deps.bucket, t).catch(() => null));
+  }));
+  return members.map((m) => {
+    const r: Role = m.admin ? 'platform-admin' : m.tenantAdmin ? 'tenant-admin' : 'member';
+    const entry = m.tenantId ? files.get(m.tenantId)?.members[memberKey(m.username)] : undefined;
+    return { ...m, role: r, apps: r !== 'member' || !entry ? '*' : entry.apps };
+  });
+}
+
+/** apps 輸入:"*" = 全部;字串陣列 = 指定;未給 = undefined;其他 = invalid。 */
+function parseAppsInput(v: unknown): string[] | '*' | undefined | 'invalid' {
+  if (v === undefined || v === null) return undefined;
+  if (v === '*') return '*';
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !APP_ID_RE.test(x)) || v.length > 500) return 'invalid';
+  return v as string[];
+}
+
 /** 驗證新增成員輸入。email/password/tenantId 必填;密碼長度 >= 8(對齊 pool 政策)。 */
 function validateCreateMember(body: unknown): CreateMemberInput {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -2450,7 +2663,7 @@ function validateCreateMember(body: unknown): CreateMemberInput {
   const tenantId = typeof b['tenantId'] === 'string' ? b['tenantId'].trim() : '';
   if (!email || !/.+@.+\..+/.test(email)) throw new BadRequestError('email 格式不正確');
   if (password.length < 8) throw new BadRequestError('密碼至少 8 碼');
-  if (!tenantId) throw new BadRequestError('tenantId 為必填');
+  // tenantId:平台管理員必填(路由檢查格式);租戶管理員一律用自己的租戶,可不給。
   return { email, password, tenantId, admin: b['admin'] === true };
 }
 
@@ -3005,6 +3218,50 @@ async function handleSubmitTask(
   });
 
   return json(201, { jobId: job.jobId, locality: localityOf(input.backend) });
+}
+
+/** 回傳清單、要依專案名單過濾的路由(只對被限定專案的成員)。 */
+const LIST_ROUTES = new Set(['GET /apps', 'GET /tasks', 'GET /reports', 'GET /cases', 'GET /cases/overview']);
+
+function itemAppId(route: string, x: unknown): string | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const o = x as Record<string, unknown>;
+  const v = route === 'GET /apps' ? o['id'] : (o['appId'] ?? o['app']);
+  return typeof v === 'string' ? v : undefined;
+}
+
+function filterListBody(route: string, body: unknown, a: Access): unknown {
+  if (!body || typeof body !== 'object' || !Array.isArray((body as { items?: unknown }).items)) return body;
+  const b = body as { items: unknown[] };
+  return { ...b, items: b.items.filter((x) => canSeeApp(a, itemAppId(route, x))) };
+}
+
+/**
+ * 被限定專案的成員:請求碰到的專案(路徑 / query / body,或任務所屬的專案)不在名單 → 擋下。
+ * 回 404 而不是 403:不讓人用猜 id 的方式確認別的部門有哪些遊戲。
+ */
+async function guardProjectAccess(
+  req: ApiRequest,
+  deps: ApiDeps,
+  tenantId: string,
+  getAccess: () => Promise<Access>,
+): Promise<ApiResponse | null> {
+  const ids = appIdsInRequest(req);
+  const jobId = jobIdInPath(req.path);
+  // 沒碰到任何專案或任務的請求(/me、/users、/models…)不用讀名單。
+  if (ids.length === 0 && !(jobId && isValidJobId(jobId))) return null;
+  const a = await getAccess();
+  if (a.allApps) return null;
+  const notFound = json(404, { error: '找不到這個專案,或你沒有這個專案的權限' });
+  for (const id of ids) if (!canSeeApp(a, id)) return notFound;
+  if (jobId && isValidJobId(jobId)) {
+    const s3 = await deps.getTenantS3(tenantId);
+    const appId = await readJsonObject<{ appId?: string }>(s3, deps.bucket, `${tenantPrefix(tenantId)}jobs/${jobId}/job.json`)
+      .then((j) => j?.appId)
+      .catch(() => undefined);
+    if (!canSeeApp(a, appId)) return notFound;
+  }
+  return null;
 }
 
 /**

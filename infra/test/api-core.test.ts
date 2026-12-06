@@ -121,7 +121,8 @@ describe('API 核心 — 身分', () => {
       { method: 'GET', path: '/me', claims },
       fakeDeps(),
     );
-    expect(res.body).toEqual({ tenantId: 't-001', email: 'a@example.com', isAdmin: false });
+    // 沒有群組 = 一般成員;沒有專案名單 = 舊帳號,看得到全部專案("*")。
+    expect(res.body).toEqual({ tenantId: 't-001', email: 'a@example.com', role: 'member', apps: '*', isAdmin: false });
   });
 
   test('未知路由 → 404', async () => {

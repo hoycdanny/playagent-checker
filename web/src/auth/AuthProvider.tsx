@@ -15,6 +15,7 @@ import {
   login as cognitoLogin,
   makeCognitoClient,
   refresh as cognitoRefresh,
+  type Role,
 } from './cognitoClient.ts';
 import {
   clearTokens,
@@ -46,7 +47,11 @@ interface AuthContextValue {
   tokens: AuthTokens | null;
   email: string | null;
   tenantId: string | null;
+  /** 平台管理員。 */
   isAdmin: boolean;
+  role: Role;
+  /** 租戶管理員以上(平台管理員也算)。 */
+  isTenantAdmin: boolean;
   isAuthenticated: boolean;
   login: (username: string, password: string) => Promise<void>;
   /** 臨時密碼第一次登入:設定新密碼並完成登入(session 來自 NewPasswordRequiredError)。 */
@@ -133,11 +138,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const { email, tenantId, isAdmin } = useMemo(
+  const { email, tenantId, isAdmin, role } = useMemo(
     () =>
       tokens
         ? decodeIdToken(tokens.idToken)
-        : { email: null, tenantId: null, isAdmin: false },
+        : { email: null, tenantId: null, isAdmin: false, role: 'member' as Role },
     [tokens],
   );
 
@@ -147,12 +152,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       tenantId,
       isAdmin,
+      role,
+      isTenantAdmin: role !== 'member',
       isAuthenticated: tokens !== null,
       login,
       completeNewPassword,
       logout,
     }),
-    [tokens, email, tenantId, isAdmin, login, completeNewPassword, logout],
+    [tokens, email, tenantId, isAdmin, role, login, completeNewPassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

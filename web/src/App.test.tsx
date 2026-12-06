@@ -60,7 +60,8 @@ describe('App 路由守衛', () => {
     seedAuth();
     renderApp();
     const navs = screen.getAllByRole('navigation');
-    expect(within(navs[0]!).getAllByRole('link')).toHaveLength(4);
+    // 一般成員:使用說明、應用管理、知識管理(費用與成員是租戶管理員以上)。
+    expect(within(navs[0]!).getAllByRole('link')).toHaveLength(3);
     // 頂欄顯示租戶
     expect(screen.getByText(/acme/)).toBeInTheDocument();
   });
@@ -81,12 +82,12 @@ describe('已登入 shell 行為', () => {
     fireEvent.change(select, { target: { value: 'zh-Hant' } });
     const nav = screen.getAllByRole('navigation')[0]!;
     expect(within(nav).getByText('應用管理')).toBeInTheDocument();
-    expect(within(nav).getByText('費用分析')).toBeInTheDocument();
+    expect(within(nav).getByText('知識管理')).toBeInTheDocument();
     expect(localStorage.getItem('playagent.locale')).toBe('zh-Hant');
 
     fireEvent.change(select, { target: { value: 'en' } });
     expect(within(nav).getByText('Apps')).toBeInTheDocument();
-    expect(within(nav).getByText('Cost Analysis')).toBeInTheDocument();
+    expect(within(nav).getByText('Knowledge')).toBeInTheDocument();
     expect(localStorage.getItem('playagent.locale')).toBe('en');
   });
 

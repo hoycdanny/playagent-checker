@@ -4,6 +4,8 @@ import { Construct } from 'constructs';
 
 /** admin 群組名(JWT cognito:groups 內含此值者為管理員,可用成員管理)。 */
 export const ADMIN_GROUP = 'admins';
+/** 租戶管理員群組名(與 lambda/api/access.ts TENANT_ADMIN_GROUP 一致)。 */
+export const TENANT_ADMIN_GROUP = 'tenant-admins';
 
 /**
  * CognitoTenantPool —— 多租戶身分來源(對齊 Req 1)。
@@ -77,7 +79,13 @@ export class CognitoTenantPool extends Construct {
     new cognito.CfnUserPoolGroup(this, 'AdminGroup', {
       userPoolId: this.userPool.userPoolId,
       groupName: ADMIN_GROUP,
-      description: '管理員:可管理成員(列出/新增/停用使用者)',
+      description: '平台管理員:模型管理、系統管理、所有租戶的成員與費用',
+    });
+    // 租戶管理員群組:管理自己租戶的成員與專案分配、看自己租戶的費用(後端 requireTenantAdmin)。
+    new cognito.CfnUserPoolGroup(this, 'TenantAdminGroup', {
+      userPoolId: this.userPool.userPoolId,
+      groupName: TENANT_ADMIN_GROUP,
+      description: '租戶管理員:管理自己租戶的成員、專案分配與費用',
     });
 
     new CfnOutput(this, 'UserPoolId', {
