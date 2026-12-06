@@ -178,7 +178,14 @@
 
 .sysupd__secondary,
 .sysupd__refresh {
-  background: transparent;
+  /* 淡橘底 + 深色字(與其他主要按鈕一致;深色主題也看得清) */
+  background: var(--brand-fill);
+  border-color: var(--brand-fill);
+  color: var(--brand-fill-text);
+  font-weight: 600;
+}
+.sysupd__refresh:hover:not(:disabled) {
+  background: var(--brand-fill-hover);
 }
 
 .sysupd__primary:disabled,

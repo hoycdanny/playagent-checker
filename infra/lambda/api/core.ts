@@ -71,6 +71,7 @@ import {
 } from './tasks.js';
 import { writeStatus, readStatus, isTerminal, effectiveState, type TaskState } from './status.js';
 import { classify, isStopKind, type ResourceView, type RunningResource } from './runningResources.js';
+import { readTenantRegistry, removeTenant, upsertTenant, validateTenantName } from './tenants.js';
 import {
   commitByApp,
   decide,
@@ -665,6 +666,62 @@ export async function handleRequest(
           if (err instanceof LogQueryError) throw new BadRequestError(err.message);
           throw err;
         }
+      }
+
+      case 'GET /tenants': {
+        // 租戶清單(平台管理員):登記簿 ∪ 成員身上的租戶 ∪ 設過上限的租戶,附成員數、專案數、上限。
+        requireAdmin(req.claims);
+        const [reg, caps, members] = await Promise.all([
+          readTenantRegistry(deps.sharedS3, deps.bucket),
+          readTenantCaps(deps.sharedS3, deps.bucket),
+          deps.userAdmin ? deps.userAdmin.listMembers() : Promise.resolve([] as MemberRecord[]),
+        ]);
+        const ids = [...new Set([...Object.keys(reg.tenants), ...members.map((m) => m.tenantId ?? ''), ...Object.keys(caps.tenants)])]
+          .filter((x) => TENANT_ID_RE.test(x))
+          .sort();
+        const items = await Promise.all(ids.map(async (id) => {
+          const ms = members.filter((m) => m.tenantId === id);
+          const apps = await listApps(await deps.getTenantS3(id), deps.bucket, id).then((a) => a.length).catch(() => null);
+          return {
+            id,
+            name: reg.tenants[id]?.name ?? id,
+            registered: !!reg.tenants[id],
+            createdAt: reg.tenants[id]?.createdAt ?? null,
+            members: ms.length,
+            tenantAdmins: ms.filter((m) => m.tenantAdmin && !m.admin).length,
+            apps,
+            capUsd: caps.tenants[id]?.monthlyUsd ?? null,
+          };
+        }));
+        return json(200, { items });
+      }
+
+      case 'POST /tenants': {
+        // 建立租戶(平台管理員):id + 名稱,可同時建立第一位租戶管理員。
+        requireAdmin(req.claims);
+        const b = (req.body ?? {}) as { id?: unknown; name?: unknown; admin?: { email?: unknown; password?: unknown } };
+        const id = typeof b.id === 'string' ? b.id.trim() : '';
+        if (!TENANT_ID_RE.test(id)) return json(400, { error: '租戶 id 僅允許英數與 - _,長度 2~64' });
+        const name = validateTenantName(b.name ?? id);
+        if (!name) return json(400, { error: '租戶名稱 1~80 字' });
+        const reg = await readTenantRegistry(deps.sharedS3, deps.bucket);
+        if (reg.tenants[id]) return json(409, { error: `租戶 ${id} 已存在` });
+        let adminInput: CreateMemberInput | null = null;
+        if (b.admin && (b.admin.email || b.admin.password)) {
+          if (!deps.userAdmin) return json(501, { error: '成員管理未設定' });
+          adminInput = { ...validateCreateMember({ email: b.admin.email, password: b.admin.password }), tenantId: id, admin: false, tenantAdmin: true };
+        }
+        const entry = await upsertTenant(deps.sharedS3, deps.bucket, id, name, usernameFromClaims(req.claims));
+        let admin: MemberRecord | null = null;
+        if (adminInput && deps.userAdmin) {
+          try {
+            admin = await deps.userAdmin.createMember(adminInput);
+          } catch (err) {
+            // 租戶已建好;管理員建立失敗(例:email 已存在)時明講,讓使用者到成員管理再加。
+            return json(201, { id, ...entry, adminError: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        return json(201, { id, ...entry, ...(admin ? { admin: { email: admin.email, role: 'tenant-admin' } } : {}) });
       }
 
       case 'GET /users': {
@@ -1281,8 +1338,9 @@ export async function handleRequest(
         // 全平台:每個租戶的上限與本月花費(平台管理員)。租戶清單 = 有成員的租戶 ∪ 設過上限的租戶。
         requireAdmin(req.claims);
         const caps = await readTenantCaps(deps.sharedS3, deps.bucket);
+        const reg = await readTenantRegistry(deps.sharedS3, deps.bucket).catch(() => ({ tenants: {} as Record<string, unknown> }));
         const fromMembers = deps.userAdmin ? (await deps.userAdmin.listMembers()).map((m) => m.tenantId) : [tenant.tenantId];
-        const ids = [...new Set([...fromMembers, ...Object.keys(caps.tenants), tenant.tenantId])]
+        const ids = [...new Set([...fromMembers, ...Object.keys(caps.tenants), ...Object.keys(reg.tenants), tenant.tenantId])]
           .filter((x): x is string => !!x && TENANT_ID_RE.test(x))
           .sort();
         const items = await Promise.all(ids.map(async (id) => {
@@ -2059,6 +2117,29 @@ export async function handleRequest(
             await setMemberApps(await deps.getTenantS3(target.tenantId), deps.bucket, target.tenantId, target.email ?? username, null).catch(() => {});
           }
           return json(200, { username, deleted: true });
+        }
+        // 動態路由:PUT /tenants/{id} { name }(改名;也能把「只存在於成員身上」的租戶正式登記)
+        //          DELETE /tenants/{id}(只限沒有成員、沒有專案的租戶;不刪任何資料)
+        const tenantMatch = /^\/tenants\/([^/]+)$/.exec(req.path);
+        if (tenantMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
+          requireAdmin(req.claims);
+          const id = decodeURIComponent(tenantMatch[1]!);
+          if (!TENANT_ID_RE.test(id)) return json(400, { error: '租戶 id 格式不正確' });
+          if (req.method === 'PUT') {
+            const name = validateTenantName((req.body as { name?: unknown } | null)?.name);
+            if (!name) return json(400, { error: '租戶名稱 1~80 字' });
+            const entry = await upsertTenant(deps.sharedS3, deps.bucket, id, name, usernameFromClaims(req.claims));
+            return json(200, { id, ...entry });
+          }
+          if (id === tenant.tenantId) return json(400, { error: '不能刪除自己所在的租戶' });
+          const members = deps.userAdmin ? (await deps.userAdmin.listMembers()).filter((m) => m.tenantId === id) : [];
+          const apps = await listApps(await deps.getTenantS3(id), deps.bucket, id);
+          if (members.length > 0 || apps.length > 0) {
+            return json(409, { error: `租戶還有 ${members.length} 位成員、${apps.length} 個專案,請先移走或刪除`, members: members.length, apps: apps.length });
+          }
+          await removeTenant(deps.sharedS3, deps.bucket, id);
+          await setTenantCap(deps.sharedS3, deps.bucket, id, null).catch(() => {});
+          return json(200, { id, deleted: true });
         }
         // 動態路由:PUT /budgets/apps/{appId} { monthlyUsd | null }(?tenant= 平台管理員指定租戶)
         const appBudgetMatch = req.method === 'PUT' && /^\/budgets\/apps\/([^/]+)$/.exec(req.path);

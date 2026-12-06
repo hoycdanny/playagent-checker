@@ -185,6 +185,17 @@ body {
     color var(--transition-fast);
 }
 
+/*
+ * 讓瀏覽器內建的表單元件(沒自訂顏色的按鈕、輸入框、下拉、捲軸)跟著主題:
+ * 沒宣告時深色主題下仍用淺色系的預設值,沒設 color 的按鈕會變成黑字看不清。
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
 /* 全域可見焦點樣式(Req 11.1) */
 :focus-visible {
   outline: 2px solid var(--focus-ring);

@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthProvider.tsx';
 import type { Role } from '../auth/cognitoClient.ts';
 import { pick5 } from '../i18n/locale5.ts';
 import { reportLang, type RLang } from '../components/report/reportText.ts';
+import TenantsPanel, { useTenants } from '../components/members/TenantsPanel.tsx';
 import './ListPage.css';
 import './MembersPage.css';
 
@@ -120,6 +121,7 @@ export default function MembersPage() {
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
   const assignRef = useRef<HTMLDivElement>(null);
+  const tenants = useTenants(isAdmin);
 
   const members = data?.items ?? [];
   const isMe = (m: Member) => (m.email ?? m.username).toLowerCase() === (myEmail ?? '').toLowerCase();
@@ -138,10 +140,12 @@ export default function MembersPage() {
     };
   }, [members]);
 
-  const tenantOptions = useMemo(
-    () => [...new Set(members.map((m) => m.tenantId).filter((x): x is string => !!x))].sort(),
-    [members],
-  );
+  // 新增成員時可選的租戶:租戶清單(含名稱)∪ 成員身上已有的租戶。
+  const tenantOptions = useMemo(() => {
+    const named = new Map((tenants.data?.items ?? []).map((x) => [x.id, x.name]));
+    for (const m of members) if (m.tenantId && !named.has(m.tenantId)) named.set(m.tenantId, m.tenantId);
+    return [...named.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([id, name]) => ({ id, name }));
+  }, [members, tenants.data]);
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -169,7 +173,7 @@ export default function MembersPage() {
   }
 
   function openForm() {
-    setForm({ ...EMPTY_FORM, password: generatePassword(), tenantId: isAdmin ? (tenantOptions[0] ?? '') : (myTenant ?? '') });
+    setForm({ ...EMPTY_FORM, password: generatePassword(), tenantId: isAdmin ? (tenantOptions[0]?.id ?? '') : (myTenant ?? '') });
     setFormError(null);
     setShowForm(true);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
@@ -348,6 +352,8 @@ export default function MembersPage() {
         {isAdmin && <div className="members__stat"><b>{stats.tenants}</b><span>{t('members.statTenants')}</span></div>}
       </div>
 
+      {isAdmin && <TenantsPanel tenants={tenants} onChanged={refetch} myTenant={myTenant} newPassword={generatePassword} />}
+
       {notice && <p className="members__notice" role="status">{notice}</p>}
       {actionError && <p className="listpage__error" role="alert">{actionError}</p>}
 
@@ -369,18 +375,16 @@ export default function MembersPage() {
             {isAdmin ? (
               <label className="members__field">
                 <span className="members__label">{t('members.tenant')}</span>
-                <input
-                  type="text"
-                  list="members-tenants"
+                {/* 從租戶清單選(避免打錯 id 變成另一個空租戶);要新的租戶先在上方「新增租戶」 */}
+                <select
                   value={form.tenantId}
                   onChange={(e) => setForm((f) => ({ ...f, tenantId: e.target.value }))}
-                  placeholder="globex-us"
                   required
-                />
-                <datalist id="members-tenants">
-                  {tenantOptions.map((x) => <option key={x} value={x} />)}
-                </datalist>
-                <span className="members__hint">{t('members.tenantHint')}</span>
+                >
+                  {tenantOptions.map((x) => (
+                    <option key={x.id} value={x.id}>{x.name === x.id ? x.id : `${x.name}(${x.id})`}</option>
+                  ))}
+                </select>
               </label>
             ) : (
               <label className="members__field">
