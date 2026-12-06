@@ -150,6 +150,118 @@ function DisableIeEsc {
 }
 DisableIeEsc
 
+<#
+  安裝檔是哪一種(決定靜默參數)。看檔案本身的特徵字串,不靠某個工具「認不認得這個版本」:
+  原本用 innoextract --info 判斷 Inno,但它不認得較新的 Inno(例:新楓之谷安裝檔是 6.3.0),
+  於是被當成 NSIS 送 /S —— Inno 不認 /S,直接開出安裝精靈等人按,卡滿 10 分鐘。
+  只讀前 16 MB 與最後 4 MB:特徵都在 PE 本體或附加資料的開頭,不必把幾 GB 的安裝檔讀進記憶體。
+#>
+function InstallerKind([string]$path) {
+  $sigs = [ordered]@{
+    inno          = @('Inno Setup Setup Data', 'Inno Setup Messages', 'InnoSetupLdrWindow')
+    nsis          = @('Nullsoft Install System', 'NullsoftInst', 'nsis.sf.net')
+    installshield = @('InstallShield')
+    wixburn       = @('.wixburn', 'WixBundle')
+    squirrel      = @('SquirrelSetup', 'Squirrel.Windows')
+    advinst       = @('Advanced Installer')
+    sevenzip      = @(';!@Install@!UTF-8!', '7-Zip SFX', '7zS.sfx')
+  }
+  try {
+    $fs = [IO.File]::OpenRead($path)
+    try {
+      $head = New-Object byte[] ([Math]::Min($fs.Length, 16MB))
+      $null = $fs.Read($head, 0, $head.Length)
+      $tailLen = [int][Math]::Min([Math]::Max(0, $fs.Length - $head.Length), 4MB)
+      $tail = New-Object byte[] $tailLen
+      if ($tailLen -gt 0) { $null = $fs.Seek(-$tailLen, 'End'); $null = $fs.Read($tail, 0, $tailLen) }
+    } finally { $fs.Dispose() }
+    # Latin1 一對一對應位元組,ASCII 特徵字串可以直接用 IndexOf 找。
+    $enc = [Text.Encoding]::GetEncoding(28591)
+    $text = $enc.GetString($head) + $enc.GetString($tail)
+    foreach ($k in $sigs.Keys) {
+      foreach ($s in $sigs[$k]) { if ($text.IndexOf($s, [StringComparison]::Ordinal) -ge 0) { return $k } }
+    }
+  } catch { Log "判斷安裝檔類型失敗:$_" 'W' 'install' }
+  return 'unknown'
+}
+
+<# 各類安裝程式的靜默參數(依序嘗試;不認識的類型把常見的都試一輪)。 #>
+function SilentAttempts([string]$kind, [string]$file) {
+  $dir = "$work\game"
+  $inno = @{ label = 'Inno /VERYSILENT'; args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$dir") }
+  $nsis = @{ label = 'NSIS /S'; args = @('/S', "/D=$dir") }  # /D= 一定要放最後
+  $burn = @{ label = 'WiX Burn /quiet'; args = @('/quiet', '/norestart') }
+  switch ($kind) {
+    'inno' { return @($inno) }
+    'nsis' { return @($nsis) }
+    'installshield' { return @(@{ label = 'InstallShield /s /v/qn'; args = @('/s', '/v"/qn"') }) }
+    'wixburn' { return @($burn) }
+    'squirrel' { return @(@{ label = 'Squirrel --silent'; args = @('--silent') }) }
+    'advinst' { return @(@{ label = 'Advanced Installer /exenoui /qn'; args = @('/exenoui', '/qn') }) }
+    'sevenzip' { return @(@{ label = '7-Zip SFX -y'; args = @('-y', "-o$dir") }) }
+    default { return @($nsis, $inno, $burn) }
+  }
+}
+
+<# 裝好了嗎:我們的目錄出現 exe,或安裝程式在桌面 / 開始功能表建了新捷徑(裝到 Program Files 的那種)。 #>
+function Installed([datetime]$since) {
+  return ((GameExes).Count -gt 0) -or (@(InstallerShortcuts '' $since).Count -gt 0)
+}
+
+<#
+  跑一次靜默安裝,等「結果」而不是等「程序」:
+    - 安裝程式自己結束 → 回傳是否裝出東西
+    - 已經裝出東西且連續兩輪不再變 → 收掉安裝程式(有些裝完不會退出,停在「完成」畫面)
+    - 安裝程式有視窗、CPU 30 秒沒動、也還沒裝出東西 → 它在等人按(靜默參數沒被接受),
+      不用等滿逾時,直接換下一種方式
+#>
+function RunInstallerUntilInstalled($att, [datetime]$since) {
+  Log "嘗試靜默安裝($($att.label)):$($att.args -join ' ')" 'I' 'install'
+  FlushLog
+  $t0 = Get-Date
+  $p = Start-Process -FilePath $file -ArgumentList $att.args -PassThru
+  $null = $p.Handle
+  $deadline = $t0.AddSeconds($installTimeoutSec)
+  $stable = 0; $lastSig = ''; $idleSince = $null; $lastCpu = -1
+  while ((Get-Date) -lt $deadline) {
+    if ($p.WaitForExit(3000)) {
+      $ok = Installed $since
+      Log "安裝程式自行結束($($att.label))exit=$(try { $p.ExitCode } catch { '?' }) 耗時 $([int]((Get-Date) - $t0).TotalSeconds)s,$(if ($ok) { '已裝出東西' } else { '沒有裝出東西' })" 'I' 'install'
+      FlushLog
+      return $ok
+    }
+    $sig = "$((GameExes).Count)/$(@(InstallerShortcuts '' $since).Count)"
+    if ($sig -ne '0/0' -and $sig -eq $lastSig) { $stable++ } else { $stable = 0 }
+    $lastSig = $sig
+    if ($stable -ge 2) {
+      Log "安裝程式仍在執行但已裝出東西且穩定(exe/捷徑=$sig,耗時 $([int]((Get-Date) - $t0).TotalSeconds)s),視為完成並收掉它" 'I' 'install'
+      KillTree $p; FlushLog
+      return $true
+    }
+    # 等人按的偵測:整棵程序樹的 CPU 時間不動,而且有可見視窗。
+    $tree = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -eq $p.Id -or $_.ParentProcessId -eq $p.Id })
+    $cpu = 0.0
+    $hasWin = $false
+    foreach ($t in $tree) {
+      $gp = Get-Process -Id $t.ProcessId -ErrorAction SilentlyContinue
+      if ($gp) { $cpu += $gp.TotalProcessorTime.TotalSeconds; if ($gp.MainWindowHandle -ne 0) { $hasWin = $true } }
+    }
+    if ($hasWin -and $sig -eq '0/0' -and [math]::Abs($cpu - $lastCpu) -lt 0.2) {
+      if (-not $idleSince) { $idleSince = Get-Date }
+      elseif (((Get-Date) - $idleSince).TotalSeconds -ge 30) {
+        Log "安裝程式開著視窗在等人操作($($att.label) 的靜默參數沒有被接受,耗時 $([int]((Get-Date) - $t0).TotalSeconds)s),換下一種方式" 'W' 'install'
+        KillTree $p; Start-Sleep 2; FlushLog
+        return $false
+      }
+    } else { $idleSince = $null }
+    $lastCpu = $cpu
+  }
+  Log "安裝程式超過 $installTimeoutSec 秒沒有完成($($att.label)),終止" 'E' 'install'
+  KillTree $p; FlushLog
+  return $false
+}
+
+$interactive = $false
 if (-not $restored) {
   # baseline:安裝之前記下已經存在的東西,之後新出現的就是這個遊戲的(快照的範圍)。
   $b = Snap 'baseline'
@@ -175,29 +287,40 @@ if (-not $restored) {
         (棕色塵埃2 實測:「沒有執行資訊」,40 步全花在按 OK)。
         /DIR 指到我們的目錄,GameExes 才找得到;安裝程式不理 /DIR 的話,下面還會看捷徑。
       #>
-      $ieInfo = (& "$root\innoextract.exe" --info $file 2>&1 | Out-String)
-      $isInno = $ieInfo -match 'Inspecting'
-      Log "安裝檔類型:$(if ($isInno) { 'Inno Setup' } else { '非 Inno(試 NSIS 參數)' }) $(($ieInfo -split "`n" | Select-Object -First 1).Trim())" 'I' 'install'
-      $timedOut = $false
+      $kind = InstallerKind $file
+      Log "安裝檔類型:$kind(依檔案內容特徵判斷)" 'I' 'install'
       $installStart = (Get-Date).AddSeconds(-5)
-      if ($isInno) {
-        if (-not (RunInstaller $file @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$work\game") 'Inno /VERYSILENT')) { $timedOut = $true }
-      } else {
-        if (-not (RunInstaller $file @('/S', "/D=$work\game") 'NSIS /S')) { $timedOut = $true }
+      $installed = $false
+      foreach ($att in @(SilentAttempts $kind $file)) {
+        if (RunInstallerUntilInstalled $att $installStart) { $installed = $true; break }
+        if (Installed $installStart) { $installed = $true; break }
       }
-      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '' $installStart).Count -eq 0 -and $isInno) {
-        # 退路:直接解開(安裝程式要互動、要提權、或直接失敗時)。
+      if (-not $installed -and $kind -eq 'inno') {
+        # 退路:直接解開(innoextract 認得的舊版 Inno 才有用;新版會直接失敗,不影響後面的 AI 安裝)。
         $t0 = Get-Date
         & "$root\innoextract.exe" --silent --extract --output-dir "$work\game" $file 2>&1 | Out-String | Set-Variable ieOut
-        Log "安裝沒有裝出東西,改用 innoextract 解開:耗時 $([int]((Get-Date) - $t0).TotalSeconds)s,解出 $((GameExes).Count) 個 exe $($ieOut -replace '\s+', ' ')" 'W' 'install'
+        Log "靜默安裝沒有裝出東西,試 innoextract 解開:耗時 $([int]((Get-Date) - $t0).TotalSeconds)s,解出 $((GameExes).Count) 個 exe $($ieOut -replace '\s+', ' ')" 'W' 'install'
+        $installed = (GameExes).Count -gt 0
       }
-      if ((GameExes).Count -eq 0 -and @(InstallerShortcuts '' $installStart).Count -eq 0) {
-        if ($timedOut) {
-          Fail "安裝程式卡住(超過 $installTimeoutSec 秒無反應,已終止)。這個安裝檔可能需要互動或提權;改上傳免安裝的 .zip 可直接跳過安裝。詳見主機 log。"
-        }
-        Fail '安裝程式已結束但沒有裝出任何執行檔(靜默參數可能不被支援)。改上傳免安裝的 .zip 可直接跳過安裝。詳見主機 log。'
+      if (-not $installed) {
+        <#
+          最後的通用退路:讓 AI 自己操作安裝精靈,跟真人一樣按「下一步 / 同意 / 安裝 / 完成」。
+          靜默參數只是「常見」而不是保證(各家安裝程式、自製安裝器、要先登入的平台安裝器都有),
+          沒有這條路,任何不支援靜默安裝的 exe 都測不了 —— 這正是「只能跑特定遊戲」的原因。
+          裝好之後 runner(windowsClient)會從安裝程式新建的捷徑開遊戲。
+        #>
+        $interactive = $true
+        $game = Get-Item $file
+        $launchArgs = ''
+        $env:PA_INSTALLER = $file
+        $env:PA_INSTALL_SINCE = $installStart.ToUniversalTime().ToString('o')
+        Log '靜默安裝都沒有成功:改由 AI 操作安裝精靈(安裝完成後從新建的捷徑啟動遊戲)' 'W' 'install'
+        Status 'running' '這個安裝檔不支援靜默安裝,改由 AI 操作安裝精靈'
+        FlushLog
       }
     }
+    # AI 操作安裝精靈:啟動目標就是安裝檔本身,遊戲 exe 等裝好後由 runner 從新捷徑找。
+    if ($interactive) { throw [System.OperationCanceledException]::new('interactive') }
     # 遊戲執行檔:App 識別碼(相對路徑或檔名)> 安裝程式建的捷徑 > 最大的 exe(排除解除安裝 / 安裝 / crash 工具)
     $all = GameExes
     $since = if ($installStart) { $installStart } else { [datetime]::MinValue }
@@ -236,10 +359,19 @@ if (-not $restored) {
       $launchArgs = $spawnArgs[$game.FullName.ToLower()]
       Log "啟動參數取自安裝程式啟動的那一份:[$launchArgs]" 'I' 'install'
     }
+  } catch [System.OperationCanceledException] {
+    # 上面刻意跳出:進 AI 安裝模式,$game 已設成安裝檔。
   } catch { Fail "安裝遊戲失敗:$_" }
 }
 if (-not $game) { Fail '安裝後找不到遊戲執行檔' }
-Log "game exe=$($game.FullName) args=$launchArgs restored=$restored"
+Log "game exe=$($game.FullName) args=$launchArgs restored=$restored interactive=$interactive"
+$installedOut = "$work\installed-game.json"
+if ($interactive) {
+  $env:PA_INSTALLED_OUT = $installedOut
+  # 不管案例寫什麼,先把安裝做完:安裝精靈畫面上 AI 才知道「下一步」是該按的。
+  $prefix = '【前置】畫面上是這個遊戲的安裝程式(它不支援自動安裝)。請像一般使用者一樣完成安裝:同意授權條款、使用預設安裝位置、按「下一步 / 安裝 / 完成」。如果有「安裝完成後啟動遊戲」的選項就保持勾選。安裝完成、遊戲或啟動器開起來之後,再進行下面的測試內容。'
+  $task = if ($task) { "$prefix`n$task" } else { $prefix }
+}
 UploadLog
 
 # 4) AI runner(PA_DRIVER=windows:截圖 / 滑鼠鍵盤走 WinHelper.cs)
@@ -285,6 +417,21 @@ try {
   $finalState = [string](Get-Content "$work\st.json" -Raw | ConvertFrom-Json).state
   if ($finalState -eq 'running') { Status 'error' "runner 結束(exit $runnerExit)但沒有寫入結果,見主機 log 的 runner stderr 尾段"; $finalState = 'error' }
 } catch { Log "status check failed: $_" }
+
+# AI 安裝模式:runner 找到的遊戲才是快照的啟動目標;沒找到(沒裝完)就不存快照 ——
+# 存一份「只有安裝程式」的快照沒有意義,還原後一樣要重裝。
+if ($interactive) {
+  $ig = $null
+  try { if (Test-Path $installedOut) { $ig = Get-Content $installedOut -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { }
+  if ($ig -and $ig.exe -and (Test-Path ([string]$ig.exe))) {
+    $game = Get-Item ([string]$ig.exe)
+    $launchArgs = [string]$ig.args
+    Log "AI 安裝完成:遊戲 = $($game.FullName) $launchArgs" 'I' 'install'
+  } else {
+    Log 'AI 安裝模式結束時還沒偵測到裝好的遊戲,這次不建立快照' 'W' 'install'
+    $snapSave = $false
+  }
+}
 
 # 5) 快照
 <#

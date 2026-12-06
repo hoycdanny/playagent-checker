@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { writeFileSync } from 'node:fs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -209,6 +210,16 @@ export class WindowsClient {
    * 兩個都會讓測試看起來像遊戲壞了,其實是我們自己在搞。
    */
   #appNames = new Set();
+  /**
+   * AI 操作安裝精靈模式(主機的靜默安裝都失敗時,PA_INSTALLER = 安裝檔路徑):
+   * 一開始「被測 App」是安裝程式本身;安裝程式新建捷徑(或新的程式資料夾)後,
+   * 這裡記下真正的遊戲,之後的啟動 / 重開 / 失焦處理都改對準它。
+   */
+  #installer = String(process.env.PA_INSTALLER ?? '');
+  #installSince = String(process.env.PA_INSTALL_SINCE ?? '');
+  /** @type {{ exe: string, args: string } | null} */
+  #installedGame = null;
+  #lastInstallCheck = 0;
 
   static async create({ helperDir = HERE } = {}) {
     const c = new WindowsClient();
@@ -362,13 +373,44 @@ export class WindowsClient {
     return '';
   }
 
+  /** 安裝檔路徑 → 已裝好的遊戲(還沒裝好就原樣回傳)。 */
+  #target(exe) {
+    if (this.#installedGame && this.#installer && String(exe).toLowerCase() === this.#installer.toLowerCase()) return this.#installedGame;
+    return { exe: String(exe), args: '' };
+  }
+
+  /**
+   * AI 安裝模式:問主機安裝程式裝出了什麼。找到就記下遊戲、寫給主機(收尾的快照要知道遊戲在哪),
+   * 並把它納入追蹤。每 10 秒最多問一次(掃開始功能表要一點時間)。
+   */
+  async #checkInstalled() {
+    if (!this.#installer || this.#installedGame || !this.#installSince) return null;
+    if (Date.now() - this.#lastInstallCheck < 10_000) return null;
+    this.#lastInstallCheck = Date.now();
+    const list = await this.#call('installed', { since: this.#installSince }, 30_000).catch(() => null);
+    const items = Array.isArray(list) ? list : list ? [list] : [];
+    const hit = items.find((x) => x && x.exe);
+    if (!hit) return null;
+    this.#installedGame = { exe: String(hit.exe), args: String(hit.args ?? '') };
+    this.#appNames.add(WindowsClient.#name(hit.exe).toLowerCase());
+    console.log(`[windows] 安裝完成:遊戲 = ${hit.exe} ${hit.args ?? ''}(來自 ${hit.via})`);
+    if (process.env.PA_INSTALLED_OUT) {
+      try { writeFileSync(process.env.PA_INSTALLED_OUT, JSON.stringify(this.#installedGame)); } catch { /* 主機會退回不存快照 */ }
+    }
+    return this.#installedGame;
+  }
+
+  /** 已裝好的遊戲(AI 安裝模式才會有)。 */
+  get installedGame() { return this.#installedGame; }
+
   async launchPackage(exe) {
-    const name = WindowsClient.#name(exe).toLowerCase();
+    const t = this.#target(exe);
+    const name = WindowsClient.#name(t.exe).toLowerCase();
     this.#appNames.add(name);
     // 啟動參數只配給「主機選定的那個遊戲執行檔」(PA_PKG):來自安裝程式建的捷徑。
     // AI 自己指定別的 exe 時不要硬塞同一組參數。
-    const args = String(exe).toLowerCase() === String(process.env.PA_PKG ?? '').toLowerCase() ? (process.env.PA_PKG_ARGS ?? '') : '';
-    await this.#call('launch', { exe: String(exe), ...(args ? { args } : {}) });
+    const args = t.args || (String(exe).toLowerCase() === String(process.env.PA_PKG ?? '').toLowerCase() ? (process.env.PA_PKG_ARGS ?? '') : '');
+    await this.#call('launch', { exe: t.exe, ...(args ? { args } : {}) });
     await sleep(3000);
     await this.#call('focus', { name }).catch(() => false);
     // 啟動器可能馬上把前景交給別人(更新程式 / 真正的遊戲),所以這裡學一下。
@@ -386,12 +428,19 @@ export class WindowsClient {
   }
   async ensureForeground(exe) {
     if (!exe) return true;
+    // AI 安裝模式:安裝程式裝出遊戲了嗎?裝好了就把遊戲納入追蹤(安裝精靈的「完成」常會順便開遊戲)。
+    await this.#checkInstalled().catch(() => null);
     // 三個事實問完,交給 foregroundDecision 判斷(決策邏輯是純函式,有單獨的測試)。
     const alive = await this.#anyRunning();
     const fg = await this.#foregroundName();
     const d = foregroundDecision({ alive, fg, tracked: this.#appNames });
     this.lastAppState = d.state;
-    if (d.action === 'relaunch') { await this.launchPackage(exe).catch(() => {}); return false; }
+    if (d.action === 'relaunch') {
+      // 安裝程式自己結束了:先確認是不是「裝完了」,是的話開遊戲,不要再開一次安裝程式。
+      if (this.#installer && !this.#installedGame) { this.#lastInstallCheck = 0; await this.#checkInstalled().catch(() => null); }
+      await this.launchPackage(exe).catch(() => {});
+      return false;
+    }
     if (d.action === 'adopt') {
       this.#appNames.add(d.adopt);
       console.log(`[windows] 前景換成 ${d.adopt},視為遊戲的一部分並納入追蹤`);

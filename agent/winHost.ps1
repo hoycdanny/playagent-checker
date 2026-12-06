@@ -30,6 +30,38 @@ while ($true) {
         $p = Start-Process @sp
         $p.Id
       }
+      # AI 操作安裝精靈時:找出 since 之後安裝程式裝出來的遊戲。
+      #   1) 桌面 / 開始功能表新建的捷徑(帶啟動參數,最可靠)
+      #   2) 沒有捷徑:Program Files / LocalAppData\Programs 下新建的資料夾裡最大的 exe
+      'installed' {
+        $since = [datetime]::Parse([string]$a.since).ToLocalTime()
+        $skip = '^(unins|uninstall|setup|install|update|crash|vc_?redist|dxsetup)'
+        $found = @()
+        $sh = New-Object -ComObject WScript.Shell
+        $dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')) | Where-Object { $_ -and (Test-Path $_) }
+        foreach ($d in $dirs) {
+          foreach ($f in @(Get-ChildItem $d -Recurse -Filter *.lnk -ErrorAction SilentlyContinue)) {
+            if ($f.LastWriteTime -lt $since -and $f.CreationTime -lt $since) { continue }
+            try {
+              $l = $sh.CreateShortcut($f.FullName)
+              $t = [string]$l.TargetPath
+              if ($t -match '\.exe$' -and (Test-Path $t) -and (Split-Path $t -Leaf) -notmatch $skip) {
+                $found += @{ exe = $t; args = [string]$l.Arguments; via = $f.FullName }
+              }
+            } catch { }
+          }
+        }
+        if ($found.Count -eq 0) {
+          $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs')) | Where-Object { $_ -and (Test-Path $_) }
+          foreach ($r in $roots) {
+            foreach ($d in @(Get-ChildItem $r -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since })) {
+              $exe = @(Get-ChildItem $d.FullName -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $skip } | Sort-Object Length -Descending) | Select-Object -First 1
+              if ($exe) { $found += @{ exe = $exe.FullName; args = ''; via = $d.FullName } }
+            }
+          }
+        }
+        ,$found
+      }
       # 所有實體網卡的累計接收位元組(判斷「啟動器還在下載」,見 agent/downloadProbe.mjs)。
       'netrx' { [long](@(Get-NetAdapterStatistics -ErrorAction SilentlyContinue) | Measure-Object -Property ReceivedBytes -Sum).Sum }
       'kill' { Get-Process -Name ([string]$a.name) -ErrorAction SilentlyContinue | Stop-Process -Force; $true }
