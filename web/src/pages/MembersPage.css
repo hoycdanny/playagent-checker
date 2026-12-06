@@ -56,8 +56,8 @@
   padding: var(--space-2) var(--space-5);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--accent, #2f6df6);
-  color: #fff;
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -407,3 +407,5 @@
 .tenants__sub { margin: var(--space-2) 0 0; }
 .tenants__unreg { display: block; font-weight: 400; }
 .members__field select { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font: inherit; }
+
+.members__add-btn:hover:not(:disabled) { background: var(--brand-fill-hover); }
