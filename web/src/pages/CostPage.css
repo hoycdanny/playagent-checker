@@ -224,7 +224,7 @@
 .cost__seg-btn { padding: 6px var(--space-3); border: 0; border-right: 1px solid var(--border); background: none; color: var(--text-secondary); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .cost__seg-btn:last-child { border-right: 0; }
 .cost__seg-btn:hover { color: var(--text-primary); background: var(--surface-raised); }
-.cost__seg-btn.is-active { background: var(--brand); color: var(--brand-contrast); }
+.cost__seg-btn.is-active { background: var(--brand-fill); color: var(--brand-fill-text); }
 .cost__seg-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .cost__seg--sm .cost__seg-btn { padding: 3px var(--space-2); font-size: 12px; }
 .cost__select select { padding: 6px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: 13px; max-width: 260px; }
@@ -310,7 +310,7 @@
 .budget__dollar { color: var(--text-tertiary); }
 .budget__link { padding: 0; border: 0; background: none; color: var(--brand); font-size: 12px; cursor: pointer; }
 .budget__link:hover { text-decoration: underline; }
-.budget__save { padding: 3px 10px; border: 1px solid var(--brand); border-radius: var(--radius-sm); background: var(--brand); color: var(--brand-contrast); font-size: 12px; cursor: pointer; }
+.budget__save { padding: 3px 10px; border: 1px solid var(--brand-fill); border-radius: var(--radius-sm); background: var(--brand-fill); color: var(--brand-fill-text); font-size: 12px; cursor: pointer; }
 .budget__save:disabled { opacity: 0.6; }
 .budget__err { color: var(--status-fail); font-size: 12px; white-space: normal; }
 .budget__bar { position: relative; display: inline-block; width: 120px; height: 14px; border-radius: 7px; background: var(--surface-sunken); overflow: hidden; vertical-align: middle; }

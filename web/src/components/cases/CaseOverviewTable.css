@@ -16,7 +16,7 @@
 .cov__seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .cov__seg-btn { padding: 6px var(--space-3); border: 0; border-right: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); font-size: 13px; cursor: pointer; }
 .cov__seg-btn:last-child { border-right: 0; }
-.cov__seg-btn.is-active { background: var(--brand); color: var(--brand-contrast); }
+.cov__seg-btn.is-active { background: var(--brand-fill); color: var(--brand-fill-text); }
 .cov__seg-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 
 .cov__table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
@@ -46,7 +46,7 @@
 .cov__pill--pass_risk { background: var(--status-error); }
 .cov__pill--blocked { background: color-mix(in srgb, var(--status-error) 40%, var(--status-cancelled)); }
 .cov__pill--error { background: var(--status-error); }
-.cov__pill--running, .cov__pill--queued { background: var(--brand); }
+.cov__pill--running, .cov__pill--queued { background: var(--brand-fill); color: var(--brand-fill-text); }
 .cov__pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .cov__running { font-size: 11px; color: var(--brand); }
 .cov__rate { white-space: nowrap; }
@@ -60,7 +60,7 @@
 .cov__dot--pass_risk { background: var(--status-error); }
 .cov__dot--blocked { background: color-mix(in srgb, var(--status-error) 40%, var(--status-cancelled)); }
 .cov__dot--error { background: var(--status-error); }
-.cov__dot--running, .cov__dot--queued { background: var(--brand); }
+.cov__dot--running, .cov__dot--queued { background: var(--brand-fill); color: var(--brand-fill-text); }
 .cov__actions-h { text-align: right; }
 .cov__actions { white-space: nowrap; text-align: right; }
 .cov__btn { padding: 3px var(--space-2); margin-left: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-secondary); font-size: 12px; cursor: pointer; }

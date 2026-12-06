@@ -9,8 +9,8 @@
   cursor: pointer;
 }
 .modeladmin__save {
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   border-color: transparent;
 }
 .modeladmin__save:disabled,
@@ -124,7 +124,7 @@
   vertical-align: middle;
 }
 .modeladmin__cell:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.modeladmin__cell--on { background: var(--brand); border-color: var(--brand); color: var(--brand-contrast); }
+.modeladmin__cell--on { background: var(--brand-fill); border-color: var(--brand-fill); color: var(--brand-fill-text); }
 .modeladmin__cell--rec { background: #f59e0b; border-color: #d97706; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25); }
 .modeladmin__cell--na { background: transparent; border-style: dashed; color: var(--muted, #9ca3af); cursor: not-allowed; }
 .modeladmin__legend { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted, #6b7280); margin: 0 0 0.5rem; }

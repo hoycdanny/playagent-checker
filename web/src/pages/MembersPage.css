@@ -305,8 +305,8 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 13px;
   font-weight: 700;
 }

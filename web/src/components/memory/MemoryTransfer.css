@@ -70,10 +70,10 @@
 }
 .memxfer__confirm {
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--brand);
+  border: 1px solid var(--brand-fill);
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 13px;
   cursor: pointer;
 }

@@ -9,15 +9,16 @@
   padding: var(--space-2) var(--space-4);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .tasks__submit-btn:hover {
-  background: var(--brand-hover);
+  background: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 
 .tasks__form {
@@ -95,8 +96,8 @@
   padding: var(--space-2) var(--space-6);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -602,8 +603,8 @@
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 12px;
   font-weight: 700;
 }

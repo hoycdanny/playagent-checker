@@ -276,8 +276,8 @@ button.ws__stat:hover {
   padding: var(--space-2) var(--space-5);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -643,8 +643,8 @@ button.ws__stat:hover {
 .ws__snap-badge {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 12px;
   font-weight: 600;
 }

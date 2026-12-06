@@ -214,14 +214,15 @@
   display: inline-block;
   padding: var(--space-3) var(--space-6);
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
 }
 .guide__cta-btn:hover {
-  background: var(--brand-hover);
+  background: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 
 /* 架構圖載入中的佔位 */
@@ -263,8 +264,8 @@
   height: 26px;
   margin-right: var(--space-2);
   border-radius: 50%;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 700;
   vertical-align: middle;
@@ -349,8 +350,8 @@
   margin-left: var(--space-2);
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 12px;
   font-weight: 700;
   vertical-align: middle;

@@ -179,8 +179,8 @@
   padding: 4px 12px;
   border: none;
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -231,7 +231,7 @@
 }
 .livescreen__mode.is-live::before { background: var(--status-fail); }
 .livescreen__mode.is-sound { color: var(--brand); }
-.livescreen__mode.is-sound::before { background: var(--brand); }
+.livescreen__mode.is-sound::before { background: var(--brand-fill); color: var(--brand-fill-text); }
 
 /* 錄影狀態(測試中不播聲音,整場錄影結束後回放) */
 .livescreen__rec {

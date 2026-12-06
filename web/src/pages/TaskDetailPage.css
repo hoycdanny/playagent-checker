@@ -94,10 +94,10 @@
 
 .detail__report-link {
   padding: 2px var(--space-3);
-  border: 1px solid var(--brand);
+  border: 1px solid var(--brand-fill);
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -272,7 +272,7 @@
   color: var(--brand);
   background: color-mix(in srgb, var(--brand) 12%, transparent);
 }
-.dchip__icon--agent { color: var(--brand-contrast); background: var(--brand); }
+.dchip__icon--agent { color: var(--brand-fill-text); background: var(--brand-fill); }
 .dchip__icon--vlm { color: #fff; background: #0ea5e9; }
 .dchip__icon--subagent { color: #fff; background: #8b5cf6; }
 .dchip__icon--cost { color: #b45309; background: color-mix(in srgb, #f59e0b 18%, transparent); }
@@ -884,8 +884,8 @@
 }
 .dscript__step.is-done .dscript__text { color: var(--text-secondary); }
 .dscript__step.is-current .dscript__num {
-  color: var(--brand-contrast);
-  background: var(--brand);
+  color: var(--brand-fill-text);
+  background: var(--brand-fill);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent);
 }
 .dscript__step.is-current .dscript__text { font-weight: 600; }

@@ -168,13 +168,14 @@
 }
 .memedit__btn--primary {
   margin-left: auto;
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-weight: 600;
 }
 .memedit__btn--primary:hover:not(:disabled) {
-  background: var(--brand-hover);
+  background: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 .memedit__btn--danger {
   border-color: var(--status-fail);

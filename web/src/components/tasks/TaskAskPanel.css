@@ -99,8 +99,8 @@
   padding: 6px 14px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;

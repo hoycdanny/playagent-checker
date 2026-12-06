@@ -50,7 +50,8 @@
 .jcost__bar > span {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--brand);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 .jcost__bar > span.is-high {
   background: var(--danger, #dc2626);

@@ -17,14 +17,15 @@
   padding: var(--space-2) var(--space-4);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 .kb__create-btn:hover {
-  background: var(--brand-hover);
+  background: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 
 /* 表單 */
@@ -107,8 +108,8 @@
   padding: var(--space-2) var(--space-6);
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -201,8 +202,8 @@
   font-weight: 700;
   padding: 2px var(--space-2);
   border-radius: 999px;
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 
 .kb__card-desc {
@@ -453,8 +454,8 @@
   color: var(--text-primary);
 }
 .kb__tab.is-active {
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-weight: 600;
 }
 .kb__tab:focus-visible {
@@ -546,14 +547,15 @@
   color: var(--text-tertiary);
 }
 .kb__card-btn--primary {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-weight: 600;
 }
 .kb__card-btn--primary:hover:not(:disabled) {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
+  background: var(--brand-fill-hover);
+  border-color: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 
 /* 使用中(防呆)對話框 */

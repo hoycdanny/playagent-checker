@@ -184,14 +184,14 @@
 .rpts__open {
   padding: 6px var(--space-3);
   border-radius: var(--radius-sm);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
-.rpts__open:hover { background: var(--brand-hover); }
+.rpts__open:hover { background: var(--brand-fill-hover); color: var(--brand-fill-text); }
 
 /* 窄螢幕:改為堆疊卡片 */
 @media (max-width: 1100px) {

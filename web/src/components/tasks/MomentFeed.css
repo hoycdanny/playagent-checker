@@ -355,7 +355,8 @@
   transition: transform 0.15s;
 }
 .mfeed__switch input:checked + .mfeed__switch-ui {
-  background: var(--brand);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 .mfeed__switch input:checked + .mfeed__switch-ui::after {
   transform: translateX(12px);

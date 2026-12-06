@@ -164,9 +164,9 @@
   color: var(--brand-contrast);
 }
 .ctl__card.is-on .ctl__check {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 
 /* 按鍵用途(鍵盤 / 滑鼠) */

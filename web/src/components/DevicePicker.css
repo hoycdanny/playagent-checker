@@ -180,8 +180,8 @@
 }
 
 .devpick__btn--primary {
-  background: var(--brand);
-  border-color: var(--brand);
+  background: var(--brand-fill);
+  border-color: var(--brand-fill);
   color: var(--brand-contrast, #fff);
 }
 

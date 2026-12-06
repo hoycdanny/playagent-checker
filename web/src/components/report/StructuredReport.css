@@ -315,7 +315,7 @@
   font-size: 13px; cursor: pointer;
 }
 .vm__tab:hover { color: var(--text-primary); border-color: var(--border-strong); }
-.vm__tab.is-active { background: var(--brand); border-color: var(--brand); color: var(--brand-contrast); }
+.vm__tab.is-active { background: var(--brand-fill); border-color: var(--brand-fill); color: var(--brand-fill-text); }
 .vm__tab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .vm__tab-count { font-variant-numeric: tabular-nums; opacity: 0.8; margin-left: 4px; }
 .vm__kind select { padding: 5px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: 13px; }
@@ -438,7 +438,7 @@
   color: var(--text-primary);
   font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.ins__btn--primary { background: var(--brand); border-color: var(--brand); color: var(--brand-contrast); }
+.ins__btn--primary { background: var(--brand-fill); border-color: var(--brand-fill); color: var(--brand-fill-text); }
 .ins__btn:disabled { opacity: 0.6; cursor: progress; }
 .ins__btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .ins__error { color: var(--status-fail); font-size: 13px; margin: var(--space-2) 0 0; }

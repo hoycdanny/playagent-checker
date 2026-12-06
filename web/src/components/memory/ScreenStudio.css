@@ -590,12 +590,13 @@
   cursor: default;
 }
 .studio__btn--primary {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 .studio__btn--primary:hover:not(:disabled) {
-  background: var(--brand-hover, var(--brand));
+  background: var(--brand-fill-hover);
+  color: var(--brand-fill-text);
 }
 .studio__btn--danger {
   color: var(--status-fail);

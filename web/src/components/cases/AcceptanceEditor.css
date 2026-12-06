@@ -64,9 +64,9 @@
   font-size: 0.82rem;
   border-radius: 7px;
   padding: 0.35rem 0.75rem;
-  border: 1px solid var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border: 1px solid var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 
 .acc__btn--ghost {

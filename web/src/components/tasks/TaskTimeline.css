@@ -63,9 +63,9 @@
   min-width: 34px;
   height: 30px;
   border-radius: 8px;
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--brand-contrast);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 .ttl__btn--text {
   font-size: 12px;
