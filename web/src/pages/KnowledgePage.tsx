@@ -10,6 +10,7 @@ import {
   type ListResponse,
 } from '../api/client.ts';
 import { useQuery } from '../api/useQuery.ts';
+import { useAuth } from '../auth/AuthProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/messages.ts';
 import GenreIcon, { GENRES, genreLabelKey, type Genre } from '../components/GenreIcon.tsx';
@@ -69,6 +70,8 @@ interface FormState {
   markdown: string;
   reportSpec: ReportSpecInput;
   enableRetrieval: boolean;
+  /** 歸屬(只有平台管理員能選;其他人建的一律是本租戶)。 */
+  scope: 'platform' | 'tenant';
 }
 
 const EMPTY_FORM: FormState = {
@@ -81,7 +84,11 @@ const EMPTY_FORM: FormState = {
   markdown: '',
   reportSpec: {},
   enableRetrieval: false,
+  scope: 'tenant',
 };
+
+/** 舊資料沒有 scope = 平台共用。 */
+const scopeOf = (kb: Pick<KnowledgeBase, 'scope'>) => (kb.scope === 'tenant' ? 'tenant' : 'platform');
 
 function genreOptions(t: (k: MessageKey) => string): IconSelectOption[] {
   return GENRES.map((g) => ({ value: g, label: t(genreLabelKey(g)), icon: <GenreIcon genre={g} size={16} /> }));
@@ -89,7 +96,17 @@ function genreOptions(t: (k: MessageKey) => string): IconSelectOption[] {
 
 export default function KnowledgePage() {
   const { t, locale } = useI18n();
+  const { isAdmin, tenantId } = useAuth();
   const lang = kbLang(locale);
+  /** 卡片上的歸屬標籤:平台共用 / 本租戶 / 租戶:X(平台管理員看得到別的租戶的)。 */
+  const scopeText = (kb: KnowledgeBase) =>
+    scopeOf(kb) === 'platform'
+      ? kt('scopePlatform', lang)
+      : kb.tenantId && kb.tenantId !== tenantId
+        ? kt('scopeTenantOf', lang, { t: kb.tenantId })
+        : kt('scopeTenant', lang);
+  /** 舊 API 沒回 editable 時退回「不是內建就能改」(與拆分前的行為相同)。 */
+  const canEdit = (kb: KnowledgeBase) => (kb.editable ?? !kb.builtin);
   const { data, loading, error, refetch } = useQuery<KbListResponse>('knowledge-bases', () =>
     apiGet<KbListResponse>('/knowledge-bases'),
   );
@@ -150,11 +167,13 @@ export default function KnowledgePage() {
     genre ? templates.find((k) => k.genre === genre)?.reportProfile : undefined;
 
   function openCreate() {
-    setForm({ ...EMPTY_FORM });
+    // 平台管理員預設建「平台共用」;其他人只能建本租戶的。
+    setForm({ ...EMPTY_FORM, scope: isAdmin ? 'platform' : 'tenant' });
   }
   function openKb(kb: KnowledgeBase) {
     setForm({
-      mode: kb.builtin ? 'view' : 'edit',
+      scope: scopeOf(kb),
+      mode: canEdit(kb) ? 'edit' : 'view',
       id: kb.id,
       name: kb.name,
       description: kb.description ?? '',
@@ -197,9 +216,13 @@ export default function KnowledgePage() {
         genre: form.kind === 'category' ? form.genre : '',
         markdown: form.markdown,
         reportSpec: form.reportSpec,
+        // 歸屬只有平台管理員能指定(後端也會擋);改成本租戶 = 歸到管理員自己的租戶。
+        ...(isAdmin ? { scope: form.scope } : {}),
       };
       if (form.mode === 'edit' && form.id) {
-        await apiPut(`/knowledge-bases/${encodeURIComponent(form.id)}`, payload);
+        const prev = editingKb ? scopeOf(editingKb) : form.scope;
+        const { scope: _s, ...content } = payload as typeof payload & { scope?: string };
+        await apiPut(`/knowledge-bases/${encodeURIComponent(form.id)}`, isAdmin && prev !== form.scope ? payload : content);
       } else {
         await apiPost('/knowledge-bases', { ...payload, ...(form.enableRetrieval ? { enableRetrieval: true } : {}) });
         setTab('mine');
@@ -281,6 +304,9 @@ export default function KnowledgePage() {
             </h2>
             <div className="kb__badges">
               {editingKb?.builtin && <span className="kb__builtin-badge">{kt('builtin', lang)} · {kt('readOnly', lang)}</span>}
+              {editingKb && !editingKb.builtin && (
+                <span className={`kb__scope-badge kb__scope-badge--${scopeOf(editingKb)}`}>{scopeText(editingKb)}{readOnly ? ` · ${kt('readOnly', lang)}` : ''}</span>
+              )}
               {editingKb?.version && <span className="kb__kind-badge">v{editingKb.version}</span>}
               {typeof editingKb?.revision === 'number' && <span className="kb__kind-badge">{kt('revision', lang)} r{editingKb.revision}</span>}
               {editingKb?.clonedFrom && (
@@ -291,7 +317,7 @@ export default function KnowledgePage() {
 
           {readOnly && (
             <div className="kb__readonly">
-              <span>{kt('readOnlyHint', lang)}</span>
+              <span>{kt(editingKb && !editingKb.builtin ? 'platformReadOnlyHint' : 'readOnlyHint', lang)}</span>
               {editingKb && (
                 <button type="button" className="kb__submit" onClick={() => void onClone(editingKb)} disabled={busyId === editingKb.id}>
                   {kt('clone', lang)}
@@ -334,6 +360,16 @@ export default function KnowledgePage() {
               )}
             </div>
             {form.kind === 'category' && !readOnly && <p className="kb__hint">{kt('genreHint', lang)}</p>}
+            {isAdmin && !readOnly && (
+              <label className="kb__field">
+                <span className="kb__label">{kt('scopeLabel', lang)}</span>
+                <select value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value as 'platform' | 'tenant' })}>
+                  <option value="platform">{kt('scopePlatform', lang)}</option>
+                  <option value="tenant">{kt('scopeTenant', lang)}</option>
+                </select>
+                <span className="kb__hint">{kt('scopeHint', lang)}</span>
+              </label>
+            )}
             <label className="kb__field">
               <span className="kb__label">{kt('description', lang)}</span>
               <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
@@ -481,6 +517,7 @@ export default function KnowledgePage() {
                     <span className="kb__card-name" title={kb.name}>{kb.name}</span>
                   </span>
                   <span className="kb__badges">
+                    <span className={`kb__scope-badge kb__scope-badge--${scopeOf(kb)}`}>{scopeText(kb)}</span>
                     {kb.archived && <span className="kb__archived-badge">{kt('archived', lang)}</span>}
                     <span className="kb__kind-badge">{kb.kind === 'category' ? (kb.genre ? t(genreLabelKey(kb.genre)) : kt('kindCategory', lang)) : kt('kindScenario', lang)}</span>
                     {typeof kb.revision === 'number' && <span className="kb__kind-badge">r{kb.revision}</span>}
@@ -494,19 +531,23 @@ export default function KnowledgePage() {
                 {kb.description && <p className="kb__card-desc">{kb.description}</p>}
                 <SpecSummary spec={kb.reportSpec} lang={lang} />
                 <div className="kb__card-actions">
-                  <button type="button" className="kb__card-btn" onClick={() => openKb(kb)}>{kt('edit', lang)}</button>
+                  <button type="button" className="kb__card-btn" onClick={() => openKb(kb)}>{kt(canEdit(kb) ? 'edit' : 'view', lang)}</button>
                   <button type="button" className="kb__card-btn" onClick={() => void onClone(kb)}>{kt('duplicate', lang)}</button>
-                  <button type="button" className="kb__card-btn" onClick={() => void onArchive(kb, !kb.archived)}>
-                    {kb.archived ? kt('unarchive', lang) : kt('archive', lang)}
-                  </button>
-                  <button
-                    type="button"
-                    className="kb__card-btn kb__card-btn--danger"
-                    onClick={() => void onDelete(kb)}
-                    title={used > 0 ? kt('inUseTitle', lang) : undefined}
-                  >
-                    {kt('delete', lang)}
-                  </button>
+                  {canEdit(kb) && (
+                    <>
+                      <button type="button" className="kb__card-btn" onClick={() => void onArchive(kb, !kb.archived)}>
+                        {kb.archived ? kt('unarchive', lang) : kt('archive', lang)}
+                      </button>
+                      <button
+                        type="button"
+                        className="kb__card-btn kb__card-btn--danger"
+                        onClick={() => void onDelete(kb)}
+                        title={used > 0 ? kt('inUseTitle', lang) : undefined}
+                      >
+                        {kt('delete', lang)}
+                      </button>
+                    </>
+                  )}
                 </div>
               </li>
             );

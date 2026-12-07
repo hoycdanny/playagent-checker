@@ -56,6 +56,14 @@ export interface KnowledgeBaseRecord {
   revision?: number;
   /** 已封存:不再出現在選單中,但保留內容供既有 App/任務/報告引用。 */
   archived?: boolean;
+  /**
+   * 歸屬:platform = 平台共用(所有租戶看得到,只有平台管理員能改);
+   * tenant = 某個租戶自己的(只有那個租戶看得到、改得了)。
+   * 沒有這個欄位 = 舊資料,視為 platform(拆分前所有自建知識庫本來就是全平台共用)。
+   */
+  scope?: 'platform' | 'tenant';
+  /** scope=tenant 時:擁有它的租戶。 */
+  tenantId?: string;
   /** ── Stage B:Bedrock KB(S3 Vectors)座標;有值代表這座 KB 已接文件檢索。 ── */
   bedrockKbId?: string;
   bedrockKbArn?: string;
@@ -90,6 +98,40 @@ export async function setBedrockCoords(
 
 export class ValidationError extends Error {}
 export class NotFoundError extends Error {}
+
+/** 知識庫的歸屬(舊資料沒有 scope = 平台共用)。 */
+export function kbScopeOf(r: Pick<KnowledgeBaseRecord, 'scope' | 'builtin'>): 'platform' | 'tenant' {
+  return r.scope === 'tenant' ? 'tenant' : 'platform';
+}
+/** 這個租戶的使用者看得到嗎(平台管理員看得到全部)。 */
+export function kbVisibleTo(r: Pick<KnowledgeBaseRecord, 'scope' | 'tenantId' | 'builtin'>, tenantId: string, admin: boolean): boolean {
+  if (admin || r.builtin || kbScopeOf(r) === 'platform') return true;
+  return r.tenantId === tenantId;
+}
+/** 改得了嗎:內建一律唯讀;平台共用只有平台管理員;租戶的由那個租戶自己(與平台管理員)。 */
+export function kbEditableBy(r: Pick<KnowledgeBaseRecord, 'scope' | 'tenantId' | 'builtin'>, tenantId: string, admin: boolean): boolean {
+  if (r.builtin) return false;
+  if (admin) return true;
+  return kbScopeOf(r) === 'tenant' && r.tenantId === tenantId;
+}
+
+/** 改歸屬(只有平台管理員;呼叫端負責權限)。 */
+export async function setKbScope(
+  s3: S3Client,
+  bucket: string,
+  id: string,
+  scope: 'platform' | 'tenant',
+  tenantId?: string,
+): Promise<KnowledgeBaseRecord> {
+  if (isBuiltinKbId(id)) throw new ValidationError('內建知識庫不可改歸屬');
+  const existing = await getKnowledgeBase(s3, bucket, id);
+  if (!existing) throw new NotFoundError(`找不到知識庫: ${id}`);
+  if (scope === 'tenant' && !tenantId) throw new ValidationError('改為租戶自有時要指定租戶');
+  const next: KnowledgeBaseRecord = { ...existing, scope, updatedAt: new Date().toISOString() };
+  if (scope === 'tenant') next.tenantId = tenantId!; else delete next.tenantId;
+  await putKb(s3, bucket, next);
+  return next;
+}
 
 const KB_PREFIX = 'shared/knowledge-bases/';
 
@@ -216,6 +258,9 @@ export async function createKnowledgeBase(
     markdown: string;
     reportSpec?: ReportSpecInput;
     clonedFrom?: KnowledgeBaseRecord['clonedFrom'];
+    /** 歸屬;不給 = 平台共用(相容舊呼叫端)。 */
+    scope?: 'platform' | 'tenant';
+    tenantId?: string;
   },
 ): Promise<KnowledgeBaseRecord> {
   const id = `kb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -232,6 +277,8 @@ export async function createKnowledgeBase(
     ...(input.genre ? { genre: input.genre } : {}),
     ...(input.reportSpec && Object.keys(input.reportSpec).length ? { reportSpec: input.reportSpec } : {}),
     ...(input.clonedFrom ? { clonedFrom: input.clonedFrom } : {}),
+    scope: input.scope === 'tenant' ? 'tenant' : 'platform',
+    ...(input.scope === 'tenant' && input.tenantId ? { tenantId: input.tenantId } : {}),
   };
   await putKb(s3, bucket, record);
   return record;
@@ -246,13 +293,15 @@ export async function cloneKnowledgeBase(
   s3: S3Client,
   bucket: string,
   sourceId: string,
-  opts: { name?: string } = {},
+  opts: { name?: string; scope?: 'platform' | 'tenant'; tenantId?: string } = {},
 ): Promise<KnowledgeBaseRecord> {
   const src = await getKnowledgeBase(s3, bucket, sourceId);
   if (!src) throw new NotFoundError(`找不到知識庫: ${sourceId}`);
   const name = (opts.name?.trim() || `${src.name}(我的版本)`).slice(0, 120);
   return createKnowledgeBase(s3, bucket, {
     name,
+    ...(opts.scope ? { scope: opts.scope } : {}),
+    ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
     kind: src.kind,
     markdown: src.markdown ?? '',
     ...(src.description ? { description: src.description } : {}),

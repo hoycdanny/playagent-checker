@@ -193,6 +193,22 @@
 .kb__genre-badge {
   color: var(--brand);
 }
+/* 歸屬:平台共用(品牌色框)/ 租戶自有(一般框) */
+.kb__scope-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+.kb__scope-badge--platform {
+  border-color: var(--brand);
+  color: var(--brand);
+}
 
 /* 內建徽章:品牌色填底,比其他徽章更醒目,一眼看出是平台預載且唯讀。 */
 .kb__builtin-badge {

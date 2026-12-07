@@ -606,6 +606,8 @@ export interface TaskListItem {
   message?: string;
   /** 任務目標摘要(report.task 或 job.caseTask,截斷 200 字)。 */
   task?: string;
+  /** 測的是哪一版(產物 id;與 App 版本清單的 artifactId 相同)。 */
+  artifactVersion?: string;
   /** 實際執行的裝置機型。 */
   deviceModel?: string;
   /** 結束時間(報告產生時間;無報告則取最後狀態更新)。 */
@@ -834,6 +836,9 @@ export async function listJobs(
         ...(job.caseVersion ? { caseVersion: job.caseVersion } : {}),
         ...(job.caseName ? { caseName: job.caseName } : {}),
         ...(job.submittedBy ? { submittedBy: job.submittedBy } : {}),
+        // 測的是哪一版(產物 id):版本分頁靠它算「每一版測了幾次、通過率」。
+        // 之前列表沒帶這個欄位,版本分頁一律顯示「測試 0 次」。
+        ...(job.artifactVersion ? { artifactVersion: job.artifactVersion } : {}),
         // Device Farm 長時(多段接續):列表用不同圖示標出。
         ...(typeof job.maxSegments === 'number' ? { maxSegments: job.maxSegments } : {}),
         // token 用量照原樣帶出(不另外讀 S3,report 已經在手上),費用頁的逐筆明細要用。

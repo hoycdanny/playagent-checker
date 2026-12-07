@@ -20,6 +20,7 @@ const KEYS = [
   'core', 'disabledCount', 'noGenreForSpec', 'deleteConfirm', 'inUseTitle', 'inUseBody',
   'usedByApps', 'usedByJobs', 'otherTenants', 'archiveInstead', 'checking', 'archiveConfirm',
   'viewTask',
+  'scopeLabel', 'scopePlatform', 'scopeTenant', 'scopeTenantOf', 'scopeHint', 'platformReadOnlyHint',
 ] as const;
 
 describe('kbLang', () => {

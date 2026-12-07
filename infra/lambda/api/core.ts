@@ -253,6 +253,10 @@ import {
   validateUpdateKb,
   ValidationError as KbValidationError,
   NotFoundError as KbNotFoundError,
+  kbVisibleTo,
+  kbEditableBy,
+  setKbScope,
+  type KnowledgeBaseRecord,
 } from './knowledgeBases.js';
 import { genreBuiltinKbId, explorationGoalForGenre, isBuiltinKbId } from './builtinKnowledgeBases.js';
 import { buildStructuredReport, type EngineJob, type EngineKb } from './report/engine.js';
@@ -815,8 +819,11 @@ export async function handleRequest(
       }
 
       case 'GET /knowledge-bases': {
-        // 共用知識庫(跨租戶):所有登入使用者共用同一批。走 sharedS3,不隔租戶。
-        const items = await listKnowledgeBases(deps.sharedS3, deps.bucket);
+        // 平台共用 + 自己租戶的(平台管理員看全部,並標出是哪個租戶的)。
+        const kbAdmin = isAdmin(req.claims);
+        const items = (await listKnowledgeBases(deps.sharedS3, deps.bucket))
+          .filter((k) => kbVisibleTo(k, tenant.tenantId, kbAdmin))
+          .map((k) => ({ ...k, editable: kbEditableBy(k, tenant.tenantId, kbAdmin) }));
         // 附上「目前租戶」的使用數(App 預設 + 任務),供列表顯示「使用中」與刪除前提示。
         // 掃描失敗不擋列表(只是看不到使用數)。
         const s3 = await deps.getTenantS3(tenant.tenantId);
@@ -830,7 +837,9 @@ export async function handleRequest(
 
       case 'POST /knowledge-bases': {
         const input = validateCreateKb(req.body);
-        const record = await createKnowledgeBase(deps.sharedS3, deps.bucket, input);
+        // 歸屬:平台管理員可選「平台共用」(預設)或「租戶自有」;其他人建的一律是自己租戶的。
+        const kbOwner = kbOwnerFromBody(req.body, tenant.tenantId, isAdmin(req.claims));
+        const record = await createKnowledgeBase(deps.sharedS3, deps.bucket, { ...input, ...kbOwner });
         // 若請求要求接文件檢索(PDF/文件),runtime 建整座 Bedrock KB(有雲資源與成本)。
         const wantRetrieval = (req.body as { enableRetrieval?: boolean })?.enableRetrieval === true;
         if (wantRetrieval && isKbConfigured()) {
@@ -1830,16 +1839,35 @@ export async function handleRequest(
         }
         // 動態路由:GET /knowledge-bases/{id}(讀單一知識庫)
         const kbGetMatch = req.method === 'GET' && /^\/knowledge-bases\/([^/]+)$/.exec(req.path);
+        // 知識庫的每一條動態路由都先過 kbGuard:看不到 → 404;要改但沒權限 → 403。
+        const kbAnyMatch = /^\/knowledge-bases\/([^/]+)(\/.*)?$/.exec(req.path);
+        if (kbAnyMatch) {
+          const sub = kbAnyMatch[2] ?? '';
+          const readOnly = (req.method === 'GET') || (req.method === 'POST' && sub === '/clone');
+          const g = await kbGuard(deps, kbAnyMatch[1]!, tenant.tenantId, isAdmin(req.claims), readOnly ? 'view' : 'edit');
+          if ('res' in g) return g.res;
+        }
         if (kbGetMatch) {
           const record = await getKnowledgeBase(deps.sharedS3, deps.bucket, kbGetMatch[1]!);
           if (!record) return json(404, { error: '找不到知識庫' });
-          return json(200, record);
+          return json(200, { ...record, editable: kbEditableBy(record, tenant.tenantId, isAdmin(req.claims)) });
         }
         // 動態路由:PUT /knowledge-bases/{id}(編輯名稱/描述/類別/Markdown)
         const kbPutMatch = req.method === 'PUT' && /^\/knowledge-bases\/([^/]+)$/.exec(req.path);
         if (kbPutMatch) {
           const patch = validateUpdateKb(req.body);
-          const record = await updateKnowledgeBase(deps.sharedS3, deps.bucket, kbPutMatch[1]!, patch);
+          // 改歸屬(平台共用 ↔ 某租戶):只有平台管理員。
+          const b = (req.body ?? {}) as { scope?: unknown };
+          if (b.scope !== undefined) {
+            if (!isAdmin(req.claims)) return json(403, { error: '只有平台管理員能改知識庫的歸屬' });
+            if (b.scope !== 'platform' && b.scope !== 'tenant') return json(400, { error: 'scope 只能是 platform 或 tenant' });
+            const owner = kbOwnerFromBody(req.body, tenant.tenantId, true);
+            await setKbScope(deps.sharedS3, deps.bucket, kbPutMatch[1]!, owner.scope, owner.tenantId);
+          }
+          const hasContent = Object.keys(patch).length > 0;
+          const record = hasContent
+            ? await updateKnowledgeBase(deps.sharedS3, deps.bucket, kbPutMatch[1]!, patch)
+            : await getKnowledgeBase(deps.sharedS3, deps.bucket, kbPutMatch[1]!);
           return json(200, record);
         }
         // 動態路由:GET /knowledge-bases/{id}/usage(誰在用這座知識庫:App 預設 / 測試任務)
@@ -1853,8 +1881,11 @@ export async function handleRequest(
         const kbCloneMatch = req.method === 'POST' && /^\/knowledge-bases\/([^/]+)\/clone$/.exec(req.path);
         if (kbCloneMatch) {
           const name = (req.body as { name?: unknown } | null)?.name;
+          // 複製出來的歸屬:一般使用者 → 自己的租戶;平台管理員依 body.scope(預設平台共用)。
+          const owner = kbOwnerFromBody(req.body, tenant.tenantId, isAdmin(req.claims));
           const record = await cloneKnowledgeBase(deps.sharedS3, deps.bucket, kbCloneMatch[1]!, {
             ...(typeof name === 'string' ? { name } : {}),
+            ...owner,
           });
           return json(201, record);
         }
@@ -3285,6 +3316,10 @@ async function handleSubmitTask(
   const selectedRecords = (
     await Promise.all(selectedKbIds.map((id) => getKnowledgeBase(deps.sharedS3, deps.bucket, id).catch(() => null)))
   ).filter((k): k is NonNullable<typeof k> => k !== null);
+  // 別的租戶自己的知識庫不能拿來用(id 被猜到也一樣)。平台管理員不受限。
+  const submitAdminKb = isAdmin(req.claims);
+  const foreignKb = selectedRecords.find((k) => !kbVisibleTo(k, tenantId, submitAdminKb));
+  if (foreignKb) return json(400, { error: `找不到知識庫: ${foreignKb.id}` });
   const replacedBuiltins = new Set(
     selectedRecords.map((k) => k.clonedFrom?.id).filter((id): id is string => Boolean(id && isBuiltinKbId(id))),
   );
@@ -3592,6 +3627,47 @@ async function tenantBudgetView(deps: ApiDeps, tenantId: string) {
     runs: total.runs,
     apps: appRows,
   };
+}
+
+/**
+ * 新建 / 複製知識庫的歸屬。平台管理員:body.scope = 'tenant' 時歸 body.tenantId(沒給 = 自己的租戶),
+ * 其他(含沒給)= 平台共用。其他人:一律歸自己的租戶 —— 不能替全平台建知識庫。
+ */
+function kbOwnerFromBody(body: unknown, tenantId: string, admin: boolean): { scope: 'platform' | 'tenant'; tenantId?: string } {
+  if (!admin) return { scope: 'tenant', tenantId };
+  const b = (body ?? {}) as { scope?: unknown; tenantId?: unknown };
+  if (b.scope === 'tenant') {
+    const t = typeof b.tenantId === 'string' && TENANT_ID_RE.test(b.tenantId) ? b.tenantId : tenantId;
+    return { scope: 'tenant', tenantId: t };
+  }
+  return { scope: 'platform' };
+}
+
+/**
+ * 知識庫存取把關(平台共用 / 租戶自有)。
+ * view:看得到(平台共用、內建、自己租戶的;平台管理員看全部)。看不到一律 404,不洩漏別的租戶有哪些知識庫。
+ * edit:改得了(平台共用只有平台管理員;租戶的由那個租戶自己)。看得到但改不了 → 403。
+ */
+async function kbGuard(
+  deps: ApiDeps,
+  id: string,
+  tenantId: string,
+  admin: boolean,
+  need: 'view' | 'edit',
+): Promise<{ rec: KnowledgeBaseRecord } | { res: ApiResponse }> {
+  const rec = await getKnowledgeBase(deps.sharedS3, deps.bucket, id);
+  if (!rec || !kbVisibleTo(rec, tenantId, admin)) return { res: json(404, { error: '找不到知識庫' }) };
+  if (need === 'edit' && !kbEditableBy(rec, tenantId, admin)) {
+    // 內建維持原本的 400(前端與既有呼叫端依此判斷);平台共用但不是管理員 → 403。
+    if (rec.builtin) return { res: json(400, { error: '內建知識庫為唯讀,不可修改;請先「複製為我的知識庫」再修改', code: 'KB_READ_ONLY' }) };
+    return {
+      res: json(403, {
+        error: '這是平台共用的知識庫,只有平台管理員能修改;可以「複製為我的知識庫」後改自己的那份',
+        code: 'KB_READ_ONLY',
+      }),
+    };
+  }
+  return { rec };
 }
 
 /**

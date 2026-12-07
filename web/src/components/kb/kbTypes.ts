@@ -55,6 +55,11 @@ export interface KnowledgeBase {
   reportSpec?: ReportSpecInput;
   /** 目前租戶的使用數(列表 API 附上)。 */
   usage?: { apps: number; jobs: number };
+  /** 歸屬:platform = 平台共用;tenant = 某個租戶自己的(tenantId)。沒有 = 舊資料,視為平台共用。 */
+  scope?: 'platform' | 'tenant';
+  tenantId?: string;
+  /** 目前使用者改得了嗎(列表 API 依權限算好)。 */
+  editable?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
