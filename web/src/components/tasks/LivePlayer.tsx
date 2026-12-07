@@ -381,6 +381,7 @@ export function LivePlayer({
     if (!p) return;
     e.preventDefault();
     boxRef.current?.focus({ preventScroll: true }); // 點了畫面之後,鍵盤就直接送給遊戲
+    armed.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const now = performance.now();
     press.current = { id: e.pointerId, start: p, cx: e.clientX, cy: e.clientY, t: now, button: e.button, path: [], lastAt: now };
@@ -424,20 +425,50 @@ export function LivePlayer({
     setPreview(null);
   }
   // 鍵盤:按下記時間、放開才送(帶按住多久)—— 遊戲才分得出「點一下」和「按住往右走 2 秒」。
+  // 點過畫面之後(armed)鍵盤就歸遊戲,直到點了畫面以外的地方。用 window 監聽而不是只靠元素焦點:
+  // 頁面其他區塊更新(日誌、時間軸)偶爾會把焦點搶走,玩到一半鍵盤突然失靈很難察覺。
   const keysDown = useRef(new Map<string, number>());
-  function playKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+  const armed = useRef(false);
+  const editable = (t: EventTarget | null) => {
+    const el = t as HTMLElement | null;
+    return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  };
+  function playKeyDown(e: KeyboardEvent | ReactKeyboardEvent<HTMLDivElement>) {
     const id = keyIdFromEvent(e);
     if (!id) return;
     e.preventDefault(); // 方向鍵 / 空白鍵不要捲動頁面,Tab 不要跳離畫面
     if (e.repeat || keysDown.current.has(id)) return;
     keysDown.current.set(id, performance.now());
   }
-  function playKeyUp(e: ReactKeyboardEvent<HTMLDivElement>) {
+  function playKeyUp(e: KeyboardEvent | ReactKeyboardEvent<HTMLDivElement>) {
     const id = keyIdFromEvent(e);
     if (!id) return;
     e.preventDefault();
     releaseKey(id);
   }
+  const keyDownRef = useRef(playKeyDown);
+  keyDownRef.current = playKeyDown;
+  const keyUpRef = useRef(playKeyUp);
+  keyUpRef.current = playKeyUp;
+  useEffect(() => {
+    if (!onPlay) return undefined;
+    const down = (e: KeyboardEvent) => { if (armed.current && !editable(e.target)) keyDownRef.current(e); };
+    const up = (e: KeyboardEvent) => { if (keysDown.current.size && !editable(e.target)) keyUpRef.current(e); };
+    const outside = (e: PointerEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) { armed.current = false; playBlur(); } };
+    const leave = () => playBlur();
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('blur', leave);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('blur', leave);
+      armed.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!onPlay]);
   const releaseKey = (id: string) => {
     const t = keysDown.current.get(id);
     if (t === undefined) return;
@@ -510,9 +541,6 @@ export function LivePlayer({
             onPointerMove: playMove,
             onPointerUp: playUp,
             onPointerCancel: playCancel,
-            onKeyDown: playKeyDown,
-            onKeyUp: playKeyUp,
-            onBlur: playBlur,
             onClick: swallowClick,
             onDoubleClick: swallowClick,
             onContextMenu: (e: ReactMouseEvent<HTMLDivElement>) => e.preventDefault(),

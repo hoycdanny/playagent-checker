@@ -931,8 +931,10 @@ export default function TaskDetailPage() {
           )}
         </section>
 
-      {/* 時間軸:拖到哪一刻,錄影、這一刻、執行軌跡、日誌都跟著跳到那一刻(不超過 1/4 高) */}
-      {steps.length > 0 && (
+      {/* 時間軸:拖到哪一刻,錄影、這一刻、執行軌跡、日誌都跟著跳到那一刻(不超過 1/4 高)。
+          接管中(測試人員自己在玩)先收起來:第一個手動操作一進來時間軸就長出來,
+          畫面會突然縮成一半、游標下的位置也跟著跑掉。交回 AI 或測試結束後再顯示。 */}
+      {steps.length > 0 && !(isLive && takeover) && (
         <div className="dstage__tl">
           <TaskTimeline
             tl={timeline}
