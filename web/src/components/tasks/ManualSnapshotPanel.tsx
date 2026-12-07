@@ -35,7 +35,7 @@ function clock(ms: number): string {
 }
 
 export function ManualSnapshotPanel({
-  jobId, plan, live, backend, startedAt,
+  jobId, plan, live, backend, startedAt, screenUp,
 }: {
   jobId: string;
   plan: JobSnapshotPlanView;
@@ -43,6 +43,8 @@ export function ManualSnapshotPanel({
   backend?: string;
   /** 環境就緒、開始可以操作的時間(倒數從這裡算;還沒就緒 = 不顯示倒數)。 */
   startedAt?: string;
+  /** 即時畫面已經出來了(web 後端沒有開機時間,靠這個判斷可以操作)。 */
+  screenUp?: boolean;
 }) {
   const { t, locale } = useI18n();
   const tx = (k: keyof typeof T) => pick5(T[k], reportLang(locale));
@@ -60,10 +62,14 @@ export function ManualSnapshotPanel({
     return () => clearInterval(id);
   }, [live]);
 
-  const start = startedAt ? Date.parse(startedAt) : NaN;
+  // 沒有開機時間的後端(web 沒有 boot 紀錄):以「頁面第一次看到即時畫面」的時間當起點。
+  const [screenAt, setScreenAt] = useState<number>(NaN);
+  useEffect(() => { if (screenUp && !Number.isFinite(screenAt)) setScreenAt(Date.now()); }, [screenUp, screenAt]);
+  const bootStart = startedAt ? Date.parse(startedAt) : NaN;
+  const start = Number.isFinite(bootStart) ? bootStart : screenAt;
   const deadline = Number.isFinite(start) && plan.manualMinutes ? start + plan.manualMinutes * 60_000 : NaN;
   const remain = Number.isFinite(deadline) ? deadline - now : NaN;
-  const ready = Number.isFinite(start);
+  const ready = Number.isFinite(start) || !!screenUp;
 
   async function save() {
     if (!name.trim()) { setError(t('snap.nameRequired')); return; }

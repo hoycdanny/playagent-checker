@@ -581,6 +581,7 @@ export default function TaskDetailPage() {
           live={isLive}
           {...(backend ? { backend } : {})}
           {...(boot?.at?.run ? { startedAt: boot.at.run } : {})}
+          screenUp={isLive && !!(liveFrameUrl || liveUrl)}
         />
       )}
 
@@ -600,7 +601,7 @@ export default function TaskDetailPage() {
           {!isLive && keycast && <kbd className="detail__keycast" aria-live="off">⌨ {keyInputText(keycast)}</kbd>}
           {/* 開機中(還沒有畫面):顯示開機各階段。即時畫面一出來就收起來 ——
               手動建立快照的任務在測試人員動手前一直沒有步驟,不收的話開機進度會一直佔掉畫面的位置。 */}
-          {steps.length === 0 && !((liveFrameUrl || liveUrl) && (isLive || !!boot?.at?.run)) && (
+          {steps.length === 0 && !(liveFrameUrl || liveUrl) && (
             <BootTimeline
               state={state}
               lang={lang}

@@ -1357,6 +1357,20 @@
     'chat feed'
     'tl tl';
 }
+/* 手動建立快照:測試人員自己操作畫面(AI 暫停),畫面優先;「與畫面互動」縮小、內容放不下就在框內捲動,
+   不讓底部的輸入框被切掉。 */
+@media (min-width: 1181px) {
+  .detail--snapbar .dstage--landscape {
+    grid-template-rows: minmax(0, 2.4fr) minmax(170px, 1fr) auto;
+  }
+  .detail--snapbar .dstage__chat {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .detail--snapbar .dstage__chat .opchat {
+    flex: 1 0 auto;
+  }
+}
 .dstage__phone { grid-area: phone; position: relative; }
 .dstage__feed { grid-area: feed; }
 .dstage__chat { grid-area: chat; }
