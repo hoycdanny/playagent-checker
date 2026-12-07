@@ -769,6 +769,12 @@ function isRtpTask(task) {
  * 用於死循環偵測:同一個畫面名重複出現,但數值在變 → 遊戲有回應,不是卡死。
  * 只看數字是刻意的 —— 布林(bonus/spun)與字串在同一畫面上本來就常常一樣,放進來會讓指紋失去鑑別力。
  */
+/**
+ * 下載 / 更新進度畫面(啟動器下載遊戲本體、遊戲內更新資源)。這種畫面要的是「等」:
+ * 進度數字在跳但畫面幾乎不變,而畫面上的按鈕多半是「暫停 / 停止 / 取消」。
+ */
+export const downloadHint = /下載中|下载中|下載檔案|下载文件|下載進度|下载进度|下載確認|更新中|更新進度|更新进度|patching|downloading|download(ing)?\s*progress|updating|ダウンロード中|更新中|다운로드 중|업데이트 중|\d{1,3}(\.\d+)?\s*%.*(GB|MB)|(GB|MB)\s*\/\s*\d/i;
+
 export function numericObsSig(obs) {
   if (!obs || typeof obs !== 'object') return '';
   const parts = [];
@@ -2330,7 +2336,12 @@ async function main() {
       const tDec = Date.now();
       const elements = normalizeElements(cmd.elements, cw, ch);
       const visionAction = cmd.action;
-      const res = await team.decideAction({
+      // 視覺 Agent 看著下載 / 更新進度說「等」時,決策 Agent 不准改成點擊。
+      // 實測(job-mxclt5vk-7ozjvi,新楓之谷 76 GB 下載到 96%):視覺 Agent 每步都說「下載進行中,只需等待」,
+      // 決策 Agent 卻因為測項「確認下載開始」一直沒打勾,反覆點「停止下載 / 開始下載」—— 每點一次就把下載暫停,
+      // 畫面停住,接著被死循環護欄判失敗。下載畫面上會動的按鈕幾乎都是「暫停 / 取消」,點了只有壞處。
+      const holdWait = visionAction === 'wait' && downloadHint.test(`${cmd.screen ?? ''} ${cmd.thinking ?? ''}`);
+      const res = holdWait ? null : await team.decideAction({
         index: i,
         observation: { screen: cmd.screen, seen: typeof cmd.seen === 'string' ? cmd.seen : '', thinking: String(cmd.thinking || ''), ...(cmd.obs ? { obs: cmd.obs } : {}) },
         elements,
@@ -2345,6 +2356,10 @@ async function main() {
         ].filter(Boolean).join(';'),
       }).catch(() => null);
       decisionMs = Date.now() - tDec;
+      if (holdWait) {
+        cmd.decidedBy = 'vision';
+        console.log(`[download] 第 ${i} 步:畫面在下載 / 更新,照視覺 Agent 的建議等待(不讓決策 Agent 改成點擊)`);
+      }
       if (res) {
         stepPlans.set(i, res.decision);
         updateScriptProgress(team);
@@ -2448,7 +2463,7 @@ async function main() {
     // 「開場」「已載入」都命中,AI 每次想點 PLAY 都被強制改成 wait,卡死 20+ 步。
     // 改為:AI 高信心(conf ≥ 0.8)要點擊/滑動時,只有「畫面名」明確是載入中狀態才強制等待;
     // 其餘情況(低信心或沒回報信心)維持原本的寬鬆判斷。
-    const strongLoadingScreen = /loading|載入中|载入中|請稍候|请稍候|installing|安裝中|安装中|connecting|連線中|连接中|config\s*ready/i;
+    const strongLoadingScreen = /loading|載入中|载入中|請稍候|请稍候|installing|安裝中|安装中|connecting|連線中|连接中|config\s*ready|下載中|下载中|downloading|更新中|updating|patching/i;
     const aiConf = Number(cmd.conf);
     // 2026-10-15 修正(job-mv8qsz6l-dp2f8r):Nova Pro 不回報 conf,點擊 PLAY 卻因 conf 無值
     // 落入寬鬆分支,畫面名「開場畫面」命中 loadingHint 的「開場」,PLAY 的 tap 連 15 步全被
@@ -2464,9 +2479,10 @@ async function main() {
     const tutorialHint = /教學|教学|指引|引導|引导|手指|箭頭|箭头|tutorial|guide|finger|arrow/i;
     const guidedInteract = (cmd.action === 'tap' || cmd.action === 'swipe')
       && (tutorialHint.test(String(cmd.thinking || '')) || tutorialHint.test(String(cmd.screen || '')));
+    // 下載畫面也算載入:這樣才會量網卡速率(dlProbe),「還在下載」時不重啟、不判卡死。
     const looksLoading = confidentInteract || guidedInteract
       ? strongLoadingScreen.test(String(cmd.screen || ''))
-      : loadingHint.test(String(cmd.thinking || '')) || loadingHint.test(String(cmd.screen || ''));
+      : loadingHint.test(String(cmd.thinking || '')) || loadingHint.test(String(cmd.screen || '')) || downloadHint.test(String(cmd.screen || ''));
 
     // 2026-10-02 修正:品牌 Logo/開場動畫畫面常帶有持續的粒子/火焰特效,導致 pHash 判定
     // 「畫面有變化」而讓 stuckCount 一直被重置為 0,使下面「連續無變化才耐心等待」的保護
@@ -2568,7 +2584,8 @@ async function main() {
     // (細部動畫不算),一律當卡死處理。60 步對「在同一個表單上一步步操作」來說綽綽有餘,
     // 不會誤殺;對「畫面凍住只剩動畫在轉」則仍然收得掉,不會一路燒到步數/預算上限。
     const frozenLongRun = stuckCount >= STUCK_ABORT_STEPS * 2;
-    const reallyStuck = quietCount >= STUCK_ABORT_STEPS || frozenLongRun;
+    // 網卡還在大量收資料 = 啟動器 / 遊戲在下載,不是卡死:不重啟、不中止(下載幾十 GB 本來就要很久)。
+    const reallyStuck = (quietCount >= STUCK_ABORT_STEPS || frozenLongRun) && !dlProbe.downloading;
     // 訊息要報真正達標的那個計數,不然會寫出「連續 3 步無變化就中止」這種看不懂的理由。
     const stuckSteps = frozenLongRun && quietCount < STUCK_ABORT_STEPS ? stuckCount : quietCount;
     // 中止前先嘗試「重啟 App」(最多 3 次):很多卡死(載入回調、空白大廳)重開就好。
@@ -2976,7 +2993,10 @@ async function main() {
     //   · 測試人員正在指揮:人叫它點的,不是 AI 在亂撞,不能因此重啟或中止
     // done 也不算對畫面的操作(被駁回的 done 不是「操作了沒反應」)—— 這一條在 loopGuard 裡。
     //   · 畫面被系統遮黑(螢幕分享保護):截圖全黑且不會變,問「有沒有反應」沒有意義
-    const loopExempt = screenLoopExempt || cmd.reflex?.kind === 'spin' || operatorDirected || blankFrame;
+    //   · 下載 / 更新進度畫面,或網卡正在大量收資料:進度數字在跳但畫面幾乎不變,不是卡死
+    //     (job-mxclt5vk-7ozjvi:76 GB 下載到 96% 時被判「畫面、數值都沒有變化」而中止)
+    const downloadingNow = downloadHint.test(`${screenName} ${cmd.thinking ?? ''}`) || dlProbe.downloading;
+    const loopExempt = screenLoopExempt || cmd.reflex?.kind === 'spin' || operatorDirected || blankFrame || downloadingNow;
     // changed 配的是 prevAction(上一步實際執行的動作,changed 的成因),不是這一步還沒執行的
     // 動作 —— 配錯會把「上一步 wait 沒變化 + 這一步要 tap」錯算成一次無效操作。
     const loopVerdict = loopExempt
@@ -3044,7 +3064,8 @@ async function main() {
     // stuckCount 自己的 STUCK_ABORT_STEPS(30 步)去把關。
     // 2026-11-06:判斷「畫面有沒有變化」改用 quietCount(pHash ∪ 細粒度格子),理由同上:
     // 只看 pHash 會把「畫面其實在變,只是變得小」算成無變化,連帶把正常等待判成載入逾時。
-    consecWaitCount = (cmd.action === 'wait' && quietCount > 0) ? consecWaitCount + 1 : 0;
+    // 下載中(網卡在收資料)的等待不計:幾十 GB 的下載要等很多步,這是正常的。
+    consecWaitCount = (cmd.action === 'wait' && quietCount > 0 && !dlProbe.downloading) ? consecWaitCount + 1 : 0;
     if (consecWaitCount >= WAIT_ABORT_LIMIT) {
       finalState = 'error';
       finalMsg = `連續 wait ${consecWaitCount} 次且畫面無變化,仍停在「${screenName}」—— 可能載入/配置下載逾時或失敗,此裝置環境無法完成該步驟。已中止,避免空轉。`;
@@ -3054,7 +3075,7 @@ async function main() {
 
     // 【測項時間盒】小測項有操作次數上限(預設 20 次;wait 不算)。超過 → 判 Blocked 並指出卡在哪一項,
     // 不再無止盡地繞(job-mv95w48j:第 4 項早就達成,卻又玩了 2 小時)。測試人員正在指揮時不計。
-    if (scriptTracker && !operatorDirected && !cmd.reflex && cmd.action !== 'wait' && cmd.action !== 'done') {
+    if (scriptTracker && !operatorDirected && !cmd.reflex && cmd.action !== 'wait' && cmd.action !== 'done' && !downloadingNow) {
       const blocked = scriptTracker.tick();
       if (blocked) {
         finalState = 'fail';
