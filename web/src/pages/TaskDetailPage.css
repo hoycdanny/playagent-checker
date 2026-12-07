@@ -1320,7 +1320,11 @@
 /* 手動建立快照:標題下多一條快照列(約 52px),整頁仍要一頁放得下 */
 .detail--snapbar .dstage {
   height: calc(100vh - 168px - 60px);
-  min-height: 540px;
+  min-height: 460px;
+}
+/* 結束後標題下會多一行測試結論(約 40px),一樣扣掉,避免最後一截要捲動。 */
+.detail--snapbar:has(.detail__triage) .dstage {
+  height: calc(100vh - 168px - 60px - 42px);
 }
 /* 直向:手機畫面欄寬 = 畫面高 × App 比例(--phone-w 由頁面量出,左右不留白);
    AI 互動與這一刻合成右邊同一個框(一排 6 個分頁,同時只顯示一個)。 */
