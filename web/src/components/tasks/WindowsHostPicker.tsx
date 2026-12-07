@@ -51,6 +51,7 @@ const T = {
   perHour: ['每小時約 US${n}', 'About US${n}/hour', '每小时约 US${n}', '1 時間あたり約 US${n}', '시간당 약 US${n}'],
   maxCost: ['最長 {h} 小時,最多約 US${n}', 'Up to {h} h, at most about US${n}', '最长 {h} 小时,最多约 US${n}', '最長 {h} 時間で最大約 US${n}', '최대 {h}시간, 최대 약 US${n}'],
   tier: ['GPU 等級', 'GPU tier', 'GPU 等级', 'GPU ランク', 'GPU 등급'],
+  specs: ['顯示卡 {gpu}(顯示記憶體)· {cpu} vCPU · 系統記憶體 {ram} GB', 'GPU {gpu} (video memory) · {cpu} vCPU · {ram} GB RAM', '显卡 {gpu}(显存)· {cpu} vCPU · 系统内存 {ram} GB', 'GPU {gpu}(VRAM)· {cpu} vCPU · メモリ {ram} GB', 'GPU {gpu}(VRAM) · {cpu} vCPU · 메모리 {ram}GB'],
   t_entry: ['入門', 'Entry', '入门', 'エントリー', '입문'],
   t_standard: ['標準(建議)', 'Standard (recommended)', '标准(建议)', '標準(推奨)', '표준(권장)'],
   t_high: ['高階', 'High', '高阶', 'ハイエンド', '고급'],
@@ -136,7 +137,7 @@ export default function WindowsHostPicker({ appId, value, onChange, maxHours }: 
               <label key={t.id} className={`whp__tier${value.tier === t.id ? ' is-on' : ''}`}>
                 <input type="radio" name="whp-tier" checked={value.tier === t.id} onChange={() => onChange({ ...value, tier: t.id })} />
                 <span className="whp__name">{tx(`t_${t.id}`, lang)}</span>
-                <span className="whp__desc">{t.gpu} · {t.vcpu} vCPU · {t.ramGb} GB</span>
+                <span className="whp__desc">{tx('specs', lang).replace('{gpu}', t.gpu.replace(' · ', ' ')).replace('{cpu}', String(t.vcpu)).replace('{ram}', String(t.ramGb))}</span>
                 <span className="whp__desc">{tx(`t_${t.id}_hint`, lang)}</span>
                 <span className="whp__price">{tx('perHour', lang).replace('{n}', money(t.hostUsdPerHour))}</span>
               </label>
