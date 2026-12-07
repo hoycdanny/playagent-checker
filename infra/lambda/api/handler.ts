@@ -534,6 +534,10 @@ const deps: ApiDeps = {
     assumeTenantS3({ sts, roleArn: TENANT_ROLE_ARN, region: REGION }, tenantId),
   draftCase: (description, appId, baseYaml, opts) =>
     draftCaseYaml({ bedrock }, description, appId, baseYaml, opts),
+  summarizeShot: async (bytes) => {
+    const { describeSnapshotShot } = await import('./snapshotSummary.js');
+    return describeSnapshotShot(bedrock, bytes);
+  },
   enqueueJob: async (msg) => {
     await sqs.send(
       new SendMessageCommand({

@@ -196,6 +196,8 @@ import {
   snapshotPlatformOf,
   SnapshotPlanError,
   SNAPSHOT_ID_RE,
+  saveSnapshotSummary,
+  type SnapshotRecord,
 } from './snapshots.js';
 import {
   registerDevice,
@@ -296,6 +298,8 @@ export interface ApiDeps {
   /** 共用命名空間(shared/*)的 S3 client,跨租戶共用資源用(如知識庫),不經租戶隔離角色。 */
   sharedS3: S3Client;
   bucket: string;
+  /** 快照截圖 → AI 摘要(快照分頁顯示;沒設定就不產生摘要)。 */
+  summarizeShot?: (bytes: Uint8Array) => Promise<{ text: string; modelId: string } | null>;
   /** AI 草擬/編修案例 YAML(baseYaml 有值時為「範本感知編修」;opts 可指定模型與結構化驗收標準)。 */
   draftCase: (
     description: string,
@@ -1669,13 +1673,15 @@ export async function handleRequest(
           const snapS3 = await deps.getTenantS3(tenant.tenantId);
           if (!snapId) {
             if (req.method !== 'GET') return json(405, { error: 'method not allowed' });
-            return json(200, { items: await listSnapshotRecords(snapS3, deps.bucket, tenant.tenantId, appId) });
+            const items = await listSnapshotRecords(snapS3, deps.bucket, tenant.tenantId, appId);
+            return json(200, { items: await withSnapshotShots(deps, snapS3, tenant.tenantId, appId, items) });
           }
           if (req.method === 'GET') {
             const item = await getSnapshotRecord(snapS3, deps.bucket, tenant.tenantId, appId, snapId);
             if (!item) return json(404, { error: '找不到這份快照' });
             const detail = await getSnapshotDetail(snapS3, deps.bucket, tenant.tenantId, appId, snapId);
-            return json(200, { item, detail });
+            const [withShot] = await withSnapshotShots(deps, snapS3, tenant.tenantId, appId, [item]);
+            return json(200, { item: withShot ?? item, detail });
           }
           if (req.method === 'PUT' || req.method === 'PATCH') {
             const body = (req.body ?? {}) as { name?: unknown; notes?: unknown; webVersion?: unknown };
@@ -3180,12 +3186,16 @@ async function handleSubmitTask(
   // 任務以該版本的不可變內容執行,job 記下版本號,之後案例再怎麼改都能溯源。
   // 手動建立快照:AI 不操作、不跑案例 —— 沒選案例就用一份內建的說明當任務目標。
   const manualSnap = !!input.snapshot?.manual;
+  const prepareSnap = !!input.snapshot?.prepare;
   if (input.snapshot && !snapshotPlatformOf(input.backend)) {
     return json(400, { error: '這個執行環境沒有快照(只有 Android 容器、Windows 與 Web 有)' });
   }
   let caseVersion: string | null = null;
   let caseRecord: { version: string; name: string; yaml: string } | null = null;
-  if (manualSnap && !input.caseId) {
+  if (prepareSnap) {
+    // AI 準備環境:內建流程,不用測試案例(有選也不用 —— 準備環境不是測試)。
+    caseRecord = { version: '', name: 'AI 準備環境', yaml: PREPARE_CASE_YAML };
+  } else if (manualSnap && !input.caseId) {
     caseRecord = {
       version: '',
       name: '手動建立快照',
@@ -3582,6 +3592,62 @@ async function tenantBudgetView(deps: ApiDeps, tenantId: string) {
     runs: total.runs,
     apps: appRows,
   };
+}
+
+/**
+ * 「交給 AI 準備環境」的內建流程。目標是「可以開始測的起點」,不是測試:
+ * 遇到要帳號密碼的登入就停(AI 沒有帳號,也不該替使用者註冊);不買東西、不改設定。
+ * 下載 / 更新要等完 —— 這正是準備環境最值錢的部分(PC 啟動器常要下載幾十 GB)。
+ */
+const PREPARE_CASE_YAML = `name: AI 準備環境
+task: |
+  目標:把遊戲準備到「可以開始測試」的狀態,完成後系統會自動存成快照。這不是測試,不需要判斷遊戲好不好。
+  1. 開啟遊戲(或啟動器),等它啟動完成
+  2. 若需要下載或更新遊戲資源,等下載 / 更新完成;下載中只用 wait,不要點「暫停 / 停止 / 取消」
+  3. 關閉公告、活動彈窗、評分邀請;需要同意的使用條款或隱私權政策按同意;系統權限詢問按允許
+  4. 開場動畫可以等它播完或按跳過;新手教學只做到能自由操作為止
+  5. 到達主選單、大廳、世界地圖或可以開始遊戲的畫面就算完成。若出現要輸入帳號密碼的登入畫面,停在那裡也算完成(不要註冊、不要用第三方帳號登入)
+  規則:不要購買、不要儲值、不要改遊戲設定、不要刪除任何東西。
+assertions:
+  - 遊戲已啟動,下載 / 更新已完成
+  - 停在主選單、大廳或登入畫面,沒有未關閉的彈窗
+`;
+
+/**
+ * 快照清單附上截圖(限時 presigned URL),並替還沒有摘要的快照補上 AI 摘要。
+ * 一次最多補 3 份、每份最多等 12 秒(API Gateway 29 秒上限);沒補到的下次打開再補。
+ * 摘要失敗不影響清單(只是少一段文字)。
+ */
+async function withSnapshotShots(
+  deps: ApiDeps,
+  s3: S3Client,
+  tenantId: string,
+  appId: string,
+  items: SnapshotRecord[],
+): Promise<Array<SnapshotRecord & { shotUrl?: string }>> {
+  const prefix = `${tenantPrefix(tenantId)}apps/${appId}/`;
+  const okKey = (k?: string): k is string => typeof k === 'string' && k.startsWith(prefix) && !k.includes('..');
+  const todo = deps.summarizeShot ? items.filter((s) => okKey(s.shotKey) && !s.summary).slice(0, 3) : [];
+  const summarized = new Map<string, SnapshotRecord>();
+  await Promise.all(todo.map(async (s) => {
+    try {
+      const r = await s3.send(new GetObjectCommand({ Bucket: deps.bucket, Key: s.shotKey! }));
+      const bytes = await (r.Body as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
+      const sum = await Promise.race([
+        deps.summarizeShot!(bytes),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
+      ]);
+      if (!sum) return;
+      const next = await saveSnapshotSummary(s3, deps.bucket, tenantId, appId, s.id, sum);
+      if (next) summarized.set(s.id, next);
+    } catch { /* 少一段摘要,不影響清單 */ }
+  }));
+  return Promise.all(items.map(async (s) => {
+    const rec = summarized.get(s.id) ?? s;
+    if (!okKey(rec.shotKey)) return rec;
+    const shotUrl = await createDownloadUrl(s3, deps.bucket, rec.shotKey, 3600).catch(() => undefined);
+    return shotUrl ? { ...rec, shotUrl } : rec;
+  }));
 }
 
 /** 回傳清單、要依專案名單過濾的路由(只對被限定專案的成員)。 */

@@ -69,12 +69,23 @@ export async function writeSnapshotRecord({ s3, m, bucket, prefix, sizeBytes, fi
     getJson(s3, m, bucket, target.recordKey),
     getJson(s3, m, bucket, `${prefix}/snapshot-request.json`),
   ]);
-  const rec = mergeSnapshotRecord({
+  // 存檔那一刻的畫面:把任務的最新即時幀(<job>/live)複製一份到快照旁邊。
+  // 快照分頁顯示縮圖,API 再拿它產生摘要。任務被刪了截圖還在(放在 App 底下,不在任務底下)。
+  // 舊的摘要是上一份畫面的,換了截圖就要重寫,所以一併清掉。
+  const shotKey = `${target.dataBase}.shot`;
+  let shot = false;
+  try {
+    await s3.send(new m.CopyObjectCommand({ Bucket: bucket, Key: shotKey, CopySource: `${bucket}/${encodeURI(`${prefix}/live`)}` }));
+    shot = true;
+  } catch { /* 沒有即時幀(很早就結束的任務):沒有截圖,其他照存 */ }
+  const merged = mergeSnapshotRecord({
     template: { ...target.record, dataBase: target.dataBase },
     existing,
     request,
     facts: { sizeBytes, files, jobId: jobId ?? job.jobId },
   });
+  const rec = shot ? { ...merged, shotKey } : merged;
+  if (shot) { delete rec.summary; delete rec.summaryModel; delete rec.summaryAt; }
   await s3.send(new m.PutObjectCommand({ Bucket: bucket, Key: target.recordKey, Body: JSON.stringify(rec), ContentType: 'application/json' }));
   return { ok: true, id: rec.id, name: rec.name };
 }

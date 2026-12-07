@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { uploadIconImage } from '../api/iconUpload.ts';
 import {
   apiGet,
@@ -241,6 +241,7 @@ export default function AppsPage() {
   // 工作區的「編輯」會連到 /apps?edit=<id>:載入後直接開這個應用的編輯表單,
   // 然後把 query 清掉(避免重整或上一頁又跳開表單)。
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   useEffect(() => {
     const id = searchParams.get('edit');
     if (!id || items.length === 0) return;
@@ -335,7 +336,14 @@ export default function AppsPage() {
       if (form.editingId) {
         await apiPut(`/apps/${encodeURIComponent(form.editingId)}`, payload);
       } else {
-        await apiPost('/apps', payload);
+        const created = await apiPost<{ id?: string }>('/apps', payload);
+        // 新建的應用:下一步就是準備環境(裝好、開到可以測的畫面、存成快照)。
+        // 只有能存快照的平台(Windows / Android 容器 / Web)才帶過去;iOS 只能直接測試。
+        if (created?.id && (form.platform === 'windows' || form.platform === 'android' || form.platform === 'web')) {
+          closeForm();
+          navigate(`/apps/${encodeURIComponent(created.id)}?tab=snapshots`);
+          return;
+        }
       }
       closeForm();
       refetch();

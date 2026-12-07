@@ -600,6 +600,9 @@ if ($targetOn -eq 'request') {
 $shouldSave = $false
 if ($snapSave) {
   if ($targetOn -eq 'request') { $shouldSave = $snapReq -and $finalState -eq 'pass' }
+  # AI 準備環境:AI 宣告準備好了(pass)就存;沒走到那一步但遊戲本體跑起來過也存 ——
+  # 啟動器下載了幾十 GB 之後中途結束(時間到、卡在登入),那份下載不能白費。
+  elseif ($target.prepare) { $shouldSave = ($finalState -eq 'pass') -or ($gameRan.Count -gt 0) }
   elseif ($restored) { $shouldSave = $finalState -eq 'pass' }  # 從快照開始且勾了「pass 後更新這份快照」
   else { $shouldSave = ($finalState -eq 'pass') -or ([string]$target.kind -eq 'auto' -and $gameRan.Count -gt 0) }
 }

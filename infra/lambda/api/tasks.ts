@@ -129,6 +129,11 @@ export interface JobSnapshot {
   update?: boolean;
   save?: boolean;
   manual?: { name: string; notes?: string; webVersion?: string; minutes?: number };
+  /**
+   * 交給 AI 準備環境:AI 把遊戲開到可以開始玩的畫面(等下載 / 更新、關公告、跳過開場),
+   * 完成後自動存成一份新的快照(用這裡的名稱;之後可以改名)。不需要測試案例。
+   */
+  prepare?: { name: string; notes?: string; webVersion?: string };
 }
 
 /**
@@ -147,6 +152,8 @@ export interface JobSnapshotPlan {
     kind: 'auto' | 'manual';
     /** 記錄的範本(名稱、版本等);主機補上大小、時間、任務 id 後寫入。 */
     record: Record<string, unknown>;
+    /** AI 準備環境:Windows 上遊戲本體跑起來過就存(下載幾十 GB 後中途結束也不要白費)。 */
+    prepare?: boolean;
   };
   /** 手動模式的時間上限(分鐘);到了沒按存檔就結束、不存。 */
   manualMinutes?: number;
@@ -193,13 +200,26 @@ export function parseSnapshot(raw: unknown, backend: Backend): JobSnapshot | und
     if (!Number.isInteger(rawMin) || rawMin < 5 || rawMin > 180) throw new ValidationError('手動建立快照的時間上限必須是 5~180 分鐘');
     manual = { name, ...(notes ? { notes } : {}), ...(webVersion ? { webVersion } : {}), minutes: rawMin };
   }
-  if (use === undefined && save === undefined && update === undefined && !id && !manual) return undefined;
+  let prepare: JobSnapshot['prepare'];
+  if (r['prepare'] !== undefined && r['prepare'] !== null) {
+    const m = r['prepare'] as Record<string, unknown>;
+    if (typeof m !== 'object') throw new ValidationError('snapshot.prepare 必須是 { name, notes } 物件');
+    if (manual) throw new ValidationError('snapshot.manual 與 snapshot.prepare 只能擇一');
+    const name = typeof m['name'] === 'string' ? m['name'].trim() : '';
+    if (!name) throw new ValidationError('AI 準備環境需要快照名稱(snapshot.prepare.name)');
+    if (name.length > 80) throw new ValidationError('快照名稱最多 80 字');
+    const notes = typeof m['notes'] === 'string' ? m['notes'].trim().slice(0, 500) : '';
+    const webVersion = typeof m['webVersion'] === 'string' ? m['webVersion'].trim().slice(0, 80) : '';
+    prepare = { name, ...(notes ? { notes } : {}), ...(webVersion ? { webVersion } : {}) };
+  }
+  if (use === undefined && save === undefined && update === undefined && !id && !manual && !prepare) return undefined;
   return {
     ...(id ? { id } : {}),
     ...(use !== undefined ? { use } : {}),
     ...(save !== undefined ? { save } : {}),
     ...(update !== undefined ? { update } : {}),
     ...(manual ? { manual } : {}),
+    ...(prepare ? { prepare } : {}),
   };
 }
 
@@ -367,7 +387,9 @@ export function validateSubmit(body: unknown): SubmitInput {
   const caseId = b['caseId'];
   if (typeof appId !== 'string' || appId === '') throw new ValidationError('appId 為必填');
   // 手動建立快照不跑測試案例(AI 不操作),所以不需要 caseId。
-  const manualSnap = !!(b['snapshot'] && typeof b['snapshot'] === 'object' && (b['snapshot'] as Record<string, unknown>)['manual']);
+  // AI 準備環境也一樣:用內建的準備流程當任務目標。
+  const manualSnap = !!(b['snapshot'] && typeof b['snapshot'] === 'object'
+    && ((b['snapshot'] as Record<string, unknown>)['manual'] || (b['snapshot'] as Record<string, unknown>)['prepare']));
   if (!manualSnap && (typeof caseId !== 'string' || caseId === '')) throw new ValidationError('caseId 為必填');
   if (manualSnap && caseId !== undefined && caseId !== null && caseId !== '' && typeof caseId !== 'string') throw new ValidationError('caseId 格式不正確');
   const category = b['category'] === 'exploration' ? 'exploration' : 'test';

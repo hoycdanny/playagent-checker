@@ -1,5 +1,6 @@
 import { SnapshotStart, SNAPSHOT_START_DEFAULT, snapshotRequestBody, type SnapshotStartValue } from '../components/tasks/SnapshotStart.tsx';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiGet, apiPost, apiDelete, type ListResponse, type CloudDevice } from '../api/client.ts';
 import { usePagedList } from '../api/usePagedList.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
@@ -317,6 +318,25 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setSelectedKbIds(lockedAppRecord.defaultKnowledgeBaseIds ?? []);
   }, [lockedAppRecord]);
 
+  // 從快照分頁的「準備環境」過來(?prepare=ai|manual):直接打開送出表單,模式選好、名稱預填。
+  // Android 要改用 Android 容器(真機不能存快照)。套用一次後把參數清掉,重新整理不會又跳開。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const prepareParam = searchParams.get('prepare');
+  useEffect(() => {
+    if (!lockedAppRecord || (prepareParam !== 'ai' && prepareParam !== 'manual')) return;
+    if (lockedAppRecord.platform === 'android') {
+      const emu = runtimeById('emulator-android');
+      if (emu) { setRuntimeId(emu.id); setBackend(emu.backend); }
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    setSnapStart({ ...SNAPSHOT_START_DEFAULT, mode: prepareParam === 'ai' ? 'prepare' : 'manual', name: `${lockedAppRecord.name} · ${day}` });
+    setShowForm(true);
+    const p = new URLSearchParams(searchParams);
+    p.delete('prepare');
+    setSearchParams(p, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedAppRecord, prepareParam]);
+
   // 有執行中/排隊任務時自動輪詢(Req 3.6 讀 status 真相源)。
   useEffect(() => {
     const hasActive = tasks.some((x) => !TERMINAL.has(x.state));
@@ -409,7 +429,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const manualSnap = snapStart.mode === 'manual' && (backend === 'emulator' || backend === 'windows' || backend === 'web');
+    // 手動建立快照與 AI 準備環境都不跑測試案例,但都要快照名稱。
+    const manualSnap = (snapStart.mode === 'manual' || snapStart.mode === 'prepare') && (backend === 'emulator' || backend === 'windows' || backend === 'web');
     // 手動建立快照不跑測試案例(AI 不操作),所以不需要選案例;但一定要有名稱。
     if (!appId || (!caseId && !manualSnap)) {
       setError(t('tasks.needAppCase'));
@@ -425,7 +446,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
       const submitted = await apiPost<{ budgetCapped?: { capUsd: number; scope: 'app' | 'tenant' } }>('/tasks', {
         backend,
         appId,
-        ...(caseId ? { caseId } : {}),
+        ...(caseId && snapStart.mode !== 'prepare' ? { caseId } : {}),
         // agent 輸出文字的語言:提交當下的 UI 語系快照。
         locale,
         // 指定案例版本(空 = 使用中的版本)。

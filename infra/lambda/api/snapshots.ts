@@ -63,6 +63,14 @@ export interface SnapshotRecord {
   updatedAt: string;
   /** 由舊檔名自動轉換而來。 */
   legacy?: boolean;
+  /** 怎麼準備的:ai = 交給 AI 準備環境;manual = 測試人員手動操作後存。自動快照沒有。 */
+  preparedBy?: 'ai' | 'manual';
+  /** 存檔那一刻的畫面截圖(主機寫,同一個 App 底下)。 */
+  shotKey?: string;
+  /** 截圖的內容摘要(AI 看截圖寫的;不含帳號名稱等個人資料)。 */
+  summary?: string;
+  summaryModel?: string;
+  summaryAt?: string;
 }
 
 export function appSnapshotPrefix(tenantId: string, appId: string): string {
@@ -234,6 +242,18 @@ export async function updateSnapshotRecord(
   return next;
 }
 
+/** 摘要寫回記錄(只改摘要欄位,不動 kind —— 這不是使用者的編輯)。 */
+export async function saveSnapshotSummary(
+  s3: S3Client, bucket: string, tenantId: string, appId: string, id: string,
+  summary: { text: string; modelId: string },
+): Promise<SnapshotRecord | null> {
+  const rec = await getSnapshotRecord(s3, bucket, tenantId, appId, id);
+  if (!rec) return null;
+  const next: SnapshotRecord = { ...rec, summary: summary.text.slice(0, 600), summaryModel: summary.modelId, summaryAt: new Date().toISOString() };
+  await putJson(s3, bucket, snapshotRecordKey(tenantId, appId, id), next);
+  return next;
+}
+
 /**
  * 刪一份快照:先刪記錄(之後的任務立刻就選不到它),再刪資料本體。
  * 順序反過來的話,刪到一半時開始的任務會拿到一份缺檔的快照。
@@ -247,6 +267,9 @@ export async function deleteSnapshotRecord(s3: S3Client, bucket: string, tenantI
   const keys = snapshotDataKeys(rec.platform, rec.dataBase);
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: keys.main })).catch(() => {});
   if (keys.meta !== keys.main) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: keys.meta })).catch(() => {});
+  if (rec.shotKey && rec.shotKey.startsWith(appSnapshotPrefix(tenantId, appId))) {
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: rec.shotKey })).catch(() => {});
+  }
   // Windows 的逐檔物件(新快照的 snapshots/<id>/ 底下也可能有它們)。
   let token: string | undefined;
   do {
@@ -459,11 +482,24 @@ export function planSnapshot(opts: {
       id, dataBase: snapshotDataBase(tenantId, appId, id), recordKey: snapshotRecordKey(tenantId, appId, id),
       on: 'request', kind: 'manual',
       record: template(id, 'manual', req.manual.name, {
+        preparedBy: 'manual',
         ...(req.manual.notes ? { notes: req.manual.notes } : {}),
         ...(req.manual.webVersion && platform === 'web' ? { webVersion: req.manual.webVersion } : {}),
       }),
     };
     plan.manualMinutes = req.manual.minutes ?? 30;
+  } else if (req.prepare) {
+    // AI 準備環境:每次都存成一份新的(使用者命名);AI 宣告「可以開始玩了」(pass)時存。
+    const id = newSnapshotId(now.getTime());
+    plan.target = {
+      id, dataBase: snapshotDataBase(tenantId, appId, id), recordKey: snapshotRecordKey(tenantId, appId, id),
+      on: 'pass', kind: 'manual', prepare: true,
+      record: template(id, 'manual', req.prepare.name, {
+        preparedBy: 'ai',
+        ...(req.prepare.notes ? { notes: req.prepare.notes } : {}),
+        ...(req.prepare.webVersion && platform === 'web' ? { webVersion: req.prepare.webVersion } : {}),
+      }),
+    };
   } else if (restore) {
     if (req.update) {
       plan.target = {

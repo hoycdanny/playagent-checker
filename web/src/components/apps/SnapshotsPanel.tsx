@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiDelete, apiGet, apiPut } from '../../api/client.ts';
 import { useI18n } from '../../i18n/I18nProvider.tsx';
+import { pick5 } from '../../i18n/locale5.ts';
 import type { MessageKey } from '../../i18n/messages.ts';
+import { reportLang } from '../report/reportText.ts';
 import type { AppBuild } from './BuildsPanel.tsx';
 
 type SnapPlatform = 'android' | 'windows' | 'web';
@@ -26,7 +29,34 @@ export interface SnapshotRecord {
   jobId?: string;
   createdAt: string;
   updatedAt: string;
+  /** ai = 交給 AI 準備環境;manual = 測試人員手動操作後存。 */
+  preparedBy?: 'ai' | 'manual';
+  /** 存檔那一刻的截圖(限時網址)。 */
+  shotUrl?: string;
+  /** AI 看截圖寫的狀態摘要。 */
+  summary?: string;
 }
+
+const PT = {
+  prepTitle: ['準備環境', 'Prepare an environment', '准备环境', '環境の準備', '환경 준비'],
+  prepDesc: [
+    '先把遊戲裝好、開到可以開始測的畫面,存成一份快照;之後的測試都從這份開始,不用每次重新安裝、下載、跑開場。上傳的安裝檔會先自動裝好。',
+    'Install the game and bring it to a screen where testing can start, then save it as a snapshot. Later runs start from it, so they skip installing, downloading and the intro. The uploaded build is installed for you first.',
+    '先把游戏装好、开到可以开始测的画面,存成一份快照;之后的测试都从这份开始,不用每次重新安装、下载、跑开场。上传的安装包会先自动装好。',
+    'ゲームをインストールしてテストを始められる画面まで進め、スナップショットとして保存します。以後のテストはここから始まるので、毎回のインストール・ダウンロード・オープニングが不要です。アップロードしたビルドは先に自動でインストールされます。',
+    '게임을 설치하고 테스트를 시작할 수 있는 화면까지 연 뒤 스냅샷으로 저장합니다. 이후 테스트는 여기서 시작하므로 매번 설치·다운로드·오프닝을 반복하지 않습니다. 업로드한 빌드는 먼저 자동으로 설치됩니다.',
+  ],
+  prepAi: ['交給 AI 準備', 'Let AI prepare', '交给 AI 准备', 'AI に準備させる', 'AI에게 맡기기'],
+  prepAiHint: ['AI 開遊戲、等下載完、關彈窗,到主選單或大廳自動存成快照', 'AI opens the game, waits for downloads, closes pop-ups and saves at the menu or lobby', 'AI 开游戏、等下载完、关弹窗,到主菜单或大厅自动存成快照', 'AI がゲームを起動し、ダウンロード完了を待ち、ポップアップを閉じてメニューかロビーで自動保存', 'AI가 게임을 열고 다운로드를 기다리고 팝업을 닫은 뒤 메뉴나 로비에서 자동 저장'],
+  prepManual: ['自己手動準備', 'Prepare it myself', '自己手动准备', '自分で準備する', '직접 준비하기'],
+  prepManualHint: ['環境開好、遊戲裝好後交給你操作(例如登入),好了按「存成快照」', 'The environment opens with the game installed; you operate it (e.g. sign in) and press Save snapshot', '环境开好、游戏装好后交给你操作(例如登录),好了按「存成快照」', '環境が起動しゲームがインストールされたら操作をお任せします(例:ログイン)。完了したら「スナップショットを保存」', '환경이 열리고 게임이 설치되면 직접 조작(예: 로그인)하고 "스냅샷 저장"을 누르세요'],
+  byAi: ['AI 準備', 'AI prepared', 'AI 准备', 'AI 準備', 'AI 준비'],
+  byManual: ['手動準備', 'Prepared by hand', '手动准备', '手動準備', '직접 준비'],
+  summary: ['AI 摘要', 'AI summary', 'AI 摘要', 'AI 要約', 'AI 요약'],
+  summaryPending: ['AI 摘要產生中,重新整理後會出現', 'AI summary is being written; refresh to see it', 'AI 摘要生成中,刷新后会出现', 'AI 要約を作成中です。再読み込みすると表示されます', 'AI 요약 작성 중입니다. 새로고침하면 표시됩니다'],
+  noShot: ['沒有截圖(這個功能上線前存的快照)', 'No screenshot (saved before this feature)', '没有截图(这个功能上线前存的快照)', 'スクリーンショットなし(この機能の前に保存)', '스크린샷 없음(이 기능 이전에 저장됨)'],
+  shotAlt: ['存成快照時的畫面', 'Screen when the snapshot was saved', '存成快照时的画面', 'スナップショット保存時の画面', '스냅샷 저장 시 화면'],
+} as const;
 
 /** GET /apps/{id}/snapshots/{snapId} 的內容摘要。各平台只有自己的欄位。 */
 interface SnapshotDetail {
@@ -91,8 +121,12 @@ export default function SnapshotsPanel({
   /** 使用中的版本(下一次測試預設測的那一版)。 */
   activeArtifactId?: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const pt = (k: keyof typeof PT) => pick5(PT[k], reportLang(locale));
+  const navigate = useNavigate();
   const supported = platform === 'android' || platform === 'windows' || platform === 'web';
+  /** 準備環境:到「測試任務」分頁,送出表單直接打開並選好模式。 */
+  const prepare = (mode: 'ai' | 'manual') => navigate(`/apps/${encodeURIComponent(appId)}?tab=tasks&prepare=${mode}`);
   const [items, setItems] = useState<SnapshotRecord[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,8 +219,22 @@ export default function SnapshotsPanel({
 
   return (
     <section className="ws__snaps ws__snaps--tab">
+      <div className={`ws__prep${items && items.length === 0 ? ' is-first' : ''}`}>
+        <h3 className="ws__prep-title">{pt('prepTitle')}</h3>
+        <p className="ws__muted">{pt('prepDesc')}</p>
+        <div className="ws__prep-actions">
+          <button type="button" className="ws__prep-btn" onClick={() => prepare('ai')}>
+            <strong>{pt('prepAi')}</strong>
+            <span>{pt('prepAiHint')}</span>
+          </button>
+          <button type="button" className="ws__prep-btn" onClick={() => prepare('manual')}>
+            <strong>{pt('prepManual')}</strong>
+            <span>{pt('prepManualHint')}</span>
+          </button>
+        </div>
+      </div>
+
       <p className="ws__muted">{t(DESC[platform as SnapPlatform])}</p>
-      <p className="ws__muted">{t('snap.howManual')}</p>
 
       {error && <p className="listpage__error" role="alert">{error}</p>}
 
@@ -210,11 +258,20 @@ export default function SnapshotsPanel({
                 const d = details[s.id];
                 const isEditing = editing === s.id;
                 return (
-                  <li key={s.id} className="ws__snap ws__snap--col">
+                  <li key={s.id} className="ws__snap ws__snap--col ws__snap--shot">
+                    {s.shotUrl ? (
+                      <a className="ws__snap-thumb" href={s.shotUrl} target="_blank" rel="noreferrer">
+                        <img src={s.shotUrl} alt={pt('shotAlt')} loading="lazy" />
+                      </a>
+                    ) : (
+                      <div className="ws__snap-thumb ws__snap-thumb--none">{pt('noShot')}</div>
+                    )}
+                    <div className="ws__snap-body">
                     <div className="ws__snap-row">
                       <div className="ws__snap-main">
                         <span className="ws__snap-build">{s.name}</span>
                         <span className={`ws__snap-kind ws__snap-kind--${s.kind}`}>{t(s.kind === 'manual' ? 'snap.kindManual' : 'snap.kindAuto')}</span>
+                        {s.preparedBy && <span className="ws__snap-kind">{pt(s.preparedBy === 'ai' ? 'byAi' : 'byManual')}</span>}
                         {s.platform !== 'web' && s.artifactVersion === activeArtifactId && <span className="ws__snap-badge">{t('snap.activeBadge')}</span>}
                       </div>
                       <div className="ws__snap-actions">
@@ -238,6 +295,11 @@ export default function SnapshotsPanel({
                         <span><b>{t('snap.createdBy')}</b> <a className="ws__snap-job" href={`#/tasks/${encodeURIComponent(s.jobId)}`}>{s.jobId}</a></span>
                       )}
                     </div>
+                    {s.summary ? (
+                      <p className="ws__snap-summary-ai"><b>{pt('summary')}</b> {s.summary}</p>
+                    ) : s.shotUrl ? (
+                      <p className="ws__muted ws__snap-summary-ai">{pt('summaryPending')}</p>
+                    ) : null}
                     {s.notes && !isEditing && <p className="ws__snap-notes">{s.notes}</p>}
                     {isEditing && (
                       <div className="ws__snap-edit">
@@ -278,6 +340,7 @@ export default function SnapshotsPanel({
                         )}
                       </div>
                     )}
+                    </div>
                   </li>
                 );
               })}
