@@ -12,3 +12,6 @@ export function circleSequence(
   laps?: number,
   opt?: { segs?: number; clockwise?: boolean; start?: number },
 ): Pt[];
+
+/** 標準按鍵名 → Android KeyEvent 鍵碼;不支援回 null。 */
+export function androidKeyCode(raw: unknown): number | null;

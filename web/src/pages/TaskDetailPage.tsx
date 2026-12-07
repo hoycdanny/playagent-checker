@@ -12,7 +12,7 @@ import { InfoIcon } from '../components/tasks/InfoIcon.tsx';
 import { LiveScreen } from '../components/tasks/LiveScreen.tsx';
 import { gestureBody, LivePlayer, REPLAY_START_CURSOR, type PickPoint } from '../components/tasks/LivePlayer.tsx';
 import { ClipPlayer } from '../components/tasks/ClipPlayer.tsx';
-import { getTakeover, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
+import { getTakeover, sendTakeoverAction, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
 import { TakeoverScriptSave } from '../components/tasks/TakeoverScriptSave.tsx';
 import { ManualSnapshotPanel } from '../components/tasks/ManualSnapshotPanel.tsx';
 import { StepSound } from '../components/tasks/StepSound.tsx';
@@ -401,7 +401,9 @@ export default function TaskDetailPage() {
     try { const v = localStorage.getItem('pa.detailOrient'); return v === 'portrait' || v === 'landscape' ? v : 'auto'; } catch { return 'auto'; }
   });
   useEffect(() => { try { localStorage.setItem('pa.detailOrient', orientPref); } catch { /* 無痕模式 */ } }, [orientPref]);
-  const appOrient = orientationAt(steps, cursorStep) ?? 'portrait';
+  // 步驟裡沒有畫面尺寸可判斷時(例如接管模式只有手動操作),Windows 與 Web 一律是橫向 ——
+  // 之前退回直向,1920×1080 的桌面被塞進窄窄的手機欄,畫面小到看不清。
+  const appOrient = orientationAt(steps, cursorStep) ?? (backend === 'windows' || backend === 'web' ? 'landscape' : 'portrait');
   const orient: Orientation = orientPref === 'auto' ? appOrient : orientPref;
   // 錄影是固定大小(App 轉向會加黑邊):用播放頭那一步的畫面比例把 App 畫面放大填滿。
   const appAspect = aspectAt(steps, cursorStep);
@@ -481,7 +483,7 @@ export default function TaskDetailPage() {
   );
 
   return (
-    <section className="listpage detail">
+    <section className={`listpage detail${jobId && snapshotPlan?.target?.on === 'request' ? ' detail--snapbar' : ''}`}>
       {/* 標題列(一行):返回 + 標題 + 狀態 + 步數 + 目前動作 + 任務資訊 + 報告 / 連線狀態 */}
       <header className="detail__head">
         <div className="detail__head-row">
@@ -573,7 +575,13 @@ export default function TaskDetailPage() {
       </header>
       {/* 手動建立快照:測試人員接管畫面操作(例如登入 Google)後按「存成快照」。放在標題下方,任何分頁都看得到。 */}
       {jobId && snapshotPlan?.target?.on === 'request' && (
-        <ManualSnapshotPanel jobId={jobId} plan={snapshotPlan} live={isLive} {...(backend ? { backend } : {})} />
+        <ManualSnapshotPanel
+          jobId={jobId}
+          plan={snapshotPlan}
+          live={isLive}
+          {...(backend ? { backend } : {})}
+          {...(boot?.at?.run ? { startedAt: boot.at.run } : {})}
+        />
       )}
 
       {/*
@@ -599,6 +607,7 @@ export default function TaskDetailPage() {
               {...(createdAt ? { createdAt } : {})}
               {...(updatedAt ? { updatedAt } : {})}
               {...(backend ? { backend } : {})}
+              {...(message ? { message } : {})}
             />
           )}
           {isLive && jobId && (liveFrameUrl || liveUrl || latestStep) ? (
@@ -616,6 +625,7 @@ export default function TaskDetailPage() {
               takeover={takeover}
               onTakeover={toggleTakeover}
               onTakeoverGesture={sendTakeoverPoint}
+              onTakeoverAction={async (a) => { if (jobId) await sendTakeoverAction(jobId, a); }}
               {...(audioLevels?.state ? { audioState: audioLevels.state } : {})}
             />
           ) : hasRecording && audioLevels ? (

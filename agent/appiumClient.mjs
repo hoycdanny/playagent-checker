@@ -9,7 +9,7 @@
  * 內建:tap 三層 fallback、presigned endpoint 過期自動重連、60s idle keep-alive。
  */
 import { attach, remote } from 'webdriverio';
-import { circleSequence, pathSequence } from './gestures.mjs';
+import { androidKeyCode, circleSequence, pathSequence } from './gestures.mjs';
 import { judgeTypedText } from './inputCheck.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -369,6 +369,17 @@ export class AppiumClient {
       case 'back':
         await this.#driver.execute('mobile: pressKey', { keycode: 4 });
         break;
+      case 'key': {
+        // 接管模式的按鍵(Enter / Tab / 退格 / 方向鍵…)。送給目前有焦點的元件。
+        const code = androidKeyCode(cmd.key);
+        if (code === null) throw new Error(`不支援的按鍵:${cmd.key}`);
+        const n = Math.max(1, Math.min(20, Math.round(Number(cmd.repeat) || 1)));
+        for (let i = 0; i < n; i++) {
+          await this.#driver.execute('mobile: pressKey', { keycode: code });
+          if (i < n - 1) await sleep(60);
+        }
+        break;
+      }
       case 'wait':
         await sleep((cmd.duration ?? 3) * 1000);
         break;

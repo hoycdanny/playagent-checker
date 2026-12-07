@@ -39,6 +39,8 @@ export interface TakeoverAction {
   repeat?: number;
   holdMs?: number;
   text?: string;
+  /** 機密文字(密碼):runner 用完就抹掉內容。 */
+  secret?: boolean;
   createdAt: string;
   createdBy?: string;
 }
@@ -128,7 +130,8 @@ export function validateTakeoverAction(body: unknown): Omit<TakeoverAction, 'id'
   if (kind === 'type') {
     const raw = b['text'];
     if (typeof raw !== 'string' || raw === '') throw new TakeoverValidationError('type 需要 text');
-    return { kind, text: raw.slice(0, 500) };
+    // secret:密碼欄輸入的。runner 讀到就把這一筆的內容抹掉,錄成測試案例時也不寫內容。
+    return { kind, text: raw.slice(0, 500), ...(b['secret'] === true ? { secret: true } : {}) };
   }
   return { kind }; // back
 }
@@ -165,6 +168,8 @@ export interface TakeoverScriptAction {
   key?: string;
   repeat?: number;
   text?: string;
+  /** 輸入了機密文字(內容沒有記錄)。 */
+  secret?: boolean;
   at?: string;
   ok?: boolean;
 }
@@ -207,6 +212,9 @@ export function takeoverScriptToYaml(script: TakeoverScript, name: string): stri
       lines.push(`  ${n++}. ${where}從 (${pct(a.point.x)}, ${pct(a.point.y)}) 拖曳到 (${pct(a.to.x)}, ${pct(a.to.y)})`);
     } else if (a.kind === 'key' && a.key) {
       lines.push(`  ${n++}. ${where}按下按鍵 ${a.key}${a.repeat && a.repeat > 1 ? ` ${a.repeat} 次` : ''}`);
+    } else if (a.kind === 'type' && a.secret) {
+      // 密碼沒有被記錄:提示改用 App 憑證的佔位符(真值只在送到裝置那一刻替換)。
+      lines.push(`  ${n++}. ${where}輸入密碼 \${password}(錄製時沒有記錄內容;請在 App 憑證設定 password)`);
     } else if (a.kind === 'type' && a.text) {
       lines.push(`  ${n++}. ${where}輸入「${esc(a.text)}」`);
     } else if (a.kind === 'back') {

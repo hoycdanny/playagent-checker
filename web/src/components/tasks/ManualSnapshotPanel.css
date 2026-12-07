@@ -1,51 +1,141 @@
-/* 任務頁:手動建立快照(ManualSnapshotPanel)。自帶樣式:任務頁不一定載入應用頁的 CSS。 */
+/* 任務頁:手動建立快照(ManualSnapshotPanel)。一條橫列,不佔即時畫面的高度。
+   自帶樣式:任務頁不一定載入應用頁的 CSS。 */
 .manualsnap {
-  margin: var(--space-3) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--brand);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 55%, var(--border));
+  border-radius: 12px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 10%, var(--surface)), var(--surface) 55%);
+  box-shadow: var(--shadow-sm);
+}
+.manualsnap__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.manualsnap__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
 }
 .manualsnap__title {
-  margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
 }
-.manualsnap__muted {
+.manualsnap__help {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 13px;
+  color: var(--text-tertiary);
+  cursor: help;
+}
+.manualsnap__help:focus-visible {
+  outline: 2px solid var(--brand);
+}
+.manualsnap__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.manualsnap__chip.is-on {
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+}
+.manualsnap__timer {
+  font-variant-numeric: tabular-nums;
+}
+.manualsnap__timer.is-warn {
+  border-color: var(--status-fail);
+  color: var(--status-fail);
+  font-weight: 700;
+}
+.manualsnap__form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 420px;
+  min-width: 0;
+  margin-left: auto;
+}
+.manualsnap__form input {
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.manualsnap__form input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+.manualsnap__name {
+  flex: 1 1 200px;
+}
+.manualsnap__notes {
+  flex: 1.4 1 220px;
+}
+.manualsnap__save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.manualsnap__save:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.manualsnap__save:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.manualsnap__status {
   margin: 0;
   font-size: 13px;
   color: var(--text-secondary);
 }
-.manualsnap__ok {
-  margin: 0;
+.manualsnap__status.is-ok {
   color: var(--brand);
   font-weight: 600;
 }
-.manualsnap__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-width: 560px;
-}
-.manualsnap__form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-}
-.manualsnap__form input,
-.manualsnap__form textarea {
-  font: inherit;
-  padding: var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-.manualsnap > .btn {
-  align-self: flex-start;
+.manualsnap__status.is-bad {
+  flex-basis: 100%;
+  color: var(--status-fail);
 }

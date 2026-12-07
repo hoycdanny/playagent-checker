@@ -28,7 +28,43 @@ const T = {
   takeoverHint: ['直接點或拖畫面就會立刻執行,不用再按送出。AI 在接管期間不會動作,也不計費。', 'Click or drag the screen and it runs immediately — no submit needed. The AI is paused and not billed while you drive.', '直接点或拖画面就会立刻运行,不用再按送出。AI 在接管期间不会动作,也不计费。', '画面をクリックまたはドラッグすると即座に実行されます。送信は不要です。操作中は AI が動作せず、課金もされません。', '화면을 클릭하거나 드래그하면 즉시 실행되며 전송할 필요가 없습니다. 직접 조작하는 동안 AI는 동작하지 않고 과금되지도 않습니다.'],
   takeoverBusy: ['執行中…', 'Running…', '运行中…', '実行中…', '실행 중…'],
   takeoverFail: ['送不出去,請再試一次', 'Could not send — try again', '送不出去,请再试一次', '送信できませんでした。もう一度お試しください', '전송하지 못했습니다. 다시 시도해 주세요'],
+  kbLabel: ['要輸入的文字', 'Text to type', '要输入的文字', '入力するテキスト', '입력할 텍스트'],
+  kbPlaceholder: ['先點畫面上的輸入框,再在這裡打字', 'Tap a field on the screen, then type here', '先点画面上的输入框,再在这里打字', '画面の入力欄をタップしてから、ここに入力', '화면의 입력란을 탭한 뒤 여기에 입력하세요'],
+  kbPlaceholderSecret: ['輸入密碼(送出後不留紀錄)', 'Type the password (not kept after sending)', '输入密码(发送后不留记录)', 'パスワードを入力(送信後は保存しません)', '비밀번호 입력(전송 후 기록하지 않음)'],
+  kbSecret: ['密碼', 'Password', '密码', 'パスワード', '비밀번호'],
+  kbSecretHint: ['標成密碼:文字送到裝置後立刻從儲存區抹掉,存成測試案例時寫成 ${password}', 'Marked as a password: erased from storage right after it reaches the device; saved cases use ${password}', '标成密码:文字送到设备后立刻从存储区抹掉,存成测试案例时写成 ${password}', 'パスワード扱い:デバイスに届いた直後に保存領域から消去し、テストケースでは ${password} と記録します', '비밀번호로 표시: 기기에 전달된 직후 저장소에서 지우고, 테스트 케이스에는 ${password}로 기록합니다'],
+  kbEnter: ['送出後按 Enter', 'Then press Enter', '发送后按 Enter', '送信後に Enter', '전송 후 Enter'],
+  kbSend: ['送出', 'Send', '发送', '送信', '보내기'],
+  kbKeys: ['按鍵', 'Keys', '按键', 'キー', '키'],
+  kbSent: ['已送出', 'Sent', '已发送', '送信しました', '전송함'],
+  keyEnter: ['Enter(確認)', 'Enter', 'Enter(确认)', 'Enter(決定)', 'Enter(확인)'],
+  keyTab: ['Tab(下一欄)', 'Tab (next field)', 'Tab(下一栏)', 'Tab(次の欄)', 'Tab(다음 칸)'],
+  keyBackspace: ['退格(刪一個字)', 'Backspace', '退格(删一个字)', 'バックスペース(1 文字削除)', '백스페이스(한 글자 삭제)'],
+  keyEscape: ['Esc(返回 / 關閉)', 'Esc', 'Esc(返回 / 关闭)', 'Esc(戻る / 閉じる)', 'Esc(뒤로 / 닫기)'],
+  keySpace: ['空白鍵', 'Space', '空格键', 'スペース', '스페이스'],
+  keyLeft: ['左', 'Left', '左', '左', '왼쪽'],
+  keyUp: ['上', 'Up', '上', '上', '위'],
+  keyDown: ['下', 'Down', '下', '下', '아래'],
+  keyRight: ['右', 'Right', '右', '右', '오른쪽'],
 } as const;
+
+/** 接管打字列的快捷鍵(id 是 runner 認得的標準按鍵名,見 agent/keyNames.mjs)。 */
+const QUICK_KEYS: Array<{ id: string; glyph: string; label: keyof typeof T }> = [
+  { id: 'enter', glyph: '⏎', label: 'keyEnter' },
+  { id: 'tab', glyph: '⇥', label: 'keyTab' },
+  { id: 'backspace', glyph: '⌫', label: 'keyBackspace' },
+  { id: 'escape', glyph: 'Esc', label: 'keyEscape' },
+  { id: 'space', glyph: '␣', label: 'keySpace' },
+  { id: 'left', glyph: '←', label: 'keyLeft' },
+  { id: 'up', glyph: '↑', label: 'keyUp' },
+  { id: 'down', glyph: '↓', label: 'keyDown' },
+  { id: 'right', glyph: '→', label: 'keyRight' },
+];
+
+/** 接管中送給裝置的鍵盤操作(打字 / 按鍵)。 */
+export type TakeoverKeyAction =
+  | { kind: 'type'; text: string; secret?: boolean }
+  | { kind: 'key'; key: string };
 const tx = (k: keyof typeof T, lang: RLang) => pick5(T[k], lang);
 
 /** 接管模式的圖示:一隻手(= 我自己來)。 */
@@ -38,6 +74,23 @@ function HandIcon() {
       <path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12" />
       <path d="M11 11.5V4.5a1.5 1.5 0 0 1 3 0V12" />
       <path d="M14 11.5v-1a1.5 1.5 0 0 1 3 0V16a5 5 0 0 1-5 5h-1a6 6 0 0 1-6-6v-2.5a1.5 1.5 0 0 1 3 0" />
+    </svg>
+  );
+}
+
+function KeyboardIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9" />
+    </svg>
+  );
+}
+
+function LockIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d={open ? 'M8 11V8a4 4 0 0 1 7.5-2' : 'M8 11V8a4 4 0 0 1 8 0v3'} />
     </svg>
   );
 }
@@ -94,6 +147,7 @@ export function LiveScreen({
   takeover,
   onTakeover,
   onTakeoverGesture,
+  onTakeoverAction,
   liveVideo = true,
 }: {
   jobId: string;
@@ -120,6 +174,8 @@ export function LiveScreen({
   onTakeover?: (enabled: boolean) => Promise<void>;
   /** 接管中的手勢:點了就直接送出執行(不用再按送出)。 */
   onTakeoverGesture?: (p: PickPoint) => Promise<void>;
+  /** 接管中的鍵盤操作(打字 / 按鍵);有給才顯示打字列。 */
+  onTakeoverAction?: (a: TakeoverKeyAction) => Promise<void>;
 }) {
   const [ps, setPs] = useState<LivePlayerState>({ playing: false });
   const [aspect, setAspect] = useState(9 / 20);
@@ -146,6 +202,41 @@ export function LiveScreen({
     setTkBusy((n) => n + 1);
     try { await onTakeoverGesture(p); } catch { setTkErr(true); } finally { setTkBusy((n) => Math.max(0, n - 1)); }
   }
+
+  // 打字列:在框裡打好一段字再送(不是逐鍵轉送 —— 每個鍵都走一趟 S3 + 輪詢,逐鍵會又慢又亂序)。
+  const [kbText, setKbText] = useState('');
+  const [kbSecret, setKbSecret] = useState(false);
+  const [kbEnter, setKbEnter] = useState(false);
+  const [kbSentAt, setKbSentAt] = useState(0);
+  const showKeyboard = isLive && takeoverOn && !!onTakeoverAction;
+
+  async function runTakeoverAction(a: TakeoverKeyAction) {
+    if (!onTakeoverAction) return false;
+    setTkErr(false);
+    setTkBusy((n) => n + 1);
+    try { await onTakeoverAction(a); return true; } catch { setTkErr(true); return false; } finally { setTkBusy((n) => Math.max(0, n - 1)); }
+  }
+  async function sendText() {
+    const text = kbText;
+    if (!text) return;
+    // 先清掉輸入框(密碼不留在畫面上);送失敗才放回去讓使用者重送。
+    setKbText('');
+    const ok = await runTakeoverAction({ kind: 'type', text, ...(kbSecret ? { secret: true } : {}) });
+    if (!ok) { setKbText(text); return; }
+    // 依序送:runner 依 id 順序執行,所以等打字那筆送出後才送 Enter。
+    if (kbEnter) await runTakeoverAction({ kind: 'key', key: 'enter' });
+    setKbSentAt(Date.now());
+  }
+  async function sendKey(key: string) {
+    if (await runTakeoverAction({ kind: 'key', key })) setKbSentAt(Date.now());
+  }
+  useEffect(() => {
+    if (!kbSentAt) return;
+    const t = setTimeout(() => setKbSentAt(0), 1800);
+    return () => clearTimeout(t);
+  }, [kbSentAt]);
+  // 離開接管就清掉還沒送的字(尤其是密碼)。
+  useEffect(() => { if (!showKeyboard) setKbText(''); }, [showKeyboard]);
 
   async function toggleTakeover() {
     if (!onTakeover || tkToggling) return;
@@ -234,6 +325,61 @@ export function LiveScreen({
           </div>
         )}
       </div>
+
+      {showKeyboard && (
+        <div className="livescreen__kb">
+          <form
+            className="livescreen__kb-row"
+            onSubmit={(e) => { e.preventDefault(); void sendText(); }}
+          >
+            <span className="livescreen__kb-ico"><KeyboardIcon /></span>
+            <input
+              className="livescreen__kb-input"
+              type={kbSecret ? 'password' : 'text'}
+              value={kbText}
+              onChange={(e) => setKbText(e.target.value)}
+              placeholder={tx(kbSecret ? 'kbPlaceholderSecret' : 'kbPlaceholder', lang)}
+              aria-label={tx('kbLabel', lang)}
+              maxLength={500}
+              autoComplete={kbSecret ? 'new-password' : 'off'}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className={`livescreen__kb-toggle ${kbSecret ? 'is-on' : ''}`}
+              onClick={() => setKbSecret((v) => !v)}
+              aria-pressed={kbSecret}
+              title={tx('kbSecretHint', lang)}
+            >
+              <LockIcon open={!kbSecret} /> {tx('kbSecret', lang)}
+            </button>
+            <label className="livescreen__kb-check">
+              <input type="checkbox" checked={kbEnter} onChange={(e) => setKbEnter(e.target.checked)} />
+              {tx('kbEnter', lang)}
+            </label>
+            <button type="submit" className="livescreen__kb-send" disabled={!kbText}>
+              {tx('kbSend', lang)}
+            </button>
+          </form>
+          <div className="livescreen__kb-keys" role="group" aria-label={tx('kbKeys', lang)}>
+            {QUICK_KEYS.map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                className="livescreen__kb-key"
+                onClick={() => void sendKey(k.id)}
+                title={tx(k.label, lang)}
+                aria-label={tx(k.label, lang)}
+              >
+                {k.glyph}
+              </button>
+            ))}
+            {kbSentAt > 0 && <span className="livescreen__kb-sent" role="status">✓ {tx('kbSent', lang)}</span>}
+          </div>
+        </div>
+      )}
 
       {isLive && (
         <div className="livescreen__bar">

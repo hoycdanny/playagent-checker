@@ -122,6 +122,16 @@ export function createTakeover({ s3, bucket, jobPrefix, cmds, log = () => {}, no
           const c = JSON.parse(await r.Body.transformToString());
           const act = normalizeAction(c, id);
           if (act) { out.push(act); stats.actions += 1; }
+          // 機密文字(密碼):讀進記憶體後立刻把 S3 上那一筆的內容抹掉,任務資料夾裡不留密碼。
+          if (act?.secret) {
+            const { text: _drop, ...rest } = c;
+            await s3.send(new cmds.PutObjectCommand({
+              Bucket: bucket,
+              Key: `${inputPrefix}${id}.json`,
+              Body: JSON.stringify({ ...rest, redacted: true }),
+              ContentType: 'application/json',
+            })).catch(() => {});
+          }
         } catch { /* 讀不到就跳過,不重試(不卡住迴圈) */ }
       }
       return out;
@@ -167,7 +177,7 @@ export function normalizeAction(c, id) {
   }
   if (kind === 'type') {
     const text = typeof c.text === 'string' ? c.text.slice(0, 500) : '';
-    return text ? { ...base, text } : null;
+    return text ? { ...base, text, ...(c.secret === true ? { secret: true } : {}) } : null;
   }
   return base; // back
 }

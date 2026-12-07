@@ -9,7 +9,7 @@
  *  - type 只送 ASCII 可安全輸入的字元;其他字元回報 unsupported。
  */
 import { execFile } from 'node:child_process';
-import { circleSequence, pathSequence } from './gestures.mjs';
+import { androidKeyCode, circleSequence, pathSequence } from './gestures.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SAFE_PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
@@ -172,6 +172,13 @@ export class AdbClient {
       }
       case 'back':
         return this.#input(['keyevent', 4]);
+      case 'key': {
+        const code = androidKeyCode(cmd.key);
+        if (code === null) throw new Error(`不支援的按鍵:${cmd.key}`);
+        const n = Math.max(1, Math.min(20, Math.round(Number(cmd.repeat) || 1)));
+        for (let i = 0; i < n; i++) await this.#input(['keyevent', code]);
+        return undefined;
+      }
       case 'wait':
         return sleep((Number(cmd.duration) || 3) * 1000);
       case 'launch':

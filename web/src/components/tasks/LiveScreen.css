@@ -335,3 +335,112 @@
   color: #b91c1c;
   font-size: 12px;
 }
+
+/* 接管中的打字列:先點畫面上的輸入框,再在這裡打字送出(帳號、密碼、聊天)。 */
+.livescreen__kb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, #b45309 45%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, #b45309 6%, var(--surface));
+}
+.livescreen__kb-row {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.livescreen__kb-ico {
+  display: inline-flex;
+  color: #b45309;
+}
+.livescreen__kb-input {
+  flex: 1 1 auto;
+  min-width: 80px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.livescreen__kb-input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.livescreen__kb-toggle,
+.livescreen__kb-send,
+.livescreen__kb-key {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.livescreen__kb-toggle { padding: 0 8px; }
+.livescreen__kb-toggle.is-on {
+  color: #fff;
+  border-color: #b45309;
+  background: #b45309;
+}
+.livescreen__kb-send {
+  padding: 0 14px;
+  border-color: transparent;
+  background: var(--brand-fill);
+  color: var(--brand-fill-text);
+  font-weight: 700;
+}
+.livescreen__kb-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.livescreen__kb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.livescreen__kb-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.livescreen__kb-key {
+  min-width: 30px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.livescreen__kb-key:hover,
+.livescreen__kb-toggle:hover:not(.is-on) {
+  color: var(--text-primary);
+  border-color: var(--border-strong, var(--border));
+}
+.livescreen__kb-key:focus-visible,
+.livescreen__kb-toggle:focus-visible,
+.livescreen__kb-send:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.livescreen__kb-sent {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--status-pass, #15803d);
+  white-space: nowrap;
+}

@@ -54,3 +54,23 @@ export function circleSequence(cx, cy, r, laps = 1, { segs = 12, clockwise = tru
   for (let k = 1; k <= segs * n; k++) out.push(at(start + (sign * 2 * Math.PI * k) / segs));
   return out;
 }
+
+/**
+ * 標準按鍵名(見 keyNames.mjs)→ Android KeyEvent 鍵碼。appiumClient / adbClient 共用。
+ * 放在這裡而不是 keyNames.mjs:Android 映像與 Device Farm 套件都已經帶 gestures.mjs,不帶 keyNames.mjs。
+ * 接管模式的「打字列」靠它送 Enter / Tab / 退格 / 方向鍵(帳號輸入完按 Tab 跳到密碼欄、按 Enter 登入)。
+ */
+const ANDROID_KEYCODES = {
+  enter: 66, tab: 61, backspace: 67, delete: 112, escape: 111, space: 62,
+  up: 19, down: 20, left: 21, right: 22, home: 122, end: 123, pageup: 92, pagedown: 93,
+  ...Object.fromEntries('abcdefghijklmnopqrstuvwxyz'.split('').map((c, i) => [c, 29 + i])),
+  ...Object.fromEntries('0123456789'.split('').map((d, i) => [d, 7 + i])),
+};
+const ANDROID_KEY_ALIAS = { arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', return: 'enter', esc: 'escape', del: 'delete', spacebar: 'space', pgup: 'pageup', pgdn: 'pagedown' };
+
+/** 任意寫法(Enter / ArrowUp / KeyA / Digit1)→ Android 鍵碼;不支援回 null。 */
+export function androidKeyCode(raw) {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/^key([a-z])$/, '$1').replace(/^digit([0-9])$/, '$1');
+  const code = ANDROID_KEYCODES[ANDROID_KEY_ALIAS[s] ?? s];
+  return Number.isInteger(code) ? code : null;
+}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiGet, apiPost } from '../api/client.ts';
 import { gestureBody, type PickPoint } from '../components/tasks/LivePlayer.tsx';
-import { getTakeover, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
+import { getTakeover, sendTakeoverAction, sendTakeoverGesture, setTakeover as setTakeoverApi } from '../api/takeover.ts';
 import { useJobStream } from '../api/useJobStream.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/messages.ts';
@@ -84,6 +84,7 @@ export default function LiveViewerPage() {
         takeover={takeover}
         onTakeover={async (next) => { const s = await setTakeoverApi(jobId, next); setTakeover(s.enabled); }}
         onTakeoverGesture={async (p) => { await sendTakeoverGesture(jobId, p); }}
+        onTakeoverAction={async (a) => { await sendTakeoverAction(jobId, a); }}
         {...(levels?.state ? { audioState: levels.state } : {})}
       />
       {!isLive && message && <p className="liveview__msg">{message}</p>}

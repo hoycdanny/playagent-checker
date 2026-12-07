@@ -1784,14 +1784,16 @@ async function main() {
 
     // 【學習 A】記進記憶地圖:同一個畫面下次卡住時,AI 會重用這一招。
     // 接管時沒有 VLM 畫面名,用「上一個已知畫面名 + pHash」認頁面(findMatch 會以 pHash 合併)。
-    if (ok && shot && MAGICK) {
+    // 打字:記憶只存原字串(${帳號} 佔位符原樣保留),密碼(secret)完全不記 —— deviceCmd.text 已換成真值。
+    const memCmd = deviceCmd?.action === 'type' ? (act.secret ? null : { ...deviceCmd, text: act.text }) : deviceCmd;
+    if (ok && shot && MAGICK && memCmd) {
       const ph = pHashHex(shot);
       const { pageId } = upsertPage(struct, { name: screenName, pHash: ph ?? '' });
-      if (pageId && deviceCmd) {
+      if (pageId) {
         recordSelfOp(struct, pageId, {
-          action: deviceCmd.action,
+          action: memCmd.action,
           target: `測試人員示範(${act.kind})`,
-          op: opFromCmd(deviceCmd, dw, dh),
+          op: opFromCmd(memCmd, dw, dh),
         });
         struct.lastUpdatedAt = new Date().toISOString();
         s3putBg(`${MEM_PREFIX}/structure.json`, JSON.stringify(struct), 'application/json');
@@ -1803,7 +1805,8 @@ async function main() {
       ...(act.point ? { point: act.point } : {}),
       ...(act.to ? { to: act.to, dragMs: act.dragMs } : {}),
       ...(act.key ? { key: act.key, repeat: act.repeat } : {}),
-      ...(act.text ? { text: act.text } : {}),
+      // 密碼類(secret)只記「輸入了機密文字」,不記內容 —— 這份序列會被轉成測試案例。
+      ...(act.text ? (act.secret ? { secret: true } : { text: act.text }) : {}),
       at: new Date(t0).toISOString(), ok,
     });
     await takeover.ack(act, {

@@ -55,7 +55,7 @@ export function sendTakeoverAction(
   jobId: string,
   action:
     | { kind: 'key'; key: string; repeat?: number; holdMs?: number }
-    | { kind: 'type'; text: string }
+    | { kind: 'type'; text: string; secret?: boolean }
     | { kind: 'back' },
 ): Promise<{ id: string }> {
   return apiPost<{ id: string }>(`/tasks/${encodeURIComponent(jobId)}/takeover/input`, action);

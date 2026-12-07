@@ -521,12 +521,14 @@ async function main() {
 
     // 【AI 學習 A】把這個手動操作記進記憶地圖:同一個畫面下次卡住時,AI 會重用這一招。
     // 沒有 VLM 就沒有畫面名,所以用「上一個已知畫面名 + pHash」認頁面(findMatch 會用 pHash 合併)。
-    if (ok && shot && MAGICK) {
+    // 打字:記憶只存原字串(${帳號} 佔位符原樣保留),密碼(secret)完全不記 —— deviceCmd.text 已換成真值。
+    const memCmd = deviceCmd?.action === 'type' ? (act.secret ? null : { ...deviceCmd, text: act.text }) : deviceCmd;
+    if (ok && shot && MAGICK && memCmd) {
       const ph = pHashHex(shot);
       const { pageId } = upsertPage(struct, { name: screenName, pHash: ph ?? '' });
-      if (pageId && deviceCmd) {
-        const op = opFromCmd({ ...deviceCmd, x: deviceCmd.x, y: deviceCmd.y }, w, h);
-        recordSelfOp(struct, pageId, { action: deviceCmd.action, target: `測試人員示範(${act.kind})`, op });
+      if (pageId) {
+        const op = opFromCmd(memCmd, w, h);
+        recordSelfOp(struct, pageId, { action: memCmd.action, target: `測試人員示範(${act.kind})`, op });
         struct.lastUpdatedAt = new Date().toISOString();
         await s3put(`${MEM_PREFIX}/structure.json`, JSON.stringify(struct), 'application/json').catch(() => {});
       }
@@ -540,8 +542,9 @@ async function main() {
       ...(act.point ? { point: act.point } : {}),
       ...(act.to ? { to: act.to, dragMs: act.dragMs } : {}),
       ...(act.key ? { key: act.key, repeat: act.repeat } : {}),
-      // 打字內容可能含憑證佔位符:存原字串(佔位符),絕不存替換後的真值。
-      ...(act.text ? { text: act.text } : {}),
+      // 打字內容可能含憑證佔位符:存原字串(佔位符),絕不存替換後的真值;
+      // 標成機密(密碼欄)的只記「輸入了機密文字」,不記內容。
+      ...(act.text ? (act.secret ? { secret: true } : { text: act.text }) : {}),
       at: new Date(t0).toISOString(),
       ok,
     });

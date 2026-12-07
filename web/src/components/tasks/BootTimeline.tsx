@@ -12,7 +12,7 @@ import { pick5, type L5 } from '../../i18n/locale5.ts';
  * 啟動中 → 顯示「啟動已 m:ss」與目前階段(閃動);開機成功 → 顯示「啟動耗時」與「已執行 m:ss」。
  * 計時在前端每秒更新,不依賴後端推送頻率。
  */
-type Stage = 'queue' | BootPhase;
+type Stage = 'queue' | 'host' | BootPhase;
 
 const STAGES: Array<{ id: Stage; icon: InfoIconName; name: L5; tip: L5 }> = [
   { id: 'queue', icon: 'cloud', name: ['排隊', 'Queue', '排队', 'キュー', '대기열'], tip: ['任務已送出,啟動執行容器', 'Run submitted, starting the runner container', '任务已送出,启动运行容器', 'タスクを送信しました。実行コンテナを起動中', '작업이 제출되었습니다. 실행 컨테이너 시작 중'] },
@@ -20,6 +20,7 @@ const STAGES: Array<{ id: Stage; icon: InfoIconName; name: L5; tip: L5 }> = [
   { id: 'upload', icon: 'upload', name: ['上傳', 'Upload', '上传', 'アップロード', '업로드'], tip: ['上傳安裝檔到 Device Farm(同版本會直接沿用)', 'Uploading to Device Farm (reused if unchanged)', '上传安装档到 Device Farm(同版本会直接沿用)', 'インストールファイルを Device Farm にアップロード(同じバージョンはそのまま再利用)', '설치 파일을 Device Farm에 업로드(같은 버전은 그대로 재사용)'] },
   { id: 'device', icon: 'phone', name: ['配置真機', 'Device', '配置真机', '実機を割り当て', '실제 기기 할당'], tip: ['Device Farm 分配實體手機、開機並安裝 App', 'Device Farm allocates, boots and installs the app', 'Device Farm 分配实体手机、开机并安装 App', 'Device Farm が実機を割り当て、起動して App をインストール', 'Device Farm이 실제 기기를 할당하고 부팅한 뒤 앱을 설치'] },
   { id: 'connect', icon: 'plug', name: ['連線', 'Connect', '连接', '接続', '연결'], tip: ['真機就緒,建立 Appium 遙控連線', 'Device ready, connecting Appium', '真机就绪,创建 Appium 遥控连接', '実機の準備完了。Appium のリモート接続を確立', '실제 기기 준비 완료. Appium 원격 연결 설정'] },
+  { id: 'host', icon: 'cpu', name: ['主機開機與安裝', 'Host boot & install', '主机开机与安装', 'ホスト起動とインストール', '호스트 부팅·설치'], tip: ['雲端主機開機、下載並安裝遊戲(或從快照還原)', 'The cloud host boots, then downloads and installs the game (or restores a snapshot)', '云端主机开机、下载并安装游戏(或从快照还原)', 'クラウドホストを起動し、ゲームをダウンロード・インストール(またはスナップショットから復元)', '클라우드 호스트가 부팅하고 게임을 내려받아 설치(또는 스냅샷 복원)'] },
   { id: 'run', icon: 'play', name: ['測試中', 'Testing', '测试中', 'テスト中', '테스트 중'], tip: ['AI 開始操作遊戲', 'The AI is playing', 'AI 开始操作游戏', 'AI がゲームの操作を開始', 'AI가 게임 조작을 시작'] },
 ];
 
@@ -40,7 +41,15 @@ const TERMINAL = new Set(['pass', 'fail', 'error', 'cancelled', 'budget_exceeded
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
 
-export function BootTimeline({ boot, createdAt, updatedAt, firstStepAt, state, backend, lang }: {
+/** 主機型後端的典型開機時間(提示使用者「還要等多久」,不是保證)。 */
+const HOST_ETA: Record<string, L5> = {
+  windows: ['Windows 主機通常 5~15 分鐘(EC2 主機約 10~15 分鐘;第一次安裝大型遊戲會更久)', 'Windows hosts usually take 5–15 minutes (EC2 about 10–15; a first install of a large game takes longer)', 'Windows 主机通常 5~15 分钟(EC2 主机约 10~15 分钟;第一次安装大型游戏会更久)', 'Windows ホストは通常 5〜15 分(EC2 は約 10〜15 分。大型ゲームの初回インストールはさらにかかります)', 'Windows 호스트는 보통 5~15분(EC2는 약 10~15분, 대형 게임 첫 설치는 더 걸림)'],
+  emulator: ['Android 容器通常 3~6 分鐘', 'The Android container usually takes 3–6 minutes', 'Android 容器通常 3~6 分钟', 'Android コンテナは通常 3〜6 分', 'Android 컨테이너는 보통 3~6분'],
+};
+
+export function BootTimeline({ boot, createdAt, updatedAt, firstStepAt, state, backend, lang, message }: {
+  /** 執行主機目前回報的進度訊息(status.json 的 message),例:「遊戲下載完成,安裝中」。 */
+  message?: string;
   boot?: BootProgress;
   createdAt?: string;
   updatedAt?: string;
@@ -84,16 +93,26 @@ export function BootTimeline({ boot, createdAt, updatedAt, firstStepAt, state, b
     connect: ms(boot?.at?.connect),
     run: ms(boot?.at?.run ?? firstStepAt),
   };
-  const isDeviceFarm = backend === 'devicefarm' || !!boot;
-  const stages = isDeviceFarm ? STAGES : STAGES.filter((s) => s.id === 'queue' || s.id === 'run');
+  // Windows / Android 容器:主機開機與安裝是最久的一段(5~15 分鐘)。原本只畫「排隊 → 測試中」,
+  // 任務一離開排隊就顯示「測試中」,使用者以為卡住了 —— 其實主機還在開機、下載、安裝。
+  const hostBackend = backend === 'windows' || backend === 'emulator';
+  if (hostBackend && state !== 'queued') stamp.host = start + 1;
+  // 沒帶 backend 的舊任務:有 boot 就照 Device Farm 的階段畫(原本的判斷)。
+  const isDeviceFarm = backend === 'devicefarm' || (!backend && !!boot);
+  const stages = isDeviceFarm
+    ? STAGES.filter((s) => s.id !== 'host')
+    : hostBackend
+      ? STAGES.filter((s) => s.id === 'queue' || s.id === 'host' || s.id === 'connect' || s.id === 'run')
+      : STAGES.filter((s) => s.id === 'queue' || s.id === 'run');
   // 目前階段:最後一個有時間戳的階段;還沒任何 runner 進度 → 排隊中。
   let current: Stage = 'queue';
   for (const s of stages) if (Number.isFinite(stamp[s.id])) current = s.id;
-  if (!isDeviceFarm && state !== 'queued' && !ended) current = 'run';
+  // Web 沒有開機階段可報:離開排隊就是測試中。
+  if (!isDeviceFarm && !hostBackend && state !== 'queued' && !ended) current = 'run';
   const curIdx = stages.findIndex((s) => s.id === current);
   const runStart = stamp.run;
   const booted = Number.isFinite(runStart);
-  const failedDuringBoot = ended && !booted && isDeviceFarm;
+  const failedDuringBoot = ended && !booted && (isDeviceFarm || hostBackend);
 
   // 每階段耗時 = 下一個有時間戳的階段開始(或現在/結束)− 本階段開始。
   const durOf = (i: number): number | undefined => {
@@ -190,6 +209,13 @@ export function BootTimeline({ boot, createdAt, updatedAt, firstStepAt, state, b
           );
         })}
       </ol>
+      {/* 主機回報的目前進度(開機、還原快照、下載、安裝…)+ 大約還要多久:開機那 5~15 分鐘不再只是一個轉圈 */}
+      {!ended && !booted && (message || (hostBackend && backend && HOST_ETA[backend])) && (
+        <div className="dboot__now" aria-live="polite">
+          {message && <p className="dboot__msg"><InfoIcon name="term" size={13} /> {message}</p>}
+          {hostBackend && backend && HOST_ETA[backend] && <p className="dboot__eta">{pick5(HOST_ETA[backend]!, lang)}</p>}
+        </div>
+      )}
     </div>
   );
 }

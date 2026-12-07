@@ -2551,7 +2551,10 @@ export async function handleRequest(
           const s3 = await deps.getTenantS3(tenant.tenantId);
           try {
             const action = validateTakeoverAction(req.body);
-            return json(202, await writeTakeoverAction(s3, deps.bucket, tenant.tenantId, jobId, action, tenant.email ?? undefined));
+            const doc = await writeTakeoverAction(s3, deps.bucket, tenant.tenantId, jobId, action, tenant.email ?? undefined);
+            // 密碼不回傳(回應可能被瀏覽器擴充套件 / 代理記錄);只回 id 與種類。
+            if (doc.secret) { const { text: _t, ...rest } = doc; return json(202, rest); }
+            return json(202, doc);
           } catch (err) {
             if (err instanceof TakeoverValidationError) return json(400, { error: err.message });
             throw err;
