@@ -493,9 +493,21 @@ if ($task) { $env:PA_TASK = $task }
 #>
 $vcs = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
 $gpuVc = $vcs | Where-Object { $_.Name -match 'NVIDIA|AMD|Radeon|Intel' } | Select-Object -First 1
-if (-not $gpuVc) { $gpuVc = $vcs | Where-Object { $_.Name -notmatch 'Basic Display|Basic Render|Remote Display|DCV|Virtual' } | Select-Object -First 1 }
-if (-not $gpuVc) { $gpuVc = $vcs | Select-Object -First 1 }
-$gpu = [string]$gpuVc.Name
+$gpu = if ($gpuVc) { [string]$gpuVc.Name } else { '' }
+if (-not $gpu) {
+  # 驅動沒載入時 NVIDIA 卡不會出現在 Win32_VideoController(只剩 Basic Display / AWS Indirect Display)。
+  # 實測 g5.xlarge:A10G 的 PnP 狀態 Error、問題碼 18。照實標出來,不要標成虛擬顯示卡的名字。
+  $nv = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\VEN_10DE*' } | Select-Object -First 1
+  if ($nv) {
+    $code = (Get-PnpDeviceProperty -InstanceId $nv.InstanceId -KeyName DEVPKEY_Device_ProblemCode -ErrorAction SilentlyContinue).Data
+    $gpu = "NVIDIA GPU(驅動未載入,問題碼 $code)"
+    Log "NVIDIA 顯示卡沒有載入驅動($($nv.FriendlyName),$($nv.InstanceId),問題碼 $code):這次沒有 GPU 加速,即時影片改用 CPU 擷取" 'W' 'host'
+  } else {
+    $gpuVc = $vcs | Where-Object { $_.Name -notmatch 'Basic Display|Basic Render|Remote Display|Indirect Display|DCV|Virtual' } | Select-Object -First 1
+    if (-not $gpuVc) { $gpuVc = $vcs | Select-Object -First 1 }
+    $gpu = [string]$gpuVc.Name
+  }
+}
 $env:PA_DEVICE_MODEL = "Windows Server 2022 · $gpu · $($scr.Width)x$($scr.Height)"
 Log "display $($scr.Width)x$($scr.Height) gpu=$gpu (顯示卡:$(@($vcs | ForEach-Object { $_.Name }) -join ' / '))"
 if (Test-Path "$root\im\magick.exe") { $env:PA_MAGICK = "$root\im\magick.exe" } else { Log 'ImageMagick 不在套件內:座標校正 / pHash 會停用' }

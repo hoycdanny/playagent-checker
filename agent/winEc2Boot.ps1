@@ -23,6 +23,28 @@ try {
 } catch { BLog "擴大 C: 失敗:$_" }
 BLog "C: 剩餘 $([math]::Round((Get-PSDrive C).Free / 1GB, 1)) GB"
 
+<#
+  NVIDIA 驅動綁定:映像是在某一種 GPU 上建的,換到別的機型(例:g5 的 A10G)時,Windows 不會自動把
+  映像裡已有的 GRID 驅動裝到新顯示卡上(事件記錄:「requires further installation」,問題碼 18),
+  結果整場沒有 GPU。實測 pnputil /add-driver ... /install 約 90 秒就裝好,不用重開機。
+  已經有驅動的(建映像那種機型)直接跳過。
+#>
+try {
+  $nv = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\VEN_10DE*' } | Select-Object -First 1
+  if ($nv) {
+    $inf = (Get-PnpDeviceProperty -InstanceId $nv.InstanceId -KeyName DEVPKEY_Device_DriverInfPath -ErrorAction SilentlyContinue).Data
+    if (-not $inf -or $nv.Status -ne 'OK') {
+      $pkgInf = Get-ChildItem 'C:\Windows\System32\DriverStore\FileRepository' -Filter 'nvgridsw*.inf' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($pkgInf) {
+        $t0 = Get-Date
+        $null = pnputil /add-driver "$($pkgInf.FullName)" /install
+        $nv = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\VEN_10DE*' } | Select-Object -First 1
+        BLog "NVIDIA 驅動綁定:$($nv.FriendlyName) $($nv.Status),耗時 $([int]((Get-Date) - $t0).TotalSeconds)s"
+      } else { BLog 'NVIDIA 顯示卡沒有驅動,映像裡也找不到 GRID 驅動套件' }
+    } else { BLog "NVIDIA 驅動已載入:$($nv.FriendlyName)" }
+  }
+} catch { BLog "NVIDIA 驅動綁定失敗:$_" }
+
 <# 虛擬顯示器解析度(Amazon DCV 的 console session);剛開機時 session 可能還沒好,重試。 #>
 $w = if ($env:PA_DISPLAY_W) { [int]$env:PA_DISPLAY_W } else { 1920 }
 $h = if ($env:PA_DISPLAY_H) { [int]$env:PA_DISPLAY_H } else { 1080 }
