@@ -320,6 +320,9 @@ export class WindowsClient {
         // holdMs:按住多久(平台遊戲往右走要按住方向鍵);repeat:連按幾次(選單往下移幾格)。
         const ms = Math.max(50, Math.min(5000, Number(cmd.holdMs) || 80));
         const times = Math.max(1, Math.min(20, Math.round(Number(cmd.repeat) || 1)));
+        // 按鍵送給「前景視窗」:前景不是遊戲(桌面、主控台、別的視窗)時鍵會送錯地方,
+        // 畫面毫無反應,AI 只能猜「是不是沒焦點」再去點標題列。先把遊戲拉到前景再按。
+        await this.#focusGameForKeys().catch(() => null);
         for (let k = 0; k < times; k++) {
           await this.#call('key', { vk, ms }, ms + 15_000);
           if (k < times - 1) await sleep(80);
@@ -338,6 +341,19 @@ export class WindowsClient {
       default:
         throw new Error(`不支援的動作: ${cmd.action}`);
     }
+  }
+
+  /** 前景不是我們追蹤的遊戲程序 → 把還活著的那個拉到前景(按鍵前用)。 */
+  async #focusGameForKeys() {
+    if (this.#appNames.size === 0) return;
+    const fg = await this.#foregroundName();
+    if (fg && this.#appNames.has(fg)) return;
+    // 陌生的非系統程序在前景 = 啟動器剛交棒給它(同 foregroundDecision 的 adopt):納入追蹤,不搶焦點。
+    if (isGameProc(fg)) { this.#appNames.add(fg); return; }
+    const alive = await this.#anyRunning();
+    if (!alive) return;
+    await this.#call('focus', { name: alive }).catch(() => false);
+    await sleep(150);
   }
 
   /** 目前前景的程序名稱(小寫);取不到或是系統視窗回空字串。 */

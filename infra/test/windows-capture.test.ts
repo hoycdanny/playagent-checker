@@ -73,8 +73,15 @@ describe('只上傳寫完的分段', () => {
 describe('擷取方式的退路鏈', () => {
   const cmds = wc.captureCommands('C:\\tmp\\cap', 30) as Array<{ label: string; args: string[] }>;
 
-  test('三條,由省 CPU 到相容性優先', () => {
-    expect(cmds.map((c) => c.label)).toEqual(['ddagrab+nvenc', 'ddagrab+x264', 'gdigrab+x264']);
+  test('由省 CPU 到相容性優先;預設介面卡不行時再指定第 2 張(EC2 DCV),最後才 GDI', () => {
+    expect(cmds.map((c) => c.label)).toEqual(['ddagrab+nvenc', 'ddagrab+x264', 'ddagrab@1+nvenc', 'ddagrab@1+x264', 'gdigrab+x264']);
+  });
+
+  test('指定介面卡的那兩條把 D3D11 裝置交給 ddagrab', () => {
+    for (const c of cmds.filter((x) => x.label.startsWith('ddagrab@'))) {
+      expect(c.args.join(' ')).toContain('-init_hw_device d3d11va=dda:1 -filter_hw_device dda');
+      expect(c.args.join(' ')).toContain('hwdownload,format=bgra');
+    }
   });
 
   test('每一條都是 2 秒分段 mp4,且時間戳歸零(前端一段一段獨立播)', () => {
@@ -110,7 +117,7 @@ describe('擷取方式的退路鏈', () => {
   });
 
   test('最後一條不碰 Desktop Duplication,只用 GDI', () => {
-    const gdi = cmds[2]!;
+    const gdi = cmds.at(-1)!;
     expect(gdi.args).toContain('gdigrab');
     expect(gdi.args.join(' ')).not.toContain('ddagrab');
   });

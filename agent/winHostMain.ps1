@@ -325,6 +325,7 @@ if (-not $restored) {
     if ($file -match '\.zip$') {
       Expand-Archive -Path $file -DestinationPath "$work\game" -Force
       Log "zip 解開完成,找到 $((GameExes).Count) 個 exe" 'I' 'install'
+      $kind = 'zip'; $installMethod = 'zip'
     } else {
       <#
         先真的跑安裝程式,解開只當退路。
@@ -339,8 +340,8 @@ if (-not $restored) {
       $installStart = (Get-Date).AddSeconds(-5)
       $installed = $false
       foreach ($att in @(SilentAttempts $kind $file)) {
-        if (RunInstallerUntilInstalled $att $installStart) { $installed = $true; break }
-        if (Installed $installStart) { $installed = $true; break }
+        if (RunInstallerUntilInstalled $att $installStart) { $installed = $true; $installMethod = $att.label; break }
+        if (Installed $installStart) { $installed = $true; $installMethod = $att.label; break }
       }
       if (-not $installed -and $kind -eq 'inno') {
         # 退路:直接解開(innoextract 認得的舊版 Inno 才有用;新版會直接失敗,不影響後面的 AI 安裝)。
@@ -348,6 +349,7 @@ if (-not $restored) {
         & "$root\innoextract.exe" --silent --extract --output-dir "$work\game" $file 2>&1 | Out-String | Set-Variable ieOut
         Log "靜默安裝沒有裝出東西,試 innoextract 解開:耗時 $([int]((Get-Date) - $t0).TotalSeconds)s,解出 $((GameExes).Count) 個 exe $($ieOut -replace '\s+', ' ')" 'W' 'install'
         $installed = (GameExes).Count -gt 0
+        if ($installed) { $installMethod = 'innoextract' }
       }
       if (-not $installed) {
         <#
@@ -357,6 +359,7 @@ if (-not $restored) {
           裝好之後 runner(windowsClient)會從安裝程式新建的捷徑開遊戲。
         #>
         $interactive = $true
+        $installMethod = 'ai-wizard'
         $game = Get-Item $file
         $launchArgs = ''
         $env:PA_INSTALLER = $file
@@ -440,6 +443,31 @@ if (-not $restored) {
 }
 if (-not $game) { Fail '安裝後找不到遊戲執行檔' }
 Log "game exe=$($game.FullName) args=$launchArgs restored=$restored interactive=$interactive"
+<#
+  記下「這個安裝檔在主機上實際怎麼裝、開的是哪個 exe」,寫在版本自己的資料夾(artifacts/<id>/host-info.json)。
+  版本頁的「安裝檔資訊」讀它:使用者才看得到安裝檔類型、用了哪種靜默參數、最後啟動的是哪個執行檔。
+  快照還原的那次沒有安裝,不覆寫。寫不進去不影響測試。
+#>
+if (-not $restored -and $env:PA_ARTIFACT_KEY -match '^tenants/[A-Za-z0-9_-]+/artifacts/[A-Za-z0-9_-]+/$') {
+  try {
+    $exeList = @(GameExes)
+    $gameRel = if ($game.FullName.StartsWith("$work\game\", [StringComparison]::OrdinalIgnoreCase)) { $game.FullName.Substring("$work\game\".Length) } else { $game.FullName }
+    $hi = [ordered]@{
+      jobId = $env:PA_JOB; at = (Get-Date).ToUniversalTime().ToString('o')
+      installerKind = $(if ($kind) { [string]$kind } else { 'unknown' })
+      method = $(if ($installMethod) { [string]$installMethod } else { '' })
+      interactive = [bool]$interactive
+      gameExe = $(if ($interactive) { '' } else { $gameRel })
+      gameArgs = $(if ($interactive) { '' } else { [string]$launchArgs })
+      exeCount = $exeList.Count
+      exes = @($exeList | Sort-Object Length -Descending | Select-Object -First 12 | ForEach-Object {
+        $rel = if ($_.FullName.StartsWith("$work\game\", [StringComparison]::OrdinalIgnoreCase)) { $_.FullName.Substring("$work\game\".Length) } else { $_.FullName }
+        [ordered]@{ path = $rel; bytes = $_.Length; version = [string]$_.VersionInfo.FileVersion; product = [string]$_.VersionInfo.ProductName }
+      })
+    } | ConvertTo-Json -Depth 4 -Compress
+    Write-S3Object -BucketName $env:PA_BUCKET -Key "$($env:PA_ARTIFACT_KEY)host-info.json" -Content $hi -ContentType 'application/json' -Region $region
+  } catch { Log "寫安裝資訊失敗(不影響測試):$_" 'W' 'install' }
+}
 $installedOut = "$work\installed-game.json"
 if (-not $interactive -and -not $restored -and $task) {
   # 安裝已經由主機自動完成:案例若寫「找到並執行安裝檔」,AI 會去桌面找一個已經不存在的安裝檔。
@@ -459,9 +487,17 @@ $env:PA_PLATFORM = 'windows'
 $env:PA_PKG = $game.FullName
 $env:PA_PKG_ARGS = $launchArgs
 if ($task) { $env:PA_TASK = $task }
-$gpu = (Get-CimInstance Win32_VideoController | Select-Object -First 1).Name
+<#
+  顯示卡名稱:EC2 GPU 主機有兩張(Microsoft Basic Display Adapter + NVIDIA),取第一張會標成
+  「Basic Display Adapter」,報告上的裝置型號就錯了。優先取 NVIDIA / AMD / Intel 的那張。
+#>
+$vcs = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
+$gpuVc = $vcs | Where-Object { $_.Name -match 'NVIDIA|AMD|Radeon|Intel' } | Select-Object -First 1
+if (-not $gpuVc) { $gpuVc = $vcs | Where-Object { $_.Name -notmatch 'Basic Display|Basic Render|Remote Display|DCV|Virtual' } | Select-Object -First 1 }
+if (-not $gpuVc) { $gpuVc = $vcs | Select-Object -First 1 }
+$gpu = [string]$gpuVc.Name
 $env:PA_DEVICE_MODEL = "Windows Server 2022 · $gpu · $($scr.Width)x$($scr.Height)"
-Log "display $($scr.Width)x$($scr.Height) gpu=$gpu"
+Log "display $($scr.Width)x$($scr.Height) gpu=$gpu (顯示卡:$(@($vcs | ForEach-Object { $_.Name }) -join ' / '))"
 if (Test-Path "$root\im\magick.exe") { $env:PA_MAGICK = "$root\im\magick.exe" } else { Log 'ImageMagick 不在套件內:座標校正 / pHash 會停用' }
 # ffmpeg:即時影片(ddagrab + NVENC 擷取桌面,2 秒一段)。缺少就只有 2fps 截圖串流。
 if (Test-Path "$root\ff\ffmpeg.exe") { $env:PA_FFMPEG = "$root\ff\ffmpeg.exe" } else { Log 'ffmpeg 不在套件內:即時影片會停用,只有截圖串流' }

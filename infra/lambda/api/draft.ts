@@ -66,6 +66,31 @@ export interface DraftOptions {
   acceptance?: DraftAcceptanceItem[];
   /** 可收合的 Markdown 備註;逐字附加為 note 區塊。 */
   note?: string;
+  /** 被測應用(名稱 / 平台 / 類型 / 版本):PC 與網頁遊戲據此寫出按鍵對應。 */
+  app?: { name: string; platform: string; genre?: string; version?: string };
+}
+
+/** 鍵盤可用按鍵(與 controlSchemes.KEY_IDS 一致;草擬時只能用這些名稱)。 */
+const DRAFT_KEY_NAMES = 'up, down, left, right, enter, space, escape, tab, shift, ctrl, alt, backspace, delete, home, end, pageup, pagedown, a~z, 0~9';
+
+/**
+ * PC / 網頁遊戲的操作說明規則。AI 代理只能送 keys: 列出的鍵,並依「用途」挑鍵,
+ * 所以 keys: 要照這款遊戲的官方操作說明(預設鍵位)寫,而且用途要寫到 AI 看得懂怎麼按:
+ * 要按住多久、哪個畫面用哪個鍵、哪個鍵會造成反效果。
+ */
+export function controlsRule(app: DraftOptions['app']): string {
+  if (!app || (app.platform !== 'windows' && app.platform !== 'web')) return '';
+  return `
+- 被測應用是${app.platform === 'windows' ? ' Windows PC ' : '網頁'}遊戲「${app.name}」${app.version ? `(版本 ${app.version})` : ''}${app.genre ? `,類型 ${app.genre}` : ''}。AI 代理用鍵盤與滑鼠操作,而且只能按你在 keys: 列出的鍵。
+- 一定要輸出頂層 controls: 與 keys:,格式:
+  controls: [keyboard, mouse]   (只用鍵盤就寫 [keyboard])
+  keys:
+    - right: 往右走(按住 1~3 秒,遊戲是逐幀讀按鍵,按一下只會動一點點)
+    - space: 跳躍(按住較久跳較高)
+- keys: 依這款遊戲官方說明 / 預設鍵位寫,只寫你確定的鍵;不確定這款遊戲的鍵位時,寫這類遊戲最常見的預設鍵,並在用途結尾加「(未確認)」。
+- 鍵名只能用:${DRAFT_KEY_NAMES}。每個鍵一行,用途 60 字以內、不換行。
+- 用途要寫出 AI 需要知道的事:要按住多久、在哪個畫面用(選單 / 遊戲中 / 對話)、會造成反效果的鍵(例如「Esc 在過場動畫會退出關卡,不要按」)。
+- task 裡也要用一兩句說明怎麼操作(例如「遊戲中按住 right 往右走、按 space 跳躍」),以及已知會卡住的地方(例如過場動畫要等它播完)。`;
 }
 
 /** 單行純量:安全就直接寫,否則用 JSON 雙引號字串(合法 YAML)。 */
@@ -166,6 +191,14 @@ export async function draftCaseYaml(
   } else {
     system = SYSTEM_PROMPT;
     userContent = `被測應用 id: ${appId}\n自然語言測試描述:\n${description}`;
+  }
+
+  // PC / 網頁遊戲:要求寫出按鍵對應(依遊戲官方說明)。
+  const ctlRule = controlsRule(opts?.app);
+  if (ctlRule) {
+    system = `${system}${ctlRule}`;
+    // 結構化流程原本只允許四個頂層鍵;controls / keys 也是要輸出的。
+    if (structured) system = system.replace('只輸出這些頂層鍵: name(案例名), app(被測應用 id), task(給 AI 代理的執行指示), assertions(成功條件清單)。', '只輸出這些頂層鍵: name(案例名), app(被測應用 id), task(給 AI 代理的執行指示), assertions(成功條件清單), controls, keys。');
   }
 
   // 前端傳回的已是 /models 清單上的最終可呼叫 id(含必要前綴);未指定則用預設。

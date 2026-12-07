@@ -15,6 +15,7 @@ import {
 } from './timeline.ts';
 import { InfoIcon } from './InfoIcon.tsx';
 import { DECIDER_ICON } from './eventIcons.ts';
+import { keyCap, keyInputText, type KeyInput } from './keyInput.ts';
 import { pick5 } from '../../i18n/locale5.ts';
 import './TaskTimeline.css';
 
@@ -31,6 +32,9 @@ const T = {
   laneRec: ['錄影 / 聲音', 'Video / sound', '录像 / 声音', '録画 / 音声', '녹화 / 소리'],
   laneMarks: ['觸發', 'Triggers', '触发', 'トリガー', '트리거'],
   laneSteps: ['步驟', 'Steps', '步骤', 'ステップ', '단계'],
+  laneKeys: ['鍵盤', 'Keyboard', '键盘', 'キーボード', '키보드'],
+  keyHold: ['按住 {s} 秒', 'held {s} s', '按住 {s} 秒', '{s} 秒長押し', '{s}초 누름'],
+  keyRepeat: ['連按 {n} 次', 'pressed {n}×', '连按 {n} 次', '{n} 回連打', '{n}회 연타'],
   legend: ['決策 Agent · 視覺 Agent · 照記憶直接做 · 測試人員 · 記憶打到 · 腳本換項', 'Decision agent · Vision agent · Replayed from memory · Tester · Memory hit · Script item', '决策 Agent · 视觉 Agent · 照记忆直接做 · 测试人员 · 记忆打到 · 脚本换项', '判断エージェント · ビジョンエージェント · メモリからそのまま実行 · テスター · メモリ一致 · スクリプト項目', '판단 에이전트 · 비전 에이전트 · 기억대로 바로 실행 · 테스터 · 기억 적중 · 스크립트 항목'],
   lgAgent: ['決策 Agent', 'Decision agent', '决策 Agent', '判断エージェント', '판단 에이전트'],
   lgVision: ['視覺', 'Vision', '视觉', 'ビジョン', '비전'],
@@ -225,8 +229,12 @@ export function TaskTimeline({
   };
 
   const step = stepAt(tl, at);
+  // 有鍵盤步才顯示「鍵盤」軌道(手機遊戲沒有)。
+  const hasKeys = useMemo(() => tl.steps.some((s) => s.keyIn), [tl.steps]);
+  const keyTip = (k: KeyInput) =>
+    `⌨ ${keyCap(k.key)}${k.repeat ? ` · ${tx('keyRepeat', lang, { n: k.repeat })}` : ''}${k.holdMs ? ` · ${tx('keyHold', lang, { s: (k.holdMs / 1000).toFixed(1) })}` : ''}`;
   const stepTip = (s: TlStep) =>
-    `#${s.index} ${s.screen ?? ''} · ${s.action ?? ''}${s.target ? ` ${s.target}` : ''} · ${fmtClock(s.t - tl.origin)} · ${byText(s.decidedBy, lang)}`
+    `#${s.index} ${s.screen ?? ''} · ${s.keyIn ? keyTip(s.keyIn) : `${s.action ?? ''}${s.target ? ` ${s.target}` : ''}`} · ${fmtClock(s.t - tl.origin)} · ${byText(s.decidedBy, lang)}`
     + `${s.memHit ? ` · ${tx('memHit', lang)}` : ''}${s.script ? ` · ${tx('scriptAt', lang, { s: s.script })}` : ''}`;
   // 觸發標記:誰觸發、記憶有沒有打到、腳本換項;太密的略過(腳本換項 / 記憶打到優先保留)。
   const marks = useMemo(() => {
@@ -301,6 +309,7 @@ export function TaskTimeline({
           <span className="ttl__label">{tx('laneRec', lang)}</span>
           <span className="ttl__label ttl__label--marks">{tx('laneMarks', lang)}</span>
           <span className="ttl__label ttl__label--steps">{tx('laneSteps', lang)}</span>
+          {hasKeys && <span className="ttl__label ttl__label--keys">{tx('laneKeys', lang)}</span>}
           <span className="ttl__label ttl__label--ai">{tx('laneAi', lang)}</span>
           <span className="ttl__label ttl__label--log">{tx('laneLog', lang)}</span>
         </div>
@@ -378,6 +387,27 @@ export function TaskTimeline({
               );
             })}
           </div>
+
+          {/* 鍵盤:每個按鍵步畫一個鍵帽,寬度 = 按住多久(一般按一下畫最小寬度) */}
+          {hasKeys && (
+            <div className="ttl__lane ttl__lane--keys">
+              {visSteps.filter((s) => s.keyIn).map((s) => {
+                const k = s.keyIn!;
+                const left = Math.max(0, x(s.t));
+                const w = k.holdMs ? (k.holdMs / span) * 100 : 0;
+                return (
+                  <span
+                    key={s.index}
+                    className={`ttl__key${step?.index === s.index ? ' is-on' : ''}`}
+                    style={{ left: `${left}%`, minWidth: `${Math.max(0, w)}%` }}
+                    title={`#${s.index} ${keyTip(k)}`}
+                  >
+                    {keyInputText(k)}
+                  </span>
+                );
+              })}
+            </div>
+          )}
 
           <div className="ttl__lane ttl__lane--ai">
             {visTraces.map((tr) => (

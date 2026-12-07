@@ -8,6 +8,7 @@
  */
 import type { AudioLevels } from './audioLevels.ts';
 import { alignLogcat, type LogLine } from './logcat.ts';
+import { keyInputOf, type KeyInput } from './keyInput.ts';
 
 export { alignLogcat };
 
@@ -28,6 +29,8 @@ export interface TlStep {
   script?: string;
   thinking?: string;
   thumb?: string;
+  /** 鍵盤步:按了哪個鍵(連按次數、按住多久)。 */
+  keyIn?: KeyInput;
 }
 export interface TlChunk { name: string; t: number; end: number; url?: string; rms: number[] }
 export interface TlTrace { seat: string; index: number; start: number; end: number; ok: boolean; modelId?: string }
@@ -127,7 +130,9 @@ export function buildTimeline({
     const memHit = by === 'reflex' || mem?.screen === 'known' || mem?.arrival?.result === 'followed' || Boolean(mem?.plan);
     const plan = s.plan as { scriptStep?: unknown; scriptTotal?: unknown } | undefined;
     const script = typeof plan?.scriptStep === 'number' && typeof plan.scriptTotal === 'number' ? `${plan.scriptStep}/${plan.scriptTotal}` : undefined;
+    const keyIn = keyInputOf(s);
     return {
+      ...(keyIn ? { keyIn } : {}),
       index: s.index,
       t,
       end: Math.max(end, t + 1),

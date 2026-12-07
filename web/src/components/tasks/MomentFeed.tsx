@@ -4,6 +4,7 @@ import { SILENT_DB } from './audioLevels.ts';
 import { DECIDER_ICON, KIND_ICON, SEAT_ICON, eventHue, eventIcon } from './eventIcons.ts';
 import { DEFAULT_FILTER, FEED_KINDS, applyFilter, feedCounts, type FeedEvent, type FeedFilter, type FeedKind } from './feed.ts';
 import { InfoIcon } from './InfoIcon.tsx';
+import { keyInputText } from './keyInput.ts';
 import { memoryChips, type StepMemory } from './memoryUsage.ts';
 import { fmtClock, lastAtOrBefore, levelAt, stepAt, tracesAt, type Timeline } from './timeline.ts';
 import { listSep, pick5, quote } from '../../i18n/locale5.ts';
@@ -231,7 +232,9 @@ export function MomentFeed({ tl, steps, events, cursor, onSeek, lang }: {
                   <InfoIcon name={DECIDER_ICON[byKey] ?? 'compass'} size={14} />
                 </span>
                 <b className="mfeed__now-step">#{step.index} {step.screen ?? ''}</b>
-                {(step.action || step.target) && (
+                {step.keyIn ? (
+                  <kbd className="mfeed__key" title={step.target ?? ''}>⌨ {keyInputText(step.keyIn)}</kbd>
+                ) : (step.action || step.target) && (
                   <span className="mfeed__now-act">{step.action ?? ''}{step.target ? quote(step.target, lang) : ''}</span>
                 )}
                 {typeof plan?.scriptStep === 'number' && typeof plan.scriptTotal === 'number' && (

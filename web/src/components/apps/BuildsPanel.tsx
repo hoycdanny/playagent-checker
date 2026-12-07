@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { apiDelete, apiPost } from '../../api/client.ts';
+import { apiDelete, apiPost, apiPut } from '../../api/client.ts';
 import { useI18n } from '../../i18n/I18nProvider.tsx';
-import { fill } from '../../i18n/locale5.ts';
+import { fill, pick5 } from '../../i18n/locale5.ts';
 import { tStatic } from '../../i18n/tStatic.ts';
 import { outcomeOf, type VerdictInfo } from '../outcome.ts';
+import { reportLang, type RLang } from '../report/reportText.ts';
+import { BuildInfo } from './BuildInfo.tsx';
 
 export interface AppBuild {
   artifactId: string;
@@ -12,7 +14,23 @@ export interface AppBuild {
   uploadedAt: string;
   notes?: string;
   uploadedBy?: string;
+  /** 上傳時的原始檔名。 */
+  fileName?: string;
+  /** 舊資料補出來、還沒有標籤的版本。 */
+  unlabeled?: boolean;
 }
+
+const BT = {
+  edit: ['編輯', 'Edit', '编辑', '編集', '편집'],
+  save: ['儲存', 'Save', '保存', '保存', '저장'],
+  cancel: ['取消', 'Cancel', '取消', 'キャンセル', '취소'],
+  info: ['安裝檔資訊', 'Installer details', '安装档信息', 'インストーラー情報', '설치 파일 정보'],
+  hide: ['收起', 'Hide', '收起', '閉じる', '접기'],
+  labelEmpty: ['版本標籤不可空白', 'The label cannot be empty', '版本标签不可空白', 'ラベルは空にできません', '라벨은 비워 둘 수 없습니다'],
+  uploadedBy: ['上傳者 {u}', 'uploaded by {u}', '上传者 {u}', 'アップロード:{u}', '업로드: {u}'],
+  unlabeled: ['這一版還沒有標籤:按「編輯」填上版本號,或展開「安裝檔資訊」看檔案裡的版本。', 'This build has no label yet: click Edit to name it, or open Installer details to see the version inside the file.', '这一版还没有标签:按“编辑”填上版本号,或展开“安装档信息”看文件里的版本。', 'このバージョンにはラベルがありません。「編集」でバージョン番号を入力するか、「インストーラー情報」でファイル内のバージョンを確認してください。', '이 버전에는 라벨이 없습니다. "편집"으로 버전 번호를 입력하거나 "설치 파일 정보"에서 파일 안의 버전을 확인하세요.'],
+} as const;
+const bt = (k: keyof typeof BT, lang: RLang) => pick5(BT[k], lang);
 
 interface TaskLike {
   state: string;
@@ -61,8 +79,13 @@ export default function BuildsPanel({
   tasks: TaskLike[];
   onChanged: (nextApp: unknown) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const lang = reportLang(locale);
   const fileRef = useRef<HTMLInputElement>(null);
+  // 正在編輯的版本(標籤 / 備註)與展開「安裝檔資訊」的版本。
+  const [editing, setEditing] = useState<{ id: string; label: string; notes: string } | null>(null);
+  const [infoOpen, setInfoOpen] = useState<Set<string>>(new Set());
+  const showInfo = platform === 'windows';
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -100,6 +123,7 @@ export default function BuildsPanel({
         artifactId: target.artifactId,
         label: label.trim() || file.name,
         kind,
+        fileName: file.name,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       });
       setLabel('');
@@ -120,6 +144,24 @@ export default function BuildsPanel({
     setBusy(true);
     try {
       const next = await apiPost(`/apps/${encodeURIComponent(appId)}/builds/${encodeURIComponent(artifactId)}/activate`, {});
+      onChanged(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSaveEdit(id: string, patch: { label: string; notes?: string }) {
+    if (!patch.label.trim()) { setError(bt('labelEmpty', lang)); return; }
+    setError(null);
+    setBusy(true);
+    try {
+      const next = await apiPut(`/apps/${encodeURIComponent(appId)}/builds/${encodeURIComponent(id)}`, {
+        label: patch.label.trim(),
+        ...(patch.notes !== undefined ? { notes: patch.notes.trim() } : {}),
+      });
+      setEditing(null);
       onChanged(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -186,14 +228,52 @@ export default function BuildsPanel({
             const s = statsByBuild.get(b.artifactId);
             const rate = s && s.decided > 0 ? Math.round((s.passed / s.decided) * 100) : null;
             const active = b.artifactId === activeArtifactId;
+            const ed = editing?.id === b.artifactId ? editing : null;
+            const open = infoOpen.has(b.artifactId);
+            const toggleInfo = () => setInfoOpen((cur) => {
+              const n = new Set(cur);
+              if (n.has(b.artifactId)) n.delete(b.artifactId); else n.add(b.artifactId);
+              return n;
+            });
             return (
               <li key={b.artifactId} className={`ws__build${active ? ' ws__build--active' : ''}`}>
+                {ed ? (
+                  <form
+                    className="ws__build-edit"
+                    onSubmit={(e) => { e.preventDefault(); void onSaveEdit(b.artifactId, { label: ed.label, notes: ed.notes }); }}
+                  >
+                    <label className="ws__field">
+                      <span className="ws__label">{t('workspace.buildLabel')}</span>
+                      <input
+                        value={ed.label}
+                        maxLength={64}
+                        placeholder={t('workspace.buildLabelHint')}
+                        autoFocus
+                        onChange={(e) => setEditing({ ...ed, label: e.target.value })}
+                      />
+                    </label>
+                    <label className="ws__field">
+                      <span className="ws__label">{t('workspace.buildNotes')}</span>
+                      <input value={ed.notes} maxLength={500} onChange={(e) => setEditing({ ...ed, notes: e.target.value })} />
+                    </label>
+                    <button type="submit" className="ws__primary" disabled={busy}>{bt('save', lang)}</button>
+                    <button type="button" className="ws__secondary" disabled={busy} onClick={() => setEditing(null)}>{bt('cancel', lang)}</button>
+                  </form>
+                ) : (
                 <div className="ws__build-main">
                   <span className="ws__build-label">{b.label}</span>
                   {active && <span className="ws__build-badge">{t('workspace.buildActive')}</span>}
                   <span className="ws__build-kind">{b.kind.toUpperCase()}</span>
                   {b.notes && <span className="ws__muted">{b.notes}</span>}
+                  {(b.fileName || b.uploadedBy) && (
+                    <span className="ws__build-meta">
+                      {b.fileName && <code>{b.fileName}</code>}
+                      {b.uploadedBy && <span className="ws__muted">{bt('uploadedBy', lang).replace('{u}', b.uploadedBy)}</span>}
+                    </span>
+                  )}
+                  {b.unlabeled && <span className="ws__build-hint">{bt('unlabeled', lang)}</span>}
                 </div>
+                )}
                 <div className="ws__build-stats">
                   <span className="ws__muted">
                     {t('workspace.buildRuns').replace('{n}', String(s?.runs ?? 0))}
@@ -210,6 +290,21 @@ export default function BuildsPanel({
                   )}
                 </div>
                 <div className="ws__build-actions">
+                  {showInfo && (
+                    <button type="button" className="ws__secondary" aria-expanded={open} onClick={toggleInfo}>
+                      {open ? bt('hide', lang) : bt('info', lang)}
+                    </button>
+                  )}
+                  {!ed && (
+                    <button
+                      type="button"
+                      className="ws__secondary"
+                      disabled={busy}
+                      onClick={() => setEditing({ id: b.artifactId, label: b.unlabeled ? '' : b.label, notes: b.notes ?? '' })}
+                    >
+                      {bt('edit', lang)}
+                    </button>
+                  )}
                   {!active && (
                     <button type="button" className="ws__secondary" disabled={busy} onClick={() => void onActivate(b.artifactId)}>
                       {t('workspace.buildActivate')}
@@ -219,6 +314,14 @@ export default function BuildsPanel({
                     {t('workspace.buildDelete')}
                   </button>
                 </div>
+                {showInfo && open && (
+                  <BuildInfo
+                    appId={appId}
+                    artifactId={b.artifactId}
+                    label={b.label}
+                    onUseLabel={(v) => void onSaveEdit(b.artifactId, { label: v })}
+                  />
+                )}
               </li>
             );
           })}

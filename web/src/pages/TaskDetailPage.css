@@ -1362,6 +1362,23 @@
   left: 16px;
   z-index: 2;
 }
+/* 回放時「這一步按的鍵」:右下角鍵帽,不擋遊戲中央 */
+.detail__keycast {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 3;
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom-width: 3px;
+  border-radius: 8px;
+  background: rgba(15, 20, 30, 0.82);
+  color: #fff;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 16px;
+  font-weight: 700;
+  pointer-events: none;
+}
 /* 分頁(AI 互動 / 這一刻) */
 .dstage__tabs {
   display: flex;

@@ -27,6 +27,8 @@ import {
   validateCreateApp,
   validateUpdateApp,
   withBuilds,
+  updateAppBuild,
+  validateUpdateBuild,
   NotFoundError as AppNotFoundError,
   ValidationError,
   type AppBuild,
@@ -1572,7 +1574,12 @@ export async function handleRequest(
             }
           }
         }
+        // 讓草擬模型知道是哪款遊戲、什麼平台:PC / 網頁遊戲要依官方操作說明寫出 keys:(按鍵對應)。
+        const draftApp = parsed.appId
+          ? await getApp(await deps.getTenantS3(tenant.tenantId), deps.bucket, tenant.tenantId, parsed.appId).catch(() => null)
+          : null;
         const yaml = await deps.draftCase(parsed.description, parsed.appId, parsed.baseYaml, {
+          ...(draftApp ? { app: { name: draftApp.name, platform: draftApp.platform, ...(draftApp.genre ? { genre: draftApp.genre } : {}), ...(draftApp.version ? { version: draftApp.version } : {}) } } : {}),
           ...(parsed.model ? { model: parsed.model } : {}),
           ...(parsed.acceptance ? { acceptance: parsed.acceptance } : {}),
           ...(parsed.note ? { note: parsed.note } : {}),
@@ -1712,6 +1719,31 @@ export async function handleRequest(
           const record = await activateAppBuild(s3, deps.bucket, tenant.tenantId, appId, decodeURIComponent(buildActivate[2]!));
           const enriched = await enrichAppIcon(s3, deps.bucket, tenant.tenantId, withBuilds(record));
           return json(200, enriched);
+        }
+        //   PUT    /apps/{id}/builds/{artifactId}            改版本標籤 / 備註(API Gateway 只開了 GET/POST/PUT/DELETE)
+        //   GET    /apps/{id}/builds/{artifactId}/info       安裝檔資訊(檔名、大小、PE 版本資源、安裝程式類型、主機安裝紀錄)
+        const buildPatch = req.method === 'PUT' && /^\/apps\/([^/]+)\/builds\/([^/]+)$/.exec(req.path);
+        if (buildPatch) {
+          const appId = buildPatch[1]!;
+          if (!APP_ID_RE.test(appId)) return json(400, { error: 'appId 格式不正確' });
+          const patch = validateUpdateBuild(req.body);
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          const record = await updateAppBuild(s3, deps.bucket, tenant.tenantId, appId, decodeURIComponent(buildPatch[2]!), patch);
+          const enriched = await enrichAppIcon(s3, deps.bucket, tenant.tenantId, withBuilds(record));
+          return json(200, enriched);
+        }
+        const buildInfo = req.method === 'GET' && /^\/apps\/([^/]+)\/builds\/([^/]+)\/info$/.exec(req.path);
+        if (buildInfo) {
+          const appId = buildInfo[1]!;
+          const artId = decodeURIComponent(buildInfo[2]!);
+          if (!APP_ID_RE.test(appId)) return json(400, { error: 'appId 格式不正確' });
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          const record = await getApp(s3, deps.bucket, tenant.tenantId, appId);
+          if (!record) return json(404, { error: '找不到 App' });
+          // 只回這個 App 自己的版本(擋掉拿別的 App 的 artifactId 來查)。
+          if (!(withBuilds(record).builds ?? []).some((b) => b.artifactId === artId)) return json(404, { error: '找不到這個版本' });
+          const { getArtifactInfo } = await import('./artifactInfo.js');
+          return json(200, await getArtifactInfo(s3, deps.bucket, tenant.tenantId, artId));
         }
         const buildDelete = req.method === 'DELETE' && /^\/apps\/([^/]+)\/builds\/([^/]+)$/.exec(req.path);
         if (buildDelete) {

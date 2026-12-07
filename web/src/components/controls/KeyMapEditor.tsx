@@ -99,6 +99,22 @@ const PRESETS: Preset[] = [
     ],
   },
   {
+    // 橫向捲軸平台跳躍(SuperTux、瑪利歐類):方向鍵要「按住」才走得動,按一下只會挪一點點。
+    id: 'platformer',
+    label: ['方向鍵 + 空白鍵(平台跳躍)', 'Arrows + Space (platformer)', '方向键 + 空格键(平台跳跃)', '矢印キー + スペース(横スクロール)', '방향키 + 스페이스(플랫포머)'],
+    kind: 'key',
+    keys: [
+      { key: 'right', purpose: ['往右走(按住 1~3 秒)', 'Walk right (hold 1–3 s)', '往右走(按住 1~3 秒)', '右へ歩く(1〜3 秒長押し)', '오른쪽으로 걷기(1~3초 누르기)'] },
+      { key: 'left', purpose: ['往左走(按住 1~3 秒)', 'Walk left (hold 1–3 s)', '往左走(按住 1~3 秒)', '左へ歩く(1〜3 秒長押し)', '왼쪽으로 걷기(1~3초 누르기)'] },
+      { key: 'space', purpose: ['跳躍(按住較久跳較高)', 'Jump (hold longer to jump higher)', '跳跃(按住较久跳较高)', 'ジャンプ(長押しで高く跳ぶ)', '점프(길게 누르면 더 높이)'] },
+      { key: 'up', purpose: ['選單上移 / 進門', 'Menu up / enter door', '菜单上移 / 进门', 'メニュー上 / ドアに入る', '메뉴 위 / 문 들어가기'] },
+      { key: 'down', purpose: ['選單下移 / 蹲下', 'Menu down / duck', '菜单下移 / 蹲下', 'メニュー下 / しゃがむ', '메뉴 아래 / 웅크리기'] },
+      { key: 'ctrl', purpose: ['動作 / 按住奔跑', 'Action / hold to run', '动作 / 按住奔跑', 'アクション / 長押しで走る', '액션 / 눌러서 달리기'] },
+      { key: 'enter', purpose: ['確認選單 / 進入關卡', 'Confirm menu / enter level', '确认菜单 / 进入关卡', 'メニュー決定 / ステージに入る', '메뉴 확인 / 스테이지 입장'] },
+      { key: 'escape', purpose: ['暫停 / 返回', 'Pause / back', '暂停 / 返回', 'ポーズ / 戻る', '일시정지 / 뒤로'] },
+    ],
+  },
+  {
     id: 'mouse',
     label: ['滑鼠三鍵', 'Mouse buttons', '鼠标三键', 'マウスボタン', '마우스 버튼'],
     kind: 'mouse',

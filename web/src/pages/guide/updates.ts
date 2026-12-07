@@ -61,7 +61,7 @@ const zhHant: GuideUpdate = {
   runtimeOverrides: {
     0: { title: 'Web 瀏覽器', body: '雲端無頭 Chromium(Playwright)。給網頁遊戲或網站用,啟動最快、最便宜(約每小時 US$0.05)。支援狀態快照(cookie、localStorage、IndexedDB),可以從已登入的狀態開始。' },
     4: { title: 'Android 容器(Redroid)', body: '每個任務開一台 ARM 雲端主機跑 Android 容器(約每小時 US$0.17),可以跑 1~72 小時、也適合大量平行。支援快照(整份 /data:已安裝、已登入)。限制:有反模擬器檢查的遊戲會自己關閉,這類請改用真機;不支援雙指縮放。' },
-    5: { title: 'Windows PC 遊戲(GameLift Streams)', body: '雲端 NVIDIA GPU 主機,需要管理員先做一次性設定才會出現。安裝檔會真的執行(啟動器型遊戲也能裝好),並支援快照:裝好的遊戲存起來,下次免重新下載。有含聲音的整場錄影與主機日誌。執行時數依送出時的選擇,超過 60 分鐘會自動接上保活;解析度總像素最多 1920×1080;開機約 5~15 分鐘。' },
+    5: { title: 'Windows PC 遊戲(兩種主機可選)', body: '雲端 NVIDIA GPU 主機,需要管理員先做一次性設定才會出現。送出任務時在「執行主機」選:GameLift Streams(開機約 5~15 分鐘、價格固定,但磁碟固定只有約 12 GB 可用),或 EC2 GPU 主機(磁碟 60~500 GB、GPU 分入門 / 標準 / 高階,每次測試開一台專用主機、跑完自動刪除,開機約 10~15 分鐘)。表單會依安裝檔大小與上次實際用量建議主機與磁碟:啟動器型遊戲(安裝後還要下載本體)建議 EC2。安裝檔會真的執行,並支援快照;有含聲音的整場錄影與主機日誌。解析度總像素最多 1920×1080。' },
   },
   sectionOverrides: {
     members: {
@@ -116,6 +116,7 @@ const zhHant: GuideUpdate = {
     },
   ],
   troubleshootAppend: [
+    { title: 'PC / 網頁遊戲 AI 不知道按哪個鍵', body: '在測試案例的「按鍵用途」寫出遊戲的鍵與用途(例如 right = 往右走,按住 1~3 秒;space = 跳躍)。可以按「帶入常用」選一組再改;用 AI 草擬案例時,AI 會依遊戲的操作說明先填一份。任務頁的時間軸有「鍵盤」軌道,回放時畫面右下角會顯示當下按的鍵。' },
     { title: 'Google 登入失敗', body: 'Web 上 Google 可能擋下自動化瀏覽器;Android 容器可能沒有 Google Play 服務。改用 Windows 或真機,用「建立快照(手動操作)」登入一次並存成快照。' },
     { title: '選了快照卻還是重新安裝', body: '快照綁定版本與解析度;不符時會在送出時擋下或改走乾淨安裝。到「快照」分頁對照版本與環境欄位。' },
   ],
@@ -147,7 +148,7 @@ const en: GuideUpdate = {
   runtimeOverrides: {
     0: { title: 'Web browser', body: 'Headless Chromium (Playwright) in the cloud. For web games and sites; fastest to start and cheapest (about US$0.05/hour). Supports state snapshots (cookies, localStorage, IndexedDB), so a run can start signed in.' },
     4: { title: 'Android container (Redroid)', body: 'One ARM cloud host per task running Android in a container (about US$0.17/hour). Runs for 1–72 hours and suits large parallel runs. Supports snapshots (the whole /data: installed and signed in). Limits: games with anti-emulator checks close themselves (use a real device for those); no pinch.' },
-    5: { title: 'Windows PC game (GameLift Streams)', body: 'A cloud NVIDIA GPU host; appears only after an admin does a one-time setup. Installers really run (launcher-type games install fully), and snapshots keep the installed game so later runs skip the download. Full recording with audio and host logs. Run length follows your choice; beyond 60 minutes a keep-alive is attached automatically. At most 1920×1080 total pixels; start-up takes about 5–15 minutes.' },
+    5: { title: 'Windows PC game (two host types)', body: 'A cloud NVIDIA GPU host; appears only after an admin does a one-time setup. Pick the host when you submit: GameLift Streams (starts in about 5–15 minutes at a fixed price, but the disk is fixed at about 12 GB free) or an EC2 GPU host (60–500 GB disk and an Entry / Standard / High GPU tier; a dedicated machine per test, deleted afterwards; starts in about 10–15 minutes). The form recommends a host and disk size from the installer size and the last run’s actual usage; launcher-type games (they download the game after installing) are recommended EC2. Installers really run and snapshots are supported; full recording with audio and host logs. At most 1920×1080 total pixels.' },
   },
   sectionOverrides: {
     members: {
@@ -202,6 +203,7 @@ const en: GuideUpdate = {
     },
   ],
   troubleshootAppend: [
+    { title: 'The AI does not know which keys a PC / web game uses', body: 'List the game’s keys and what they do under Key bindings in the test case (for example right = walk right, hold 1–3 s; space = jump). Quick fill gives you a set to edit, and AI drafting fills one in from the game’s controls. On the task page the timeline has a Keyboard lane, and the replay shows the key being pressed in the lower-right corner.' },
     { title: 'Google sign-in fails', body: 'Google may block automated browsers on Web, and the Android container may lack Google Play services. Use Windows or a real device and sign in once with “Create snapshot (manual)”.' },
     { title: 'Picked a snapshot but it reinstalled', body: 'Snapshots are tied to the build and resolution; a mismatch is rejected at submit time or falls back to a clean install. Compare the version and environment fields in the Snapshots tab.' },
   ],
@@ -233,7 +235,7 @@ const zhHans: GuideUpdate = {
   runtimeOverrides: {
     0: { title: 'Web 浏览器', body: '云端无头 Chromium(Playwright)。给网页游戏或网站用,启动最快、最便宜(约每小时 US$0.05)。支持状态快照(cookie、localStorage、IndexedDB),可以从已登录的状态开始。' },
     4: { title: 'Android 容器(Redroid)', body: '每个任务启动一台 ARM 云主机跑 Android 容器(约每小时 US$0.17),可以跑 1~72 小时,也适合大量并行。支持快照(整份 /data:已安装、已登录)。限制:有反模拟器检查的游戏会自己关闭,这类请改用真机;不支持双指缩放。' },
-    5: { title: 'Windows PC 游戏(GameLift Streams)', body: '云端 NVIDIA GPU 主机,需要管理员先做一次性设置才会出现。安装包会真的执行(启动器型游戏也能装好),并支持快照:装好的游戏存起来,下次免重新下载。有含声音的整场录像与主机日志。运行时长依送出时的选择,超过 60 分钟会自动接上保活;分辨率总像素最多 1920×1080;开机约 5~15 分钟。' },
+    5: { title: 'Windows PC 游戏(两种主机可选)', body: '云端 NVIDIA GPU 主机,需要管理员先做一次性设置才会出现。送出任务时在「运行主机」选:GameLift Streams(开机约 5~15 分钟、价格固定,但磁盘固定只有约 12 GB 可用),或 EC2 GPU 主机(磁盘 60~500 GB、GPU 分入门 / 标准 / 高阶,每次测试开一台专用主机、跑完自动删除,开机约 10~15 分钟)。表单会依安装包大小与上次实际用量建议主机与磁盘:启动器型游戏(安装后还要下载本体)建议 EC2。安装包会真的执行,并支持快照;有含声音的整场录像与主机日志。分辨率总像素最多 1920×1080。' },
   },
   sectionOverrides: {
     members: {
@@ -288,6 +290,7 @@ const zhHans: GuideUpdate = {
     },
   ],
   troubleshootAppend: [
+    { title: 'PC / 网页游戏 AI 不知道按哪个键', body: '在测试用例的「按键用途」写出游戏的键与用途(例如 right = 往右走,按住 1~3 秒;space = 跳跃)。可以按「带入常用」选一组再改;用 AI 草拟用例时,AI 会依游戏的操作说明先填一份。任务页的时间轴有「键盘」轨道,回放时画面右下角会显示当下按的键。' },
     { title: 'Google 登录失败', body: 'Web 上 Google 可能拦下自动化浏览器;Android 容器可能没有 Google Play 服务。改用 Windows 或真机,用「建立快照(手动操作)」登录一次并存成快照。' },
     { title: '选了快照却还是重新安装', body: '快照绑定版本与分辨率;不符时会在送出时拦下或改走干净安装。到「快照」分页对照版本与环境栏位。' },
   ],
@@ -319,7 +322,7 @@ const ja: GuideUpdate = {
   runtimeOverrides: {
     0: { title: 'Web ブラウザ', body: 'クラウドのヘッドレス Chromium(Playwright)。Web ゲームやサイト向けで、起動が最も速く最も安価(1 時間約 US$0.05)。状態スナップショット(Cookie・localStorage・IndexedDB)に対応し、ログイン済みの状態から始められます。' },
     4: { title: 'Android コンテナ(Redroid)', body: 'タスクごとに ARM クラウドホストを起動し、コンテナで Android を実行(1 時間約 US$0.17)。1〜72 時間実行でき、大量並列にも向きます。スナップショット(/data 全体:インストール・ログイン済み)に対応。制限:エミュレーター検知のあるゲームは自分で終了するため実機を使ってください。ピンチ非対応。' },
-    5: { title: 'Windows PC ゲーム(GameLift Streams)', body: 'クラウドの NVIDIA GPU ホスト。管理者が一度設定すると表示されます。インストーラーを実際に実行し(ランチャー型ゲームも完全にインストール可能)、スナップショットでインストール済みのゲームを保存して次回の再ダウンロードを省けます。音声付き全編録画とホストログあり。実行時間は送信時の選択に従い、60 分を超えると自動でキープアライブを接続。総画素数は最大 1920×1080、起動は約 5〜15 分。' },
+    5: { title: 'Windows PC ゲーム(2 種類のホスト)', body: 'クラウドの NVIDIA GPU ホスト。管理者が一度設定すると表示されます。送信時に「実行ホスト」を選びます:GameLift Streams(起動約 5〜15 分・料金固定、ただしディスクは固定で空き約 12 GB)、または EC2 GPU ホスト(ディスク 60〜500 GB、GPU はエントリー / 標準 / ハイエンド。テストごとに専用マシンを起動し終了後に自動削除。起動約 10〜15 分)。フォームはインストーラーのサイズと前回の実使用量からホストとディスク容量を推奨します。ランチャー型(インストール後に本体をダウンロード)は EC2 を推奨。インストーラーを実際に実行し、スナップショットにも対応。音声付き全編録画とホストログあり。総画素数は最大 1920×1080。' },
   },
   sectionOverrides: {
     members: {
@@ -374,6 +377,7 @@ const ja: GuideUpdate = {
     },
   ],
   troubleshootAppend: [
+    { title: 'PC / Web ゲームで AI がどのキーを押すか分からない', body: 'テストケースの「キーの用途」にゲームのキーと用途を書きます(例:right = 右へ歩く、1〜3 秒長押し、space = ジャンプ)。「よく使う設定」で一式を入れてから編集でき、AI 下書きではゲームの操作説明から AI が先に埋めます。タスクページのタイムラインには「キーボード」レーンがあり、再生時は画面右下に押したキーが表示されます。' },
     { title: 'Google ログインに失敗する', body: 'Web では Google が自動化ブラウザをブロックすることがあり、Android コンテナには Google Play 開発者サービスがない場合があります。Windows または実機で「スナップショットを作成(手動操作)」を使い、一度ログインして保存してください。' },
     { title: 'スナップショットを選んだのに再インストールされた', body: 'スナップショットはビルドと解像度に紐づきます。一致しない場合は送信時に拒否されるか、クリーンインストールになります。スナップショットタブでバージョンと環境の欄を確認してください。' },
   ],
@@ -405,7 +409,7 @@ const ko: GuideUpdate = {
   runtimeOverrides: {
     0: { title: 'Web 브라우저', body: '클라우드 헤드리스 Chromium(Playwright). 웹 게임과 사이트용으로 시작이 가장 빠르고 가장 저렴합니다(시간당 약 US$0.05). 상태 스냅샷(쿠키, localStorage, IndexedDB)을 지원해 로그인된 상태에서 시작할 수 있습니다.' },
     4: { title: 'Android 컨테이너(Redroid)', body: '작업마다 ARM 클라우드 호스트를 띄워 컨테이너로 Android를 실행합니다(시간당 약 US$0.17). 1~72시간 실행할 수 있고 대량 병렬에도 적합합니다. 스냅샷(/data 전체: 설치·로그인 완료)을 지원합니다. 제한: 에뮬레이터 감지가 있는 게임은 스스로 종료되므로 실기기를 사용하세요. 핀치는 지원하지 않습니다.' },
-    5: { title: 'Windows PC 게임(GameLift Streams)', body: '클라우드 NVIDIA GPU 호스트로, 관리자가 한 번 설정해야 나타납니다. 설치 프로그램을 실제로 실행하며(런처형 게임도 완전히 설치), 스냅샷으로 설치된 게임을 저장해 다음에는 다시 다운로드하지 않습니다. 소리 포함 전체 녹화와 호스트 로그가 있습니다. 실행 시간은 제출 시 선택을 따르며 60분을 넘으면 자동으로 킵얼라이브가 연결됩니다. 총 픽셀은 최대 1920×1080, 시작에 약 5~15분이 걸립니다.' },
+    5: { title: 'Windows PC 게임(호스트 2종류)', body: '클라우드 NVIDIA GPU 호스트로, 관리자가 한 번 설정해야 나타납니다. 제출할 때 "실행 호스트"를 고릅니다: GameLift Streams(시작 약 5~15분, 고정 가격, 단 디스크는 고정이며 여유 약 12GB) 또는 EC2 GPU 호스트(디스크 60~500GB, GPU 입문 / 표준 / 고급, 테스트마다 전용 머신을 띄우고 끝나면 자동 삭제, 시작 약 10~15분). 양식이 설치 파일 크기와 지난 실행의 실제 사용량으로 호스트와 디스크 크기를 권장합니다. 런처형(설치 후 본체 다운로드)은 EC2를 권장합니다. 설치 프로그램을 실제로 실행하며 스냅샷도 지원합니다. 소리 포함 전체 녹화와 호스트 로그가 있습니다. 총 픽셀은 최대 1920×1080.' },
   },
   sectionOverrides: {
     members: {
@@ -460,6 +464,7 @@ const ko: GuideUpdate = {
     },
   ],
   troubleshootAppend: [
+    { title: 'PC / 웹 게임에서 AI가 어떤 키를 눌러야 할지 모름', body: '테스트 케이스의 "키 용도"에 게임의 키와 용도를 적습니다(예: right = 오른쪽으로 걷기, 1~3초 누르기, space = 점프). "자주 쓰는 설정"으로 한 세트를 넣고 고칠 수 있고, AI 초안 작성 시 AI가 게임의 조작 설명을 바탕으로 먼저 채웁니다. 작업 페이지 타임라인에 "키보드" 트랙이 있고, 재생할 때 화면 오른쪽 아래에 누른 키가 표시됩니다.' },
     { title: 'Google 로그인 실패', body: 'Web에서는 Google이 자동화 브라우저를 막을 수 있고, Android 컨테이너에는 Google Play 서비스가 없을 수 있습니다. Windows나 실기기에서 "스냅샷 만들기(수동 조작)"로 한 번 로그인해 저장하세요.' },
     { title: '스냅샷을 골랐는데 다시 설치됨', body: '스냅샷은 빌드와 해상도에 묶여 있어, 맞지 않으면 제출 시 거부되거나 클린 설치로 진행됩니다. 스냅샷 탭에서 버전과 환경 항목을 확인하세요.' },
   ],

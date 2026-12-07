@@ -85,6 +85,19 @@ export function captureCommands(out, fps = 30) {
         '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '2500k', '-pix_fmt', 'yuv420p', '-g', String(fps * 2),
         ...seg],
     },
+    // EC2 GPU 主機(DCV 虛擬顯示器):ddagrab 自己建 D3D11 裝置時用預設介面卡(Microsoft Basic
+    // Display Adapter),實測回「Failed to create D3D11VA device」。這兩條明確指定第 2 張介面卡
+    // (NVIDIA)給 ddagrab 用;前兩條成功的主機(GameLift)不會走到這裡。
+    ...[1].flatMap((adapter) => ['h264_nvenc', 'libx264'].map((enc) => ({
+      label: `ddagrab@${adapter}+${enc === 'h264_nvenc' ? 'nvenc' : 'x264'}`,
+      args: [...common,
+        '-init_hw_device', `d3d11va=dda:${adapter}`, '-filter_hw_device', 'dda',
+        '-filter_complex', `ddagrab=output_idx=0:framerate=${fps},hwdownload,format=bgra,${even}`,
+        ...(enc === 'h264_nvenc'
+          ? ['-c:v', 'h264_nvenc', '-b:v', '2500k', '-g', String(fps * 2)]
+          : ['-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '2500k', '-pix_fmt', 'yuv420p', '-g', String(fps * 2)]),
+        ...seg],
+    }))),
     {
       // 最後一條:連 Desktop Duplication 都不可用時(最耗 CPU,但相容性最好)。
       label: 'gdigrab+x264',
@@ -261,7 +274,7 @@ export function createWindowsCapture({ ffmpeg, put, prefix, fps = 30, maxBacklog
         }
         log(`[win-capture] ${cmd.label} 不可用:${stderrTail.slice(-300) || '(沒有產出分段)'}`);
       }
-      log('[win-capture] 三種擷取方式都不可用,即時影片停用(仍有截圖串流)');
+      log('[win-capture] 所有擷取方式都不可用,即時影片停用(仍有截圖串流)');
       return false;
     },
 

@@ -559,6 +559,83 @@ button.ws__stat:hover {
   gap: var(--space-2);
   margin-left: auto;
 }
+.ws__build-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+.ws__build-meta code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ws__build-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--status-running);
+}
+/* 編輯標籤 / 備註:取代標題列 */
+.ws__build-edit {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  flex: 1 1 420px;
+  min-width: 0;
+}
+.ws__build-edit .ws__field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+/* 安裝檔資訊:整列寬,兩欄(安裝檔 / 主機安裝紀錄) */
+.ws__binfo {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-3) var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--border);
+}
+.ws__binfo-use {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.ws__binfo-title {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ws__binfo-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px var(--space-3);
+  margin: 0;
+  font-size: 13px;
+}
+.ws__binfo-row {
+  display: contents;
+}
+.ws__binfo-row dt {
+  color: var(--text-tertiary);
+}
+.ws__binfo-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.ws__binfo-row dd.is-mono,
+.ws__binfo-list code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ws__binfo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 /* 可測起點(快照):接在版本清單底下,用分隔線跟版本區分開 */
 .ws__snaps {

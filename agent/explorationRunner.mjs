@@ -2511,7 +2511,9 @@ async function main() {
       cmd.override = 'app_restart';
       escapeOverride = true;
       controlNote = '【系統】遊戲剛被重新啟動,請從第一個畫面重新依知識庫流程進入。';
-    } else if (looksLoading && cmd.action !== 'wait' && !allowRecovery && !operatorDirected && !loadingWaitCapped && !blankFrame) {
+    } else if (looksLoading && cmd.action !== 'wait' && cmd.action !== 'key' && !allowRecovery && !operatorDirected && !loadingWaitCapped && !blankFrame) {
+      // key 不攔:PC 遊戲的過場動畫常寫著「Press escape to skip」,按鍵正是跳過它的方式。
+      // 這個護欄是防「在載入畫面亂點」,按鍵不是亂點(實測 SuperTux:AI 三次要按 Esc 跳過開場都被改成等待)。
       // blankFrame 排除:畫面被螢幕分享保護遮黑時,AI 常把它命名成「載入中/黑畫面」,
       // 這時強制等待只會讓它一直等 —— 遮黑要靠輸入與送出(type + submit)自己走出去。
       const origAction = cmd.action;
@@ -2739,6 +2741,10 @@ async function main() {
       ...(cmd.action === 'path' ? { points: cmd.points ?? [], loops: cmd.loops ?? 1, swipeMs: cmd.durationMs ?? null } : {}),
       ...(cmd.action === 'circle' ? { laps: cmd.laps ?? 1, radius: cmd.radius ?? null, dir: cmd.dir ?? 'cw', holdMs: cmd.holdMs ?? null } : {}),
       ...(cmd.action === 'swipe' && Number.isFinite(cmd.durationMs) ? { swipeMs: cmd.durationMs } : {}),
+      // 鍵盤:按了哪個鍵、連按幾次、按住多久。回放與報告要看得出 AI 怎麼玩(之前只記 action=key,看不出按了什麼)。
+      ...(cmd.action === 'key' && cmd.key
+        ? { key: String(cmd.key), ...(Number(cmd.repeat) > 1 ? { repeat: Math.min(20, Math.round(Number(cmd.repeat))) } : {}), ...(Number(cmd.holdMs) > 0 ? { holdMs: Math.round(Number(cmd.holdMs)) } : {}) }
+        : {}),
       // swipe 終點(縮圖空間 + 裝置像素)—— 之前只記起點,看不出 AI/測試人員往哪拖。
       ...(cmd.action === 'swipe' && Number.isFinite(cmd.x2) && Number.isFinite(cmd.y2)
         ? { x2: cmd.x2, y2: cmd.y2, deviceX2: toDeviceX(cmd.x2), deviceY2: toDeviceY(cmd.y2) } : {}),

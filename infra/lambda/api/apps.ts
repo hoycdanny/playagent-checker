@@ -72,6 +72,10 @@ export interface AppBuild {
   notes?: string;
   /** 上傳者 email(審計用)。 */
   uploadedBy?: string;
+  /** 上傳時的原始檔名(S3 上一律存成 game.exe / app.apk,不留這個就不知道當初傳的是哪個檔)。 */
+  fileName?: string;
+  /** 只出現在讀取時補出來的舊版本(withBuilds):沒有任何標籤。 */
+  unlabeled?: boolean;
 }
 
 const BUILD_KINDS = ['apk', 'ipa', 'zip', 'exe'] as const;
@@ -153,6 +157,7 @@ export function validateAddBuild(body: unknown): {
   label: string;
   kind: AppBuild['kind'];
   notes?: string;
+  fileName?: string;
 } {
   if (typeof body !== 'object' || body === null) throw new ValidationError('請求主體必須是物件');
   const b = body as Record<string, unknown>;
@@ -168,12 +173,17 @@ export function validateAddBuild(body: unknown): {
   if (rawLabel.length > BUILD_LABEL_MAX) throw new ValidationError(`label 不可超過 ${BUILD_LABEL_MAX} 字`);
   const notes = typeof b['notes'] === 'string' ? b['notes'].trim() : '';
   if (notes.length > BUILD_NOTES_MAX) throw new ValidationError(`notes 不可超過 ${BUILD_NOTES_MAX} 字`);
+  // 原始檔名只拿來顯示:去掉路徑與控制字元、限長度。
+  const fileName = typeof b['fileName'] === 'string'
+    ? b['fileName'].split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200)
+    : '';
   return {
     artifactId,
     // 沒填標籤就用上傳時間當標籤,至少讓清單可讀。
     label: rawLabel || new Date().toISOString().slice(0, 16).replace('T', ' '),
     kind: kind as AppBuild['kind'],
     ...(notes ? { notes } : {}),
+    ...(fileName ? { fileName } : {}),
   };
 }
 
@@ -186,7 +196,7 @@ export async function addAppBuild(
   bucket: string,
   tenantId: string,
   appId: string,
-  input: { artifactId: string; label: string; kind: AppBuild['kind']; notes?: string; uploadedBy?: string },
+  input: { artifactId: string; label: string; kind: AppBuild['kind']; notes?: string; uploadedBy?: string; fileName?: string },
 ): Promise<AppRecord> {
   const existing = await getApp(s3, bucket, tenantId, appId);
   if (!existing) throw new NotFoundError(`找不到 App: ${appId}`);
@@ -199,6 +209,7 @@ export async function addAppBuild(
     uploadedAt: at >= 0 ? builds[at]!.uploadedAt : new Date().toISOString(),
     ...(input.notes ? { notes: input.notes } : {}),
     ...(input.uploadedBy ? { uploadedBy: input.uploadedBy } : {}),
+    ...(input.fileName ? { fileName: input.fileName } : at >= 0 && builds[at]!.fileName ? { fileName: builds[at]!.fileName } : {}),
   };
   if (at >= 0) builds[at] = build;
   else {
@@ -242,6 +253,60 @@ export async function activateAppBuild(
   return next;
 }
 
+/** 校驗「修改版本標籤 / 備註」:兩個欄位都可省略,給了才改;notes 給空字串 = 清掉。 */
+export function validateUpdateBuild(body: unknown): { label?: string; notes?: string } {
+  if (typeof body !== 'object' || body === null) throw new ValidationError('請求主體必須是物件');
+  const b = body as Record<string, unknown>;
+  const out: { label?: string; notes?: string } = {};
+  if (b['label'] !== undefined) {
+    if (typeof b['label'] !== 'string') throw new ValidationError('label 必須是字串');
+    const label = b['label'].replace(/\s+/g, ' ').trim();
+    if (!label) throw new ValidationError('版本標籤不可空白');
+    if (label.length > BUILD_LABEL_MAX) throw new ValidationError(`label 不可超過 ${BUILD_LABEL_MAX} 字`);
+    out.label = label;
+  }
+  if (b['notes'] !== undefined) {
+    if (typeof b['notes'] !== 'string') throw new ValidationError('notes 必須是字串');
+    const notes = b['notes'].trim();
+    if (notes.length > BUILD_NOTES_MAX) throw new ValidationError(`notes 不可超過 ${BUILD_NOTES_MAX} 字`);
+    out.notes = notes;
+  }
+  if (out.label === undefined && out.notes === undefined) throw new ValidationError('沒有要修改的欄位');
+  return out;
+}
+
+/**
+ * 修改一個版本的標籤 / 備註。舊資料只有 artifactId 沒有 builds[] 的 App,
+ * 先補成一個版本再改(這時才真的寫回 S3)。改的是使用中版本時,App 的顯示版本跟著改。
+ */
+export async function updateAppBuild(
+  s3: S3Client,
+  bucket: string,
+  tenantId: string,
+  appId: string,
+  artifactId: string,
+  patch: { label?: string; notes?: string },
+): Promise<AppRecord> {
+  const existing = await getApp(s3, bucket, tenantId, appId);
+  if (!existing) throw new NotFoundError(`找不到 App: ${appId}`);
+  const materialized = withBuilds(existing);
+  const builds = [...(materialized.builds ?? [])];
+  const at = builds.findIndex((b) => b.artifactId === artifactId);
+  if (at < 0) throw new NotFoundError('找不到這個版本');
+  const cur = builds[at]!;
+  const next: AppBuild = { ...cur, ...(patch.label !== undefined ? { label: patch.label } : {}) };
+  if (patch.label !== undefined) delete next.unlabeled;
+  if (patch.notes !== undefined) {
+    if (patch.notes) next.notes = patch.notes;
+    else delete next.notes;
+  }
+  builds[at] = next;
+  const record: AppRecord = { ...materialized, builds, updatedAt: new Date().toISOString() };
+  if (patch.label !== undefined && existing.artifactId === artifactId) record.version = patch.label;
+  await putApp(s3, bucket, tenantId, record);
+  return record;
+}
+
 /**
  * 從清單移除一個版本(不刪 S3 檔案,由呼叫端決定是否清理)。
  * 不允許刪掉使用中的版本 —— 先切到別版再刪,避免 App 變成沒有可測產物。
@@ -283,6 +348,8 @@ export function withBuilds(record: AppRecord): AppRecord {
       label: record.version ?? '(未標記版本)',
       kind,
       uploadedAt: record.updatedAt ?? record.createdAt,
+      // 前端據此提示「這一版還沒有標籤」(編輯存檔後就是正式的版本,不再帶這個旗標)。
+      ...(record.version ? {} : { unlabeled: true }),
     }],
   };
 }

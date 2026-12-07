@@ -21,6 +21,7 @@ import { DeviceLogsPanel, useDeviceLog, type LogChunk } from '../components/task
 import { useTraces } from '../components/tasks/AgentLogView.tsx';
 import { TaskTimeline } from '../components/tasks/TaskTimeline.tsx';
 import { buildTimeline, stepAt } from '../components/tasks/timeline.ts';
+import { keyInputOf, keyInputText } from '../components/tasks/keyInput.ts';
 import { MomentFeed } from '../components/tasks/MomentFeed.tsx';
 import { buildFeed } from '../components/tasks/feed.ts';
 import { buildSoundEvents } from '../components/tasks/soundEvents.ts';
@@ -375,6 +376,8 @@ export default function TaskDetailPage() {
     setCursor(t);
   }, []);
   const cursorStep = cursor === null ? null : (stepAt(timeline, cursor)?.index ?? null);
+  // 回放時畫面角落顯示「這一步按的鍵」(鍵盤遊戲看錄影時才知道 AI 按了什麼)。
+  const keycast = cursor === null ? null : (stepAt(timeline, cursor)?.keyIn ?? null);
   // 執行軌跡:播放頭所在的步驟捲到看得到(只捲清單本身)。
   const stepsRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -586,6 +589,7 @@ export default function TaskDetailPage() {
         {/* 手機畫面:執行中顯示即時影片 / 串流幀;結束後播整場錄影;沒有錄影顯示播放頭那一步的截圖。 */}
         <section ref={phoneRef} className="detail__col dstage__phone" aria-label={t('detail.liveView')}>
           {isLive && (liveFrameUrl || latestStep) && <span className="detail__live-badge dstage__badge">{t('detail.liveBadge')}</span>}
+          {!isLive && keycast && <kbd className="detail__keycast" aria-live="off">⌨ {keyInputText(keycast)}</kbd>}
           {/* 開機中(還沒有畫面):顯示 Device Farm 開機各階段 */}
           {steps.length === 0 && (
             <BootTimeline
@@ -829,7 +833,11 @@ export default function TaskDetailPage() {
                           </time>
                         )}
                         {screenText && <span className="detail__step-screen">{screenText}</span>}
-                        {actionText && <span className="detail__step-action">{actionText}</span>}
+                        {actionText && (() => {
+                          // 鍵盤步:直接顯示按了哪個鍵(之前只顯示「key」,看不出 AI 按了什麼)。
+                          const k = keyInputOf(s);
+                          return <span className="detail__step-action">{k ? `⌨ ${keyInputText(k)}` : actionText}</span>;
+                        })()}
                         {hasAudio && typeof s.at === 'string' && (() => {
                           // 這一步的時間窗:本步開始 → 下一步開始(最新一步用本步耗時)。
                           const from = Date.parse(s.at as string);

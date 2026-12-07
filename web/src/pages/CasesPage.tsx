@@ -221,7 +221,12 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
         ...(acceptance.length > 0 ? { acceptance } : {}),
         ...(draftSpec.note.trim() ? { note: draftSpec.note } : {}),
       });
-      const drafted = withControls(res.yaml);
+      // 使用者還沒自己勾操作方式 / 填按鍵:採用 AI 依遊戲操作說明寫的 controls / keys(之後仍可在下方修改)。
+      const nextControls = controls ?? readControls(res.yaml);
+      const nextKeys = keys.length ? keys : (readKeys(res.yaml) ?? []);
+      setControls(nextControls);
+      setKeys(nextKeys);
+      const drafted = applyKeys(applyControls(res.yaml, nextControls), nextKeys);
       setYaml(drafted);
       setBaseYaml(drafted); // 編修後的結果成為下一輪微調的新基礎
       setMode('yaml'); // 草擬完成後切到 YAML 供審閱/修改

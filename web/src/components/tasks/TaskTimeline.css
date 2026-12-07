@@ -344,6 +344,29 @@
   color: var(--text-primary);
   font-weight: 700;
 }
+/* 鍵盤:鍵帽(寬度 = 按住多久) */
+.ttl__key {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10.5px;
+  line-height: 17px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ttl__key.is-on {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 22%, var(--surface));
+  font-weight: 700;
+}
 .ttl__call {
   position: absolute;
   top: 2px;
