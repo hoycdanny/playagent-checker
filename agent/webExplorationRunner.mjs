@@ -18,7 +18,7 @@
  *   PA_MAXSTEPS 步數上限(預設 30)
  *   PA_VIEWPORT (選)WxH,預設 1280x800
  */
-import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { BedrockRuntimeClient, InvokeModelCommand, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { applyEdits, createOperatorChannel, hintsPromptSection, loadAppMemory, operatorTurnNote, routesPromptSection, routeTurnNote, screenHintsFor, operatorGestureCmd, POINT_ONLY_TEXT, DRAG_ONLY_TEXT } from './operatorMemory.mjs';
 import { foldSystemIntoFirstUser, isRoleAlternationError } from './converseShape.mjs';
@@ -1102,7 +1102,7 @@ async function main() {
       console.log(`[snapshot] 已建立 ${snap.target}.json:cookie ${summary.cookies.length}、localStorage origin ${summary.localStorage.length}、IndexedDB 資料庫 ${summary.indexedDB.length}、${Math.round(Buffer.byteLength(text) / 1024)} KB,耗時 ${Date.now() - t0}ms`);
       // 快照記錄(快照分頁列的、送出任務時選的那一筆):資料存好之後才寫。
       const rec = await writeSnapshotRecord({
-        s3, m: { GetObjectCommand, PutObjectCommand }, bucket: BUCKET, prefix: PREFIX,
+        s3, m: { GetObjectCommand, PutObjectCommand, CopyObjectCommand }, bucket: BUCKET, prefix: PREFIX,
         sizeBytes: Buffer.byteLength(text), jobId: JOB,
       });
       console.log(`[snapshot] 記錄 ${JSON.stringify(rec)}`);

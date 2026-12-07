@@ -7,13 +7,15 @@ import { ConverseCommand, type BedrockRuntimeClient } from '@aws-sdk/client-bedr
  * 遊戲進度(等級 / 關卡 / 章節)、看得到的版本號、下載 / 更新是否完成、有沒有未關的彈窗。
  * **不寫帳號名稱、暱稱、玩家 ID 或任何個人資料**(使用者明確不要;截圖裡常有)。
  */
-export const SNAPSHOT_SUMMARY_MODEL = 'us.amazon.nova-lite-v1:0';
+// 實測同一張拉霸截圖:Nova Lite 只寫得出「轉輪畫面、已登入」,Nova Pro 會寫出餘額 14,800,000 與
+// 「沒有未關的彈窗」—— 這正是管理快照時要看的。一張圖約 2,100 個輸入 token,Nova Pro 約 US$0.002。
+export const SNAPSHOT_SUMMARY_MODEL = 'us.amazon.nova-pro-v1:0';
 
-const PROMPT = `這是一個遊戲測試環境「存成快照」那一刻的畫面截圖。用繁體中文寫 2~3 句摘要,讓測試人員日後一眼知道這份快照是什麼狀態:
-- 目前在哪個畫面(例如:主選單、大廳、世界地圖、關卡中、登入畫面、啟動器、下載中)
-- 看得到的遊戲進度(等級、關卡、章節)、版本號、下載或更新是否完成、是否還有沒關掉的彈窗或公告
-- 是否看起來已經登入(只說「已登入」或「未登入」)
-規則:不要寫帳號名稱、暱稱、玩家 ID、電子郵件或任何個人資料;看不出來的就不要猜;只輸出摘要本身,不要前言。`;
+const PROMPT = `這是一個遊戲在「存成快照」那一刻的畫面。請用繁體中文、照下面三行的格式輸出,每行一句,寫畫面上真的看得到的具體內容:
+畫面:目前在哪個畫面,寫出畫面上的標題或主要按鈕文字(例如「主選單,有 Start Game、Options」「拉霸機台『XXX』的轉輪畫面」「啟動器,顯示下載完成」)
+進度:看得到的等級、關卡、章節、金幣 / 餘額、版本號、下載進度;沒有就寫「看不出」
+狀態:是否已登入(只寫「已登入」「未登入」或「看不出」),以及有沒有還沒關掉的彈窗、公告或錯誤訊息
+規則:不要寫帳號名稱、暱稱、玩家 ID、電子郵件或任何個人資料;看不出來的寫「看不出」,不要猜;不要寫「這是一張截圖」之類的開場白。`;
 
 /** 從檔頭判斷圖片格式(live 幀沒有副檔名:Web 是 JPEG、其他是 PNG)。 */
 export function imageFormatOf(b: Uint8Array): 'png' | 'jpeg' | 'webp' | null {
@@ -35,6 +37,8 @@ export async function describeSnapshotShot(
     messages: [{ role: 'user', content: [{ image: { format, source: { bytes } } }, { text: PROMPT }] }],
     inferenceConfig: { maxTokens: 300, temperature: 0.2 },
   }))) as { output?: { message?: { content?: Array<{ text?: string }> } } };
-  const text = (res.output?.message?.content ?? []).map((c) => c.text ?? '').join('').replace(/\s+/g, ' ').trim();
+  // 保留換行(三行:畫面 / 進度 / 狀態),只壓掉行內多餘空白與空行。
+  const text = (res.output?.message?.content ?? []).map((c) => c.text ?? '').join('')
+    .split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   return text ? { text: text.slice(0, 600), modelId: SNAPSHOT_SUMMARY_MODEL } : null;
 }
