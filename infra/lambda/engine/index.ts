@@ -632,7 +632,7 @@ export async function handler(event: EngineEvent): Promise<void> {
       } else if (meta.windowsHost === 'ec2') {
         // Windows(EC2 GPU 主機):磁碟與 GPU 等級可選。主機開機後由映像裡的 boot.ps1 跑同一份 host.ps1。
         const { startWindowsEc2Run } = await import('./windowsEc2Host.js');
-        const { WINDOWS_EC2_TIERS, isWindowsEc2Tier } = await import('../api/windowsEc2Options.js');
+        const { WINDOWS_EC2_TIERS, WINDOWS_EC2_GPU, isWindowsEc2Tier } = await import('../api/windowsEc2Options.js');
         const startedAt = new Date();
         const tier = isWindowsEc2Tier(meta.windowsEc2?.tier) ? meta.windowsEc2!.tier : 'standard';
         const run = await startWindowsEc2Run(
@@ -659,7 +659,7 @@ export async function handler(event: EngineEvent): Promise<void> {
         await writeStatus(s3, BUCKET, event.tenantId, {
           jobId: event.jobId,
           state: 'running',
-          message: `Windows GPU 主機(EC2 ${run.instanceType} · ${WINDOWS_EC2_TIERS[tier].gpu} · 磁碟 ${run.diskGb} GB)開機中,約 5~10 分鐘;解析度 ${run.display.width}x${run.display.height},最長 ${Math.round(run.minutes / 60 * 10) / 10} 小時`,
+          message: `Windows GPU 主機(EC2 ${run.instanceType} · ${WINDOWS_EC2_GPU[run.instanceType] ?? WINDOWS_EC2_TIERS[tier].gpu} · 磁碟 ${run.diskGb} GB)開機中,約 5~10 分鐘;解析度 ${run.display.width}x${run.display.height},最長 ${Math.round(run.minutes / 60 * 10) / 10} 小時`,
           updatedAt: new Date().toISOString(),
         });
       } else {

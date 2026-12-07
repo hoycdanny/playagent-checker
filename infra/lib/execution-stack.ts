@@ -180,7 +180,8 @@ export class ExecutionStack extends Stack {
           // 只帶頂層 runner 模組(+ Windows 驅動 WinHelper.cs / winHost.ps1);子資料夾一律排除。
           // winHostMain.ps1:Windows 主機在下載 runner 之後的主流程(安裝 / 快照 / 跑 runner)。
           // 放在 runner 這包而不是 GameLift 應用套件裡,改它只要一般部署,不必重建 application。
-          exclude: ['**', '!*.mjs', '!exploration-runner.package.json', '!WinHelper.cs', '!winHost.ps1', '!winHostMain.ps1', '_*.mjs', '*/**'],
+          // winEc2Boot.ps1:Windows EC2 主機的開機流程(映像裡的 boot.ps1 下載後執行),同樣免重建映像。
+          exclude: ['**', '!*.mjs', '!exploration-runner.package.json', '!WinHelper.cs', '!winHost.ps1', '!winHostMain.ps1', '!winEc2Boot.ps1', '_*.mjs', '*/**'],
         }),
       ],
       prune: true,

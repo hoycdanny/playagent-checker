@@ -107,12 +107,21 @@ const bootSrc = readFileSync(join(HERE, 'boot.ps1'), 'utf8').replace(/^\uFEFF/, 
 await s3.send(new PutObjectCommand({ Bucket: dataBucket, Key: bootKey, Body: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(bootSrc, 'utf8')]) }));
 log(`boot.ps1 → s3://${dataBucket}/${bootKey}`);
 
-const base = (await ec2.send(new DescribeImagesCommand({
-  Owners: ['amazon'], Filters: [{ Name: 'name', Values: ['Windows_Server-2022-English-Full-Base-*'] }, { Name: 'state', Values: ['available'] }],
-}))).Images.sort((a, b) => b.CreationDate.localeCompare(a.CreationDate))[0];
+// --refresh:從目前使用中的映像起機,只更新 boot.ps1 與工具套件(不重裝驅動 / DCV,約 15 分鐘)。
+const REFRESH = process.argv.includes('--refresh');
+const currentAmi = REFRESH
+  ? await ssm.send(new (await import('@aws-sdk/client-ssm')).GetParameterCommand({ Name: paramName })).then((r) => r.Parameter?.Value).catch(() => null)
+  : null;
+if (REFRESH && !currentAmi) throw new Error(`--refresh 需要已存在的映像(SSM ${paramName})`);
+const base = REFRESH
+  ? { ImageId: currentAmi, Name: `(refresh) ${currentAmi}` }
+  : (await ec2.send(new DescribeImagesCommand({
+    Owners: ['amazon'], Filters: [{ Name: 'name', Values: ['Windows_Server-2022-English-Full-Base-*'] }, { Name: 'state', Values: ['available'] }],
+  }))).Images.sort((a, b) => b.CreationDate.localeCompare(a.CreationDate))[0];
 log(`基底映像 ${base.ImageId} ${base.Name}`);
 
-const run1 = await ec2.send(new RunInstancesCommand({
+const REUSE = argOf('instance', '');
+const run1 = REUSE ? { Instances: [{ InstanceId: REUSE }] } : await ec2.send(new RunInstancesCommand({
   ImageId: base.ImageId, InstanceType: BUILD_TYPE, MinCount: 1, MaxCount: 1,
   SubnetId: subnetId, SecurityGroupIds: [sgId], IamInstanceProfile: { Arn: profileArn },
   BlockDeviceMappings: [{ DeviceName: '/dev/sda1', Ebs: { VolumeSize: 60, VolumeType: 'gp3', DeleteOnTermination: true } }],
@@ -129,7 +138,8 @@ try {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $null = New-Item -ItemType Directory -Force -Path C:\playagent, C:\playagent\pkg, C:\playagent\dl
-Import-Module AWS.Tools.S3
+# AWS 官方 Windows 映像內建的是 AWSPowerShell(單一大模組),沒有 AWS.Tools.*;cmdlet 名稱相同。
+Import-Module AWSPowerShell -ErrorAction SilentlyContinue
 Write-Output "[1/7] NVIDIA GRID 驅動"
 $k = (Get-S3Object -BucketName ec2-windows-nvidia-drivers -KeyPrefix latest/ -Region us-east-1 | Where-Object { $_.Key -match '\.exe$' } | Select-Object -First 1).Key
 Write-Output "  $k"
@@ -183,7 +193,18 @@ $st = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -Allow
 $null = Register-ScheduledTask -TaskName PlayAgentBoot -Action $a -Trigger $t -Principal $pr -Settings $st -Force
 Write-Output "[7/7] 完成(稍後重開機)"
 `;
-  await run(iid, '安裝驅動、DCV、工具與設定', setup, 3600);
+  const refresh = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Import-Module AWSPowerShell -ErrorAction SilentlyContinue
+Write-Output "更新工具套件與 boot.ps1"
+$null = Read-S3Object -BucketName ${glsBucket} -KeyPrefix app/v1/ -Folder C:\playagent\pkg -Region ${REGION}
+$null = Read-S3Object -BucketName ${dataBucket} -Key ${bootKey} -File C:\playagent\boot.ps1 -Region ${REGION}
+Remove-Item C:\playagent\diag.json, C:\playagent\diag.png, C:\playagent\boot.log -ErrorAction SilentlyContinue
+Write-Output "  pkg 檔案數 $((Get-ChildItem C:\playagent\pkg -Recurse -File).Count)"
+`;
+  if (REFRESH) await run(iid, '更新 boot.ps1 與工具套件', refresh, 1800);
+  else await run(iid, '安裝驅動、DCV、工具與設定', setup, 3600);
   log('重開機(驅動與 UAC 設定要重開才生效)');
   await run(iid, '重開機', 'Start-Sleep 5; Restart-Computer -Force', 120).catch(() => {});
   await sleep(90_000);

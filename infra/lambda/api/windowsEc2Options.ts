@@ -20,6 +20,16 @@ export const WINDOWS_EC2_HOURLY: Record<string, number> = {
   'g6.2xlarge': 1.3456,
 };
 
+/** 機型實際的 GPU(容量不足回落到別的機型時,畫面上要寫實際那一台)。 */
+export const WINDOWS_EC2_GPU: Record<string, string> = {
+  'g4dn.xlarge': 'NVIDIA T4 · 16 GB',
+  'g4dn.2xlarge': 'NVIDIA T4 · 16 GB',
+  'g5.xlarge': 'NVIDIA A10G · 24 GB',
+  'g5.2xlarge': 'NVIDIA A10G · 24 GB',
+  'g6.xlarge': 'NVIDIA L4 · 24 GB',
+  'g6.2xlarge': 'NVIDIA L4 · 24 GB',
+};
+
 export interface TierInfo {
   /** 首選機型 + 容量不足時的回落(同等級或略高)。計價以實際起成功的那一台為準。 */
   instanceTypes: string[];
