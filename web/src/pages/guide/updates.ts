@@ -91,6 +91,17 @@ const zhHant: GuideUpdate = {
   },
   extraSections: [
     {
+      id: 'prepare',
+      title: '建立應用後:先準備環境',
+      intro: '建立 Windows、Android 或 Web 應用後,會直接帶到「快照」分頁。先把遊戲裝好、開到可以開始測的畫面,存成一份快照;之後的測試都從這份開始,不用每次重新安裝、下載、跑開場。iOS 與真機不能存快照,沒有這一步。',
+      steps: [
+        { title: '交給 AI 準備', body: '上傳的安裝檔會先自動裝好。AI 開遊戲、等下載 / 更新完成、關掉公告與彈窗、跳過開場,停在主選單、大廳或登入畫面,等畫面靜止(沒有動畫在播)就自動存成快照。不會登入帳號、不會購買、不會改設定。Windows 上即使中途結束,只要遊戲跑起來過也會存,下載不白費。' },
+        { title: '自己手動準備', body: '環境開好、遊戲裝好後交給你操作(例如登入帳號、跑新手教學),好了在任務頁按「存成快照」。時間上限可選 15~180 分鐘。' },
+        { title: '快照會附什麼', body: '存檔那一刻的截圖、版本 / 環境 / 大小等系統資訊,以及 AI 看截圖寫的三行摘要(畫面、進度、狀態)。摘要不寫帳號名稱等個人資料,每份約 US$0.002。在快照分頁可以改名、寫備註。' },
+        { title: 'Android 用哪個環境', body: '準備環境會自動改用 Android 容器(真機不能存快照)。之後的測試可以從這份快照開始,也可以照舊用真機。' },
+      ],
+    },
+    {
       id: 'snapshots',
       title: '快照(免重裝、免重登)',
       intro: '快照是一個「已經準備好的起點」:遊戲已安裝、已登入、跑過新手教學。Android 容器、Windows 與 Web 都有。在應用工作區的「快照」分頁管理。',
@@ -177,6 +188,17 @@ const en: GuideUpdate = {
     },
   },
   extraSections: [
+    {
+      id: 'prepare',
+      title: 'After creating an app: prepare the environment',
+      intro: 'After you create a Windows, Android or Web app you land on its Snapshots tab. Install the game, bring it to a screen where testing can start and save it as a snapshot; later runs start from it, so they skip installing, downloading and the intro. iOS and real devices cannot save snapshots, so they skip this step.',
+      steps: [
+        { title: 'Let AI prepare', body: 'The uploaded build is installed first. The AI opens the game, waits for downloads and updates, closes notices and pop-ups, skips the intro, stops at the main menu, lobby or sign-in screen, and saves a snapshot once the screen is still (no animation playing). It does not sign in, buy anything or change settings. On Windows the snapshot is saved even if the run ends early, as long as the game ran, so downloads are not wasted.' },
+        { title: 'Prepare it myself', body: 'The environment opens with the game installed and you operate it (for example sign in or play the tutorial), then press Save snapshot on the task page. The time limit is 15–180 minutes.' },
+        { title: 'What a snapshot includes', body: 'A screenshot from the moment it was saved, system facts (build, environment, size), and a three-line AI summary of the screenshot (screen, progress, state). The summary leaves out account names and other personal data and costs about US$0.002. Rename it or add notes on the Snapshots tab.' },
+        { title: 'Which Android runtime', body: 'Preparing switches to the Android container automatically (real devices cannot save snapshots). Later runs can start from the snapshot or still use a real device.' },
+      ],
+    },
     {
       id: 'snapshots',
       title: 'Snapshots (skip install and sign-in)',
@@ -265,6 +287,17 @@ const zhHans: GuideUpdate = {
   },
   extraSections: [
     {
+      id: 'prepare',
+      title: '建立应用后:先准备环境',
+      intro: '建立 Windows、Android 或 Web 应用后,会直接带到「快照」分页。先把游戏装好、开到可以开始测的画面,存成一份快照;之后的测试都从这份开始,不用每次重新安装、下载、跑开场。iOS 与真机不能存快照,没有这一步。',
+      steps: [
+        { title: '交给 AI 准备', body: '上传的安装包会先自动装好。AI 打开游戏、等下载 / 更新完成、关掉公告与弹窗、跳过开场,停在主菜单、大厅或登录画面,等画面静止(没有动画在播)就自动存成快照。不会登录账号、不会购买、不会改设置。Windows 上即使中途结束,只要游戏跑起来过也会存,下载不白费。' },
+        { title: '自己手动准备', body: '环境开好、游戏装好后交给你操作(例如登录账号、跑新手教学),好了在任务页按「存成快照」。时间上限可选 15~180 分钟。' },
+        { title: '快照会附什么', body: '存档那一刻的截图、版本 / 环境 / 大小等系统信息,以及 AI 看截图写的三行摘要(画面、进度、状态)。摘要不写账号名称等个人资料,每份约 US$0.002。在快照分页可以改名、写备注。' },
+        { title: 'Android 用哪个环境', body: '准备环境会自动改用 Android 容器(真机不能存快照)。之后的测试可以从这份快照开始,也可以照旧用真机。' },
+      ],
+    },
+    {
       id: 'snapshots',
       title: '快照(免重装、免重登)',
       intro: '快照是一个「已经准备好的起点」:游戏已安装、已登录、跑过新手教学。Android 容器、Windows 与 Web 都有。在应用工作区的「快照」分页管理。',
@@ -352,6 +385,17 @@ const ja: GuideUpdate = {
   },
   extraSections: [
     {
+      id: 'prepare',
+      title: 'アプリ作成後:まず環境を準備',
+      intro: 'Windows・Android・Web のアプリを作成すると、そのまま「スナップショット」タブに移動します。ゲームをインストールしてテストを始められる画面まで進め、スナップショットとして保存します。以後のテストはここから始まるので、毎回のインストール・ダウンロード・オープニングが不要です。iOS と実機はスナップショットを保存できないため、この手順はありません。',
+      steps: [
+        { title: 'AI に準備させる', body: 'アップロードしたビルドを先に自動でインストールします。AI がゲームを起動し、ダウンロード / 更新の完了を待ち、お知らせやポップアップを閉じ、オープニングを飛ばして、メインメニュー・ロビー・ログイン画面で画面が静止したら(アニメーションが再生中でなければ)自動で保存します。ログイン・購入・設定変更はしません。Windows では途中で終わってもゲームが起動していれば保存するので、ダウンロードが無駄になりません。' },
+        { title: '自分で準備する', body: '環境が起動しゲームがインストールされたら操作をお任せします(例:ログイン、チュートリアル)。完了したらタスクページで「スナップショットを保存」を押します。制限時間は 15〜180 分から選べます。' },
+        { title: 'スナップショットに付くもの', body: '保存時のスクリーンショット、ビルド・環境・サイズなどのシステム情報、スクリーンショットを見て AI が書く 3 行の要約(画面・進捗・状態)。要約にはアカウント名などの個人情報を書きません。1 件約 US$0.002 です。スナップショットタブで名前の変更やメモの追加ができます。' },
+        { title: 'Android の実行環境', body: '準備時は自動で Android コンテナに切り替わります(実機はスナップショットを保存できません)。以後のテストはこのスナップショットから始めることも、これまで通り実機を使うこともできます。' },
+      ],
+    },
+    {
       id: 'snapshots',
       title: 'スナップショット(再インストール・再ログイン不要)',
       intro: 'スナップショットは「準備済みの開始点」です:ゲームはインストール済み・ログイン済み・チュートリアル済み。Android コンテナ、Windows、Web で使え、アプリのワークスペースの「スナップショット」タブで管理します。',
@@ -438,6 +482,17 @@ const ko: GuideUpdate = {
     },
   },
   extraSections: [
+    {
+      id: 'prepare',
+      title: '앱을 만든 뒤: 먼저 환경 준비',
+      intro: 'Windows·Android·Web 앱을 만들면 바로 "스냅샷" 탭으로 이동합니다. 게임을 설치하고 테스트를 시작할 수 있는 화면까지 연 뒤 스냅샷으로 저장합니다. 이후 테스트는 여기서 시작하므로 매번 설치·다운로드·오프닝을 반복하지 않습니다. iOS와 실기기는 스냅샷을 저장할 수 없어 이 단계가 없습니다.',
+      steps: [
+        { title: 'AI에게 맡기기', body: '업로드한 빌드를 먼저 자동으로 설치합니다. AI가 게임을 열고, 다운로드 / 업데이트 완료를 기다리고, 공지와 팝업을 닫고, 오프닝을 건너뛴 뒤 메인 메뉴·로비·로그인 화면에서 화면이 멈추면(애니메이션이 재생 중이 아니면) 자동으로 저장합니다. 로그인·구매·설정 변경은 하지 않습니다. Windows에서는 중간에 끝나도 게임이 실행된 적이 있으면 저장하므로 다운로드가 헛되지 않습니다.' },
+        { title: '직접 준비하기', body: '환경이 열리고 게임이 설치되면 직접 조작합니다(예: 로그인, 튜토리얼). 끝나면 작업 페이지에서 "스냅샷 저장"을 누르세요. 시간 제한은 15~180분 중에서 고릅니다.' },
+        { title: '스냅샷에 포함되는 것', body: '저장 시점의 스크린샷, 빌드·환경·크기 같은 시스템 정보, 그리고 AI가 스크린샷을 보고 쓴 3줄 요약(화면·진행·상태). 요약에는 계정 이름 등 개인 정보를 쓰지 않으며 건당 약 US$0.002입니다. 스냅샷 탭에서 이름을 바꾸거나 메모를 남길 수 있습니다.' },
+        { title: 'Android 실행 환경', body: '준비할 때는 자동으로 Android 컨테이너로 바뀝니다(실기기는 스냅샷을 저장할 수 없음). 이후 테스트는 이 스냅샷에서 시작할 수도, 지금처럼 실기기를 쓸 수도 있습니다.' },
+      ],
+    },
     {
       id: 'snapshots',
       title: '스냅샷(재설치·재로그인 생략)',
