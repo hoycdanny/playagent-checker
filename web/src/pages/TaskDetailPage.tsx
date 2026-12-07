@@ -598,8 +598,9 @@ export default function TaskDetailPage() {
         <section ref={phoneRef} className="detail__col dstage__phone" aria-label={t('detail.liveView')}>
           {isLive && (liveFrameUrl || latestStep) && <span className="detail__live-badge dstage__badge">{t('detail.liveBadge')}</span>}
           {!isLive && keycast && <kbd className="detail__keycast" aria-live="off">⌨ {keyInputText(keycast)}</kbd>}
-          {/* 開機中(還沒有畫面):顯示 Device Farm 開機各階段 */}
-          {steps.length === 0 && (
+          {/* 開機中(還沒有畫面):顯示開機各階段。即時畫面一出來就收起來 ——
+              手動建立快照的任務在測試人員動手前一直沒有步驟,不收的話開機進度會一直佔掉畫面的位置。 */}
+          {steps.length === 0 && !((liveFrameUrl || liveUrl) && (isLive || !!boot?.at?.run)) && (
             <BootTimeline
               state={state}
               lang={lang}
