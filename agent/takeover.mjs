@@ -24,7 +24,10 @@
  */
 
 /** 允許的操作種類。與兩個 runner 的 client.act 能力對齊。 */
-export const TAKEOVER_KINDS = ['tap', 'drag', 'key', 'type', 'back', 'swipe'];
+export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back', 'swipe'];
+
+/** 拖曳軌跡最多保留幾個點(前端已抽樣;這裡再擋一次,避免一筆操作塞進上千個點)。 */
+export const TAKEOVER_PATH_MAX = 40;
 
 /** 檔名 → id(只收合法 id,擋掉路徑穿越與垃圾檔名)。 */
 const ID_RE = /^cmd-[a-z0-9]{6,32}$/;
@@ -160,19 +163,37 @@ export function normalizeAction(c, id) {
   const base = { id: id ?? String(c.id ?? ''), kind };
   if (kind === 'tap') {
     const point = validPoint(c.point);
+    if (!point) return null;
+    return { ...base, point, ...(c.button === 'right' ? { button: 'right' } : {}) };
+  }
+  if (kind === 'doubletap') {
+    const point = validPoint(c.point);
     return point ? { ...base, point } : null;
+  }
+  if (kind === 'hold') {
+    const point = validPoint(c.point);
+    return point ? { ...base, point, holdMs: clampInt(c.holdMs, 100, 8000, 800) } : null;
+  }
+  if (kind === 'scroll') {
+    const point = validPoint(c.point);
+    const notches = clampInt(c.notches, -20, 20, 0);
+    return point && notches ? { ...base, point, notches } : null;
   }
   if (kind === 'drag' || kind === 'swipe') {
     const point = validPoint(c.point);
     const to = validPoint(c.to);
     if (!point || !to) return null;
-    return { ...base, kind: 'drag', point, to, dragMs: clampInt(c.dragMs, 50, 5000, 600) };
+    // path:實際拖過的軌跡(含起點與終點)。點不合法就整條丟掉,退回直線拖曳。
+    const raw = Array.isArray(c.path) ? c.path.slice(0, TAKEOVER_PATH_MAX) : [];
+    const path = raw.map(validPoint);
+    const okPath = path.length >= 3 && path.every(Boolean) ? path : null;
+    return { ...base, kind: 'drag', point, to, dragMs: clampInt(c.dragMs, 50, 5000, 600), ...(okPath ? { path: okPath } : {}) };
   }
   if (kind === 'key') {
     const key = String(c.key || '').trim().slice(0, 20);
     if (!key) return null;
     const repeat = clampInt(c.repeat, 1, 20, 1);
-    const holdMs = c.holdMs === undefined || c.holdMs === null ? undefined : clampInt(c.holdMs, 10, 5000, 0);
+    const holdMs = c.holdMs === undefined || c.holdMs === null ? undefined : clampInt(c.holdMs, 10, 8000, 0);
     return { ...base, key, repeat, ...(holdMs ? { holdMs } : {}) };
   }
   if (kind === 'type') {
@@ -180,6 +201,60 @@ export function normalizeAction(c, id) {
     return text ? { ...base, text, ...(c.secret === true ? { secret: true } : {}) } : null;
   }
   return base; // back
+}
+
+/**
+ * 手動操作 → 裝置指令(client.act 的格式)。兩個 runner 共用,同一個手勢在 Android / Windows / Web 語意一致。
+ * w,h = 目前畫面像素(相對座標乘上去);platform 決定「右鍵 / 滾輪」在觸控裝置上要怎麼表現。
+ *
+ *   tap(右鍵)   滑鼠平台 → 右鍵點一下;觸控 → 長按 600ms(Android 上等同「右鍵選單」的手勢)
+ *   doubletap     兩下之間的間隔由驅動端控制(網路延遲不能夾在兩下中間,否則遊戲只會看到兩次單擊)
+ *   drag + path   照實際拖過的軌跡走(path 動作);沒有軌跡才走直線
+ *   scroll        滑鼠平台 → 滾輪;觸控 → 往反方向滑(手指往上 = 內容往下捲)
+ *
+ * @param {object} act normalizeAction 的結果
+ * @param {number} w
+ * @param {number} h
+ * @param {{ touch?: boolean }} [opt] touch = 觸控裝置(Android)
+ * @returns {object|null}
+ */
+export function takeoverDeviceCmd(act, w, h, { touch = false } = {}) {
+  const px = (p) => ({ x: Math.round(p.x * w), y: Math.round(p.y * h) });
+  switch (act?.kind) {
+    case 'tap':
+      if (act.button === 'right') return touch ? { action: 'hold', ...px(act.point), holdMs: 600 } : { action: 'tap', ...px(act.point), button: 'right' };
+      return { action: 'tap', ...px(act.point) };
+    case 'doubletap':
+      return { action: 'doubletap', ...px(act.point) };
+    case 'hold':
+      return { action: 'hold', ...px(act.point), holdMs: act.holdMs };
+    case 'drag': {
+      const a = px(act.point);
+      const b = px(act.to);
+      if (Array.isArray(act.path) && act.path.length >= 3) {
+        return { action: 'path', points: act.path.map(px), durationMs: act.dragMs, x: a.x, y: a.y, x2: b.x, y2: b.y, pressMs: 0, drag: true };
+      }
+      return { action: 'swipe', x: a.x, y: a.y, x2: b.x, y2: b.y, durationMs: act.dragMs, drag: true };
+    }
+    case 'scroll': {
+      const a = px(act.point);
+      if (!touch) return { action: 'scroll', ...a, notches: act.notches };
+      // 觸控:每格約畫面高的 12%,最多滑 70%;往下捲 = 手指往上滑。
+      const dist = Math.round(Math.min(0.7, 0.12 * Math.abs(act.notches)) * h);
+      const dir = act.notches > 0 ? -1 : 1;
+      const y2 = Math.max(0, Math.min(h - 1, a.y + dir * dist));
+      return { action: 'swipe', x: a.x, y: a.y, x2: a.x, y2, durationMs: 300, drag: true };
+    }
+    case 'key':
+      return { action: 'key', key: act.key, repeat: act.repeat, ...(act.holdMs ? { holdMs: act.holdMs } : {}) };
+    case 'type':
+      // enter:false = 不要自動補 Enter(網頁驅動預設會補;接管時由測試人員自己決定要不要按)。
+      return { action: 'type', text: act.text, enter: false };
+    case 'back':
+      return { action: 'back' };
+    default:
+      return null;
+  }
 }
 
 /** 夾到 [lo, hi];不是數字回 fallback。 */

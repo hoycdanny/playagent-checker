@@ -1,5 +1,6 @@
 import { apiGet, apiPost, apiPut } from './client.ts';
 import { gestureBody, type PickPoint } from '../components/tasks/LivePlayer.tsx';
+import { takeoverInputBody, type TakeoverInput } from '../components/tasks/playInput.ts';
 
 /**
  * 接管模式:測試人員自己操作被測畫面,AI 退到旁邊。
@@ -50,15 +51,9 @@ export function sendTakeoverGesture(jobId: string, p: PickPoint): Promise<{ id: 
   });
 }
 
-/** 送一個按鍵 / 文字 / 返回。 */
-export function sendTakeoverAction(
-  jobId: string,
-  action:
-    | { kind: 'key'; key: string; repeat?: number; holdMs?: number }
-    | { kind: 'type'; text: string; secret?: boolean }
-    | { kind: 'back' },
-): Promise<{ id: string }> {
-  return apiPost<{ id: string }>(`/tasks/${encodeURIComponent(jobId)}/takeover/input`, action);
+/** 送一個接管輸入:手勢(點 / 雙擊 / 長按 / 右鍵 / 拖曳軌跡 / 滾輪 / 按鍵)、文字或返回。 */
+export function sendTakeoverAction(jobId: string, action: TakeoverInput): Promise<{ id: string }> {
+  return apiPost<{ id: string }>(`/tasks/${encodeURIComponent(jobId)}/takeover/input`, takeoverInputBody(action));
 }
 
 /** 接管期間錄到的操作序列 + 可存成案例的 YAML。沒有錄到任何操作時後端回 404。 */

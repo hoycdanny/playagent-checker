@@ -19,7 +19,10 @@ while ($true) {
     $result = switch ($req.cmd) {
       'shot' { [WinHelper]::Shot() }
       'size' { @{ width = [WinHelper]::Width; height = [WinHelper]::Height } }
-      'click' { [WinHelper]::Click([int]$a.x, [int]$a.y); $true }
+      'click' { if ([string]$a.button -eq 'right') { [WinHelper]::RightClick([int]$a.x, [int]$a.y) } else { [WinHelper]::Click([int]$a.x, [int]$a.y) }; $true }
+      'dclick' { [WinHelper]::DoubleClick([int]$a.x, [int]$a.y); $true }
+      'wheel' { [WinHelper]::Wheel([int]$a.x, [int]$a.y, [int]$a.notches); $true }
+      'path' { [WinHelper]::PathDrag([int[]]@($a.xs), [int[]]@($a.ys), [int]$a.ms); $true }
       'drag' { [WinHelper]::Drag([int]$a.x, [int]$a.y, [int]$a.x2, [int]$a.y2, [int]$a.ms); $true }
       'type' { [WinHelper]::TypeText([string]$a.text); $true }
       'key' { $hold = if ($a.ms) { [int]$a.ms } else { 80 }; [WinHelper]::Key([int]$a.vk, $hold); $true }

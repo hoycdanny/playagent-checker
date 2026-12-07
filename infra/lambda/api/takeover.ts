@@ -17,8 +17,11 @@ import { newCommandId } from './operatorCommands.js';
 export class TakeoverValidationError extends Error {}
 
 /** runner(agent/takeover.mjs)支援的操作種類。 */
-export const TAKEOVER_KINDS = ['tap', 'drag', 'key', 'type', 'back'] as const;
+export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back'] as const;
 export type TakeoverKind = (typeof TAKEOVER_KINDS)[number];
+
+/** 拖曳軌跡最多幾個點(與 agent/takeover.mjs 的 TAKEOVER_PATH_MAX 一致)。 */
+export const TAKEOVER_PATH_MAX = 40;
 
 /** 單次測試的手動操作筆數上限:純粹防爆(誤觸自動化腳本),正常手動遠達不到。 */
 export const MAX_TAKEOVER_ACTIONS = 5000;
@@ -35,6 +38,12 @@ export interface TakeoverAction {
   point?: { x: number; y: number };
   to?: { x: number; y: number };
   dragMs?: number;
+  /** 拖曳實際走過的軌跡(含起點與終點)。 */
+  path?: Array<{ x: number; y: number }>;
+  /** 右鍵(滑鼠平台;觸控裝置上執行成長按)。 */
+  button?: 'right';
+  /** 滾輪格數,正 = 往下捲。 */
+  notches?: number;
   key?: string;
   repeat?: number;
   holdMs?: number;
@@ -109,14 +118,40 @@ export function validateTakeoverAction(body: unknown): Omit<TakeoverAction, 'id'
   if (kind === 'tap') {
     const point = parsePoint(b['point'], 'point');
     if (!point) throw new TakeoverValidationError('tap 需要 point');
+    return { kind, point, ...(b['button'] === 'right' ? { button: 'right' as const } : {}) };
+  }
+  if (kind === 'doubletap') {
+    const point = parsePoint(b['point'], 'point');
+    if (!point) throw new TakeoverValidationError('doubletap 需要 point');
     return { kind, point };
+  }
+  if (kind === 'hold') {
+    const point = parsePoint(b['point'], 'point');
+    if (!point) throw new TakeoverValidationError('hold 需要 point');
+    return { kind, point, holdMs: clampInt(b['holdMs'], 100, 8000, 800) };
+  }
+  if (kind === 'scroll') {
+    const point = parsePoint(b['point'], 'point');
+    if (!point) throw new TakeoverValidationError('scroll 需要 point');
+    const notches = clampInt(b['notches'], -20, 20, 0);
+    if (!notches) throw new TakeoverValidationError('scroll 需要 notches(非 0 的整數,正 = 往下捲)');
+    return { kind, point, notches };
   }
   if (kind === 'drag') {
     const point = parsePoint(b['point'], 'point');
     const to = parsePoint(b['to'], 'to');
     if (!point || !to) throw new TakeoverValidationError('drag 需要 point 與 to');
-    if (point.x === to.x && point.y === to.y) throw new TakeoverValidationError('拖曳的起點與終點不能相同');
-    return { kind, point, to, dragMs: clampInt(b['dragMs'], 50, 5000, 600) };
+    // path:實際拖過的軌跡(前端抽樣,含起點與終點)。有一個點不合法就整筆拒絕,不要送半條路徑。
+    let path: Array<{ x: number; y: number }> | undefined;
+    if (Array.isArray(b['path'])) {
+      const raw = b['path'] as unknown[];
+      if (raw.length > TAKEOVER_PATH_MAX) throw new TakeoverValidationError(`path 最多 ${TAKEOVER_PATH_MAX} 個點`);
+      const pts = raw.map((p, i) => parsePoint(p, `path[${i}]`)).filter((p): p is { x: number; y: number } => !!p);
+      if (pts.length >= 3) path = pts;
+    }
+    // 起終點相同只有在「有軌跡」時才合理(畫一圈回到原點);沒軌跡就是沒拖。
+    if (point.x === to.x && point.y === to.y && !path) throw new TakeoverValidationError('拖曳的起點與終點不能相同');
+    return { kind, point, to, dragMs: clampInt(b['dragMs'], 50, 5000, 600), ...(path ? { path } : {}) };
   }
   if (kind === 'key') {
     const key = String(b['key'] ?? '').trim().slice(0, 20);
@@ -124,7 +159,7 @@ export function validateTakeoverAction(body: unknown): Omit<TakeoverAction, 'id'
     return {
       kind, key,
       repeat: clampInt(b['repeat'], 1, 20, 1),
-      ...(b['holdMs'] === undefined || b['holdMs'] === null ? {} : { holdMs: clampInt(b['holdMs'], 10, 5000, 250) }),
+      ...(b['holdMs'] === undefined || b['holdMs'] === null ? {} : { holdMs: clampInt(b['holdMs'], 10, 8000, 250) }),
     };
   }
   if (kind === 'type') {
@@ -165,8 +200,12 @@ export interface TakeoverScriptAction {
   point?: { x: number; y: number };
   to?: { x: number; y: number };
   dragMs?: number;
+  path?: Array<{ x: number; y: number }>;
+  button?: 'right';
+  notches?: number;
   key?: string;
   repeat?: number;
+  holdMs?: number;
   text?: string;
   /** 輸入了機密文字(內容沒有記錄)。 */
   secret?: boolean;
@@ -206,12 +245,24 @@ export function takeoverScriptToYaml(script: TakeoverScript, name: string): stri
   let n = 1;
   for (const a of script.actions) {
     const where = a.screen ? `在「${a.screen}」` : '';
+    const at = (p: { x: number; y: number }) => `(${pct(p.x)}, ${pct(p.y)})`;
+    const sec = (ms: number) => `${Math.round(ms / 100) / 10} 秒`;
     if (a.kind === 'tap' && a.point) {
-      lines.push(`  ${n++}. ${where}點擊畫面位置 (${pct(a.point.x)}, ${pct(a.point.y)})`);
+      lines.push(`  ${n++}. ${where}${a.button === 'right' ? '右鍵點擊' : '點擊'}畫面位置 ${at(a.point)}`);
+    } else if (a.kind === 'doubletap' && a.point) {
+      lines.push(`  ${n++}. ${where}雙擊畫面位置 ${at(a.point)}`);
+    } else if (a.kind === 'hold' && a.point) {
+      lines.push(`  ${n++}. ${where}長按畫面位置 ${at(a.point)} ${sec(a.holdMs ?? 800)}`);
+    } else if (a.kind === 'scroll' && a.point && a.notches) {
+      lines.push(`  ${n++}. ${where}在 ${at(a.point)} 用滾輪往${a.notches > 0 ? '下' : '上'}捲 ${Math.abs(a.notches)} 格`);
     } else if (a.kind === 'drag' && a.point && a.to) {
-      lines.push(`  ${n++}. ${where}從 (${pct(a.point.x)}, ${pct(a.point.y)}) 拖曳到 (${pct(a.to.x)}, ${pct(a.to.y)})`);
+      // 軌跡只寫幾個代表點(最多 4 個),一整串座標人看不懂也改不動。
+      const mid = a.path && a.path.length > 2 ? a.path.slice(1, -1) : [];
+      const pick = mid.length <= 4 ? mid : [1, 2, 3, 4].map((k) => mid[Math.floor((k * mid.length) / 5)]!);
+      const via = pick.length ? `,沿途經過 ${pick.map(at).join(' → ')}` : '';
+      lines.push(`  ${n++}. ${where}從 ${at(a.point)} 拖曳到 ${at(a.to)}${via}${pick.length ? `(${sec(a.dragMs ?? 600)})` : ''}`);
     } else if (a.kind === 'key' && a.key) {
-      lines.push(`  ${n++}. ${where}按下按鍵 ${a.key}${a.repeat && a.repeat > 1 ? ` ${a.repeat} 次` : ''}`);
+      lines.push(`  ${n++}. ${where}${a.holdMs && a.holdMs >= 300 ? `按住按鍵 ${a.key} ${sec(a.holdMs)}` : `按下按鍵 ${a.key}`}${a.repeat && a.repeat > 1 ? ` ${a.repeat} 次` : ''}`);
     } else if (a.kind === 'type' && a.secret) {
       // 密碼沒有被記錄:提示改用 App 憑證的佔位符(真值只在送到裝置那一刻替換)。
       lines.push(`  ${n++}. ${where}輸入密碼 \${password}(錄製時沒有記錄內容;請在 App 憑證設定 password)`);

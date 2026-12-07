@@ -290,7 +290,20 @@ export class WindowsClient {
     const W = this.#w || 1920, H = this.#h || 1080;
     switch (cmd.action) {
       case 'tap':
-        return this.#call('click', { x: r(cmd.x), y: r(cmd.y) });
+        return this.#call('click', { x: r(cmd.x), y: r(cmd.y), ...(cmd.button === 'right' ? { button: 'right' } : {}) });
+      // doubletap:兩下在主機上連續送(間隔 60ms,在 Windows 預設 500ms 的雙擊時間內)。
+      case 'doubletap':
+        return this.#call('dclick', { x: r(cmd.x), y: r(cmd.y) });
+      // scroll:滑鼠滾輪,notches 正 = 往下捲(一格 = WHEEL_DELTA 120)。
+      case 'scroll':
+        return this.#call('wheel', { x: r(cmd.x), y: r(cmd.y), notches: Math.max(-20, Math.min(20, r(Number(cmd.notches) || 0))) });
+      // path:按住左鍵沿著軌跡走(測試人員實際拖過的路線),不是起點到終點的直線。
+      case 'path': {
+        const pts = (Array.isArray(cmd.points) ? cmd.points : []).filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)).slice(0, 60);
+        if (pts.length < 2) throw new Error('path 至少需要 2 個座標點');
+        const ms = Math.max(100, Math.min(8000, Number(cmd.durationMs) || 800));
+        return this.#call('path', { xs: pts.map((p) => r(p.x)), ys: pts.map((p) => r(p.y)), ms }, ms + 15_000);
+      }
       case 'swipe':
         return this.#call('drag', { x: r(cmd.x), y: r(cmd.y), x2: r(cmd.x2 ?? cmd.x), y2: r(cmd.y2 ?? cmd.y), ms: r(cmd.durationMs ?? 500) }, 20_000);
       case 'move':
@@ -318,7 +331,7 @@ export class WindowsClient {
         const vk = vkOf(cmd.key);
         if (!vk) throw new Error(`不支援的按鍵:${cmd.key}`);
         // holdMs:按住多久(平台遊戲往右走要按住方向鍵);repeat:連按幾次(選單往下移幾格)。
-        const ms = Math.max(50, Math.min(5000, Number(cmd.holdMs) || 80));
+        const ms = Math.max(50, Math.min(8000, Number(cmd.holdMs) || 80));
         const times = Math.max(1, Math.min(20, Math.round(Number(cmd.repeat) || 1)));
         // 按鍵送給「前景視窗」:前景不是遊戲(桌面、主控台、別的視窗)時鍵會送錯地方,
         // 畫面毫無反應,AI 只能猜「是不是沒焦點」再去點標題列。先把遊戲拉到前景再按。

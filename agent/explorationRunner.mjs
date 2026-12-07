@@ -56,7 +56,7 @@ import { SCENE_CROP, isBlocked, normDir, turnDir } from './moveFeedback.mjs';
 import { createDeviceLogs } from './deviceLogs.mjs';
 import { nextDeadline } from './deadlineLease.mjs';
 import { createAgentTeam, normalizeElements, screenFromSeen, scriptSteps, VISION_ELEMENTS_NOTE } from './agentTeam.mjs';
-import { createTakeover } from './takeover.mjs';
+import { createTakeover, takeoverDeviceCmd } from './takeover.mjs';
 import { createSnapshotWatch } from './snapshotRequest.mjs';
 /** 手動建立快照的訊號(main 開頭讀 job.json 後建立;非手動模式 active=false)。 */
 let snapWatch = null;
@@ -1476,6 +1476,8 @@ async function main() {
 
   let liveBusy = false;
   let liveLastShotAt = 0;
+  /** 即時畫面最近一張原圖(PNG base64)—— 接管時當「動作前的畫面」,省一次同步截圖。 */
+  let liveLastFrame = null;
   const liveTick = async () => {
     if (liveBusy) return;
     // 影片串流正常時,截圖幀只當備援/封面(每 5 秒一張),把 Appium 時間留給 AI 與影片。
@@ -1484,6 +1486,7 @@ async function main() {
     liveLastShotAt = Date.now();
     try {
       const b64 = await client.takeScreenshot();
+      liveLastFrame = { b64, at: Date.now() };
       const png = Buffer.from(b64, 'base64');
       // 原圖 PNG 太大(數 MB),前端來不及下載下一幀就被換掉 → 畫面看似凍結。壓成小 JPEG 再上傳。
       const jpg = MAGICK ? await liveJpeg(png) : null;
@@ -1735,25 +1738,36 @@ async function main() {
    * 接管模式:執行一筆手動操作並記成一步(與 web runner 同語意,見 webExplorationRunner)。
    * 標 by='operator',報告才分得出「這步是人做的」(見 report/metrics.ts 的 MetricContext)。
    */
-  const applyTakeoverAction = async (act, idx) => {
+  // 接管的手感:每個手動操作前「同步截一張圖」在 Device Farm 要 0.5~1.5 秒,會直接疊在延遲上。
+  // 改用最近 2.5 秒內已經有的畫面(即時畫面輪播 / 上一個操作後的背景截圖)當「動作前的畫面」;
+  // 都沒有才同步截。同一批連續送來的操作(連點、連按)後面幾個不截圖(quick),依序直接執行。
+  let tkFrame = null;   // { b64, at } 上一個操作之後背景截的圖
+  let tkGrabSeq = 0;    // 新操作進來就作廢還在等的背景截圖
+  let tkDim = null;     // 最近一次的畫面像素 { w, h }
+  let tkSpaceKey = '';  // 已經設定過的座標空間(尺寸沒變就不再設)
+  let tkStatusAt = 0;
+  const tkFreshFrame = () => {
+    const c = [tkFrame, liveLastFrame].filter((f) => f && Date.now() - f.at < 2500).sort((a, b) => b.at - a.at)[0];
+    return c?.b64 ?? null;
+  };
+
+  const applyTakeoverAction = async (act, idx, { quick = false } = {}) => {
     const t0 = Date.now();
-    let shot = null;
-    try { shot = await client.takeScreenshot(); } catch { /* 截不到就不附圖,動作照做 */ }
+    tkGrabSeq += 1;
+    let shot = tkFreshFrame();
+    tkFrame = null;
+    if (!shot && !quick) { try { shot = await client.takeScreenshot(); } catch { /* 截不到就不附圖,動作照做 */ } }
     const dim = shot ? pngSize(Buffer.from(shot, 'base64')) : null;
-    const dw = dim ? dim.w : w;
-    const dh = dim ? dim.h : h;
+    if (dim) tkDim = { w: dim.w, h: dim.h };
+    const dw = tkDim?.w ?? w;
+    const dh = tkDim?.h ?? h;
     if (shot) s3putBg(`${PREFIX}/screenshots/${idx}.png`, Buffer.from(shot, 'base64'), 'image/png');
-    // Appium 的點擊空間 == 截圖像素空間;解析度可能因轉向而變,所以每次都對一次。
-    await client.setCoordinateSpace(dw, dh).catch(() => null);
-    const px = (p) => ({ x: Math.round(p.x * dw), y: Math.round(p.y * dh) });
-    let deviceCmd = null;
-    if (act.kind === 'tap') deviceCmd = { action: 'tap', ...px(act.point) };
-    else if (act.kind === 'drag') {
-      const a = px(act.point); const b = px(act.to);
-      deviceCmd = { action: 'swipe', x: a.x, y: a.y, x2: b.x, y2: b.y, durationMs: act.dragMs, drag: true };
-    } else if (act.kind === 'key') deviceCmd = { action: 'key', key: act.key, repeat: act.repeat, ...(act.holdMs ? { holdMs: act.holdMs } : {}) };
-    else if (act.kind === 'type') deviceCmd = { action: 'type', text: act.text };
-    else if (act.kind === 'back') deviceCmd = { action: 'back' };
+    // Appium 的點擊空間 == 截圖像素空間;解析度可能因轉向而變,尺寸一變就重設。
+    if (tkSpaceKey !== `${dw}x${dh}`) {
+      await client.setCoordinateSpace(dw, dh).catch(() => null);
+      tkSpaceKey = `${dw}x${dh}`;
+    }
+    const deviceCmd = takeoverDeviceCmd(act, dw, dh, { touch: PLATFORM !== 'windows' });
     let ok = false;
     if (deviceCmd) {
       // 手動輸入同樣可用 ${帳號} 佔位符;真值只在送到裝置那一刻替換,不落 S3。
@@ -1773,7 +1787,11 @@ async function main() {
       takeover: true,
       ...(deviceCmd?.x != null ? { x: deviceCmd.x, y: deviceCmd.y, deviceX: deviceCmd.x, deviceY: deviceCmd.y } : {}),
       ...(deviceCmd?.x2 != null ? { x2: deviceCmd.x2, y2: deviceCmd.y2, deviceX2: deviceCmd.x2, deviceY2: deviceCmd.y2 } : {}),
-      ...(act.kind === 'key' ? { key: act.key, ...(act.repeat > 1 ? { repeat: act.repeat } : {}) } : {}),
+      ...(act.kind === 'key' ? { key: act.key, ...(act.repeat > 1 ? { repeat: act.repeat } : {}), ...(act.holdMs ? { holdMs: act.holdMs } : {}) } : {}),
+      ...(act.kind === 'hold' ? { holdMs: act.holdMs } : {}),
+      ...(act.kind === 'scroll' ? { notches: act.notches } : {}),
+      ...(act.button === 'right' ? { button: 'right' } : {}),
+      gesture: act.kind,
       ...(shot ? { screenshotKey: `${PREFIX}/screenshots/${idx}.png` } : {}),
       durationMs: Date.now() - t0,
       at: new Date(t0).toISOString(),
@@ -1785,7 +1803,9 @@ async function main() {
     // 【學習 A】記進記憶地圖:同一個畫面下次卡住時,AI 會重用這一招。
     // 接管時沒有 VLM 畫面名,用「上一個已知畫面名 + pHash」認頁面(findMatch 會以 pHash 合併)。
     // 打字:記憶只存原字串(${帳號} 佔位符原樣保留),密碼(secret)完全不記 —— deviceCmd.text 已換成真值。
-    const memCmd = deviceCmd?.action === 'type' ? (act.secret ? null : { ...deviceCmd, text: act.text }) : deviceCmd;
+    // 右鍵:記憶的操作格式沒有「哪一顆鍵」,記下去會被重播成左鍵,所以不記。
+    const memCmd = deviceCmd?.button === 'right' ? null
+      : deviceCmd?.action === 'type' ? (act.secret ? null : { ...deviceCmd, text: act.text }) : deviceCmd;
     if (ok && shot && MAGICK && memCmd) {
       const ph = pHashHex(shot);
       const { pageId } = upsertPage(struct, { name: screenName, pHash: ph ?? '' });
@@ -1804,22 +1824,37 @@ async function main() {
       seq: takeoverScript.length, kind: act.kind, screen: screenName,
       ...(act.point ? { point: act.point } : {}),
       ...(act.to ? { to: act.to, dragMs: act.dragMs } : {}),
-      ...(act.key ? { key: act.key, repeat: act.repeat } : {}),
+      ...(act.path ? { path: act.path } : {}),
+      ...(act.key ? { key: act.key, repeat: act.repeat, ...(act.holdMs ? { holdMs: act.holdMs } : {}) } : {}),
+      ...(act.kind === 'hold' ? { holdMs: act.holdMs } : {}),
+      ...(act.kind === 'scroll' ? { notches: act.notches } : {}),
+      ...(act.button === 'right' ? { button: 'right' } : {}),
       // 密碼類(secret)只記「輸入了機密文字」,不記內容 —— 這份序列會被轉成測試案例。
       ...(act.text ? (act.secret ? { secret: true } : { text: act.text }) : {}),
       at: new Date(t0).toISOString(), ok,
     });
-    await takeover.ack(act, {
-      status: 'applied', step: idx, direct: true,
+    // 回執與狀態不擋下一個操作(背景寫);狀態列最多每 2 秒更新一次,連按時不要每個鍵都寫一次 S3。
+    void takeover.ack(act, {
+      status: ok ? 'applied' : 'failed', step: idx, direct: true, ms: Date.now() - t0,
       ...(deviceCmd?.x != null ? { device: { x: deviceCmd.x, y: deviceCmd.y, ...(deviceCmd.x2 != null ? { x2: deviceCmd.x2, y2: deviceCmd.y2 } : {}) } } : {}),
     });
-    await writeStatus('running', `第 ${idx + 1} 步:測試人員接管(${act.kind})`, steps.length);
+    // 動作後背景截一張,當下一個操作的「動作前畫面」(等 350ms 讓畫面先反應)。
+    const mySeq = ++tkGrabSeq;
+    void (async () => {
+      await sleep(350);
+      if (mySeq !== tkGrabSeq || liveBusy) return;
+      liveBusy = true;
+      try { const b = await client.takeScreenshot(); if (mySeq === tkGrabSeq) tkFrame = { b64: b, at: Date.now() }; } catch { /* 下次再截 */ } finally { liveBusy = false; }
+    })();
+    if (Date.now() - tkStatusAt < 2000) return;
+    tkStatusAt = Date.now();
+    void Promise.resolve(writeStatus('running', `第 ${idx + 1} 步:測試人員接管(${act.kind})`, steps.length)).catch(() => {});
   };
 
   for (let i = 0; i < MAX_STEPS; i++) {
     curStep = i;
-    // 取消旗標檢查。
-    if (await cancelRequested()) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
+    // 取消旗標檢查(1 秒快取:接管時這圈每 150ms 跑一次,不必每次都讀 S3;AI 送動作前還會再確認一次)。
+    if (await cancelRequested(1000)) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
     // 手動建立快照:按了「存成快照」→ pass 收尾(主機依計畫存檔);時間到 → 收尾、不存。
     if (snapWatch?.active) {
       if (await snapWatch.requested()) { finalState = 'pass'; finalMsg = '測試人員已按「存成快照」:正在儲存目前的狀態'; break; }
@@ -1837,12 +1872,14 @@ async function main() {
     // 沒有待辦操作時原地等 250ms 再看一次,並把 i 退回去 —— 空等不該消耗步數上限。
     if (await takeover.enabled(1000)) {
       const acts = await takeover.poll();
-      if (acts.length === 0) { await sleep(250); i -= 1; continue; }
+      if (acts.length === 0) { await sleep(150); i -= 1; continue; }
       let n = 0;
-      for (const a of acts) { await applyTakeoverAction(a, i + n); n += 1; }
+      // 同一批的第 2 個以後不再截圖(連點 / 連按要照節奏一個接一個做,不能每個都等一張截圖)。
+      for (const a of acts) { await applyTakeoverAction(a, i + n, { quick: n > 0 }); n += 1; }
       i += n - 1; // for 的 i++ 會再加 1,合計剛好推進 n 步
       continue;
     }
+    tkSpaceKey = ''; // 交回 AI:AI 迴圈會自己設座標空間,下次接管要重設
 
     // 執行時間:這段連線到第 WRAP_MIN 分鐘 → 長時模式換新連線;否則這一步當最後一步收尾。
     if (!wrapUpAsked && SESSION_ARN && Date.now() - segStartedAt >= WRAP_MIN * 60_000) {

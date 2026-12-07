@@ -287,6 +287,19 @@ export class PlaywrightClient {
         await this.#page.mouse.click(Math.round(cmd.x), Math.round(cmd.y), { button });
         break;
       }
+      // doubletap:真的雙擊(兩下 mousedown/up 間隔約 50ms + dblclick 事件)。
+      // 不能拆成兩次 tap 送:中間隔著網路與輪詢,頁面只會看到兩次獨立的單擊。
+      case 'doubletap': {
+        await this.#page.mouse.dblclick(Math.round(cmd.x), Math.round(cmd.y), { delay: 40 });
+        break;
+      }
+      // scroll:滑鼠滾輪(notches 正 = 往下捲),每格 100px,與瀏覽器預設的一格接近。
+      case 'scroll': {
+        const n = Math.max(-20, Math.min(20, Math.round(Number(cmd.notches) || 0)));
+        await this.#page.mouse.move(Math.round(cmd.x), Math.round(cmd.y));
+        if (n) await this.#page.mouse.wheel(0, n * 100);
+        break;
+      }
       // path / circle:按住不放、依序經過多個位置、再放開(連線拖曳、畫手勢、轉盤)。
       // 幾何與 Appium / adb 驅動共用(gestures.mjs),同一個測項在三個平台上語意一致。
       case 'path':
@@ -375,7 +388,8 @@ export class PlaywrightClient {
       case 'type': {
         // 先確保有 focus(多數情況上一步 tap 已 focus 輸入框);輸入文字,結尾送 Enter。
         await this.#page.keyboard.type(String(cmd.text ?? ''), { delay: 20 });
-        await this.#page.keyboard.press('Enter').catch(() => {});
+        // enter:false(接管模式):只打字不送出 —— 測試人員打完帳號要按 Tab 去密碼欄,自動補 Enter 會提前送出表單。
+        if (cmd.enter !== false) await this.#page.keyboard.press('Enter').catch(() => {});
         break;
       }
       case 'key': {
@@ -392,7 +406,7 @@ export class PlaywrightClient {
         if (!name) throw new Error(`不支援的按鍵:${cmd.key}`);
         const times = Math.max(1, Math.min(20, Number(cmd.repeat) || 1));
         const holdMs = Number.isFinite(Number(cmd.holdMs)) && Number(cmd.holdMs) > 0
-          ? Math.max(50, Math.min(3000, Math.round(Number(cmd.holdMs))))
+          ? Math.max(50, Math.min(8000, Math.round(Number(cmd.holdMs))))
           : KEY_HOLD_MS;
         for (let i = 0; i < times; i++) {
           await this.#page.keyboard.down(name);

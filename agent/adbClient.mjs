@@ -95,6 +95,14 @@ export class AdbClient {
     switch (cmd.action) {
       case 'tap':
         return this.#input(['tap', r(cmd.x), r(cmd.y)]);
+      // doubletap:每次 `input` 都要起一個 JVM(數百毫秒),依序跑兩次會超過 Android 的雙擊時間(300ms)。
+      // 改成同一個 shell 裡兩個背景程序,第二個晚 100ms 起跑,兩下落地的間隔才會接近真人雙擊。
+      case 'doubletap': {
+        const x = r(cmd.x), y = r(cmd.y);
+        if (!Number.isInteger(x) || !Number.isInteger(y)) throw new Error('doubletap 座標不合法');
+        await this.#raw(['shell', `input tap ${x} ${y} & (sleep 0.1; input tap ${x} ${y}) & wait`], 30_000);
+        return undefined;
+      }
       case 'swipe':
         return this.#input(['swipe', r(cmd.x), r(cmd.y), r(cmd.x2 ?? cmd.x), r(cmd.y2 ?? cmd.y), r(cmd.durationMs ?? 500)]);
       case 'move':

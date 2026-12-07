@@ -181,6 +181,16 @@ export class AppiumClient {
         await this.#tapWithFallback(tx, ty);
         break;
       }
+      // doubletap:同一根手指點兩下,中間停 60ms —— 一次 W3C actions 送完,
+      // 不能拆成兩次 tap(兩次之間隔著 Appium 往返,遊戲只會看到兩次單擊)。
+      case 'doubletap': {
+        const [dx, dy] = this.#toWindow(Math.round(cmd.x), Math.round(cmd.y));
+        await this.#driver.action('pointer', { parameters: { pointerType: 'touch' } })
+          .move({ x: dx, y: dy, duration: 0 }).down({ button: 0 }).pause(40).up({ button: 0 })
+          .pause(60).down({ button: 0 }).pause(40).up({ button: 0 }).perform();
+        await this.#driver.releaseActions().catch(() => {});
+        break;
+      }
       case 'swipe': {
         const [sx, sy] = this.#toWindow(Math.round(cmd.x), Math.round(cmd.y));
         const [ex, ey] = this.#toWindow(Math.round(cmd.x2 ?? cmd.x), Math.round(cmd.y2 ?? cmd.y));

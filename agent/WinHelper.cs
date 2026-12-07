@@ -165,6 +165,71 @@ public static class WinHelper
         Send(Mouse(x, y, LEFTUP));
     }
 
+    const int RIGHTDOWN = 0x0008, RIGHTUP = 0x0010, WHEEL = 0x0800;
+
+    /// 右鍵點一下。
+    public static void RightClick(int x, int y)
+    {
+        SetCursorPos(x, y);
+        Send(Mouse(x, y, 0));
+        Send(Mouse(x, y, RIGHTDOWN));
+        Thread.Sleep(60);
+        Send(Mouse(x, y, RIGHTUP));
+    }
+
+    /// 雙擊:兩下之間隔 60ms(Windows 預設雙擊時間 500ms 內),同一個位置。
+    /// 必須在主機上一次送完 —— 拆成兩筆遠端指令,中間的網路延遲會讓遊戲只看到兩次單擊。
+    public static void DoubleClick(int x, int y)
+    {
+        SetCursorPos(x, y);
+        Send(Mouse(x, y, 0));
+        Send(Mouse(x, y, LEFTDOWN));
+        Thread.Sleep(40);
+        Send(Mouse(x, y, LEFTUP));
+        Thread.Sleep(60);
+        Send(Mouse(x, y, LEFTDOWN));
+        Thread.Sleep(40);
+        Send(Mouse(x, y, LEFTUP));
+    }
+
+    /// 滑鼠滾輪:notches 正 = 往下捲(WHEEL_DELTA 為負),一格一格送,遊戲才收得到每一格。
+    public static void Wheel(int x, int y, int notches)
+    {
+        SetCursorPos(x, y);
+        Send(Mouse(x, y, 0));
+        int n = Math.Max(-20, Math.Min(20, notches));
+        for (int k = 0; k < Math.Abs(n); k++)
+        {
+            var i = new INPUT { type = 0 };
+            i.u.mi.mouseData = n > 0 ? -120 : 120;
+            i.u.mi.dwFlags = WHEEL;
+            Send(i);
+            Thread.Sleep(30);
+        }
+    }
+
+    /// 按住左鍵沿著多個點走(實際拖過的軌跡),總時長 ms 平均分到每一段,每段再切成約 16ms 的小步。
+    public static void PathDrag(int[] xs, int[] ys, int ms)
+    {
+        int n = Math.Min(xs.Length, ys.Length);
+        if (n < 2) return;
+        SetCursorPos(xs[0], ys[0]);
+        Send(Mouse(xs[0], ys[0], 0));
+        Send(Mouse(xs[0], ys[0], LEFTDOWN));
+        int seg = Math.Max(16, ms / (n - 1));
+        for (int s = 1; s < n; s++)
+        {
+            int sub = Math.Max(1, seg / 16);
+            for (int k = 1; k <= sub; k++)
+            {
+                int px = xs[s - 1] + (xs[s] - xs[s - 1]) * k / sub, py = ys[s - 1] + (ys[s] - ys[s - 1]) * k / sub;
+                Send(Mouse(px, py, 0));
+                Thread.Sleep(Math.Max(1, seg / sub));
+            }
+        }
+        Send(Mouse(xs[n - 1], ys[n - 1], LEFTUP));
+    }
+
     /// 按住拖曳(滑動 / 搖桿 / 長按):從 (x,y) 到 (x2,y2),總時長 ms,中間持續送移動事件。
     public static void Drag(int x, int y, int x2, int y2, int ms)
     {

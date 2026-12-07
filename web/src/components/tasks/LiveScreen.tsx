@@ -3,6 +3,7 @@ import { InfoIcon } from './InfoIcon.tsx';
 import type { RLang } from '../report/reportText.ts';
 import { formatPick, LivePlayer, type LivePlayerState, type PickPoint } from './LivePlayer.tsx';
 import { pick5 } from '../../i18n/locale5.ts';
+import type { PlayGesture, TakeoverInput } from './playInput.ts';
 import './LiveScreen.css';
 
 const T = {
@@ -25,7 +26,7 @@ const T = {
   dragTime: ['拖曳 {s} 秒', '{s}s drag', '拖曳 {s} 秒', '{s} 秒ドラッグ', '{s}초 드래그'],
   takeover: ['接管(自己操作)', 'Take over (drive it yourself)', '接管(自己操作)', '引き継ぐ(自分で操作)', '직접 조작(수동 제어)'],
   takeoverOn: ['接管中 · AI 已暫停', 'You are driving · AI paused', '接管中 · AI 已暂停', '操作中 · AI は一時停止中', '직접 조작 중 · AI 일시정지'],
-  takeoverHint: ['直接點或拖畫面就會立刻執行,不用再按送出。AI 在接管期間不會動作,也不計費。', 'Click or drag the screen and it runs immediately — no submit needed. The AI is paused and not billed while you drive.', '直接点或拖画面就会立刻运行,不用再按送出。AI 在接管期间不会动作,也不计费。', '画面をクリックまたはドラッグすると即座に実行されます。送信は不要です。操作中は AI が動作せず、課金もされません。', '화면을 클릭하거나 드래그하면 즉시 실행되며 전송할 필요가 없습니다. 직접 조작하는 동안 AI는 동작하지 않고 과금되지도 않습니다.'],
+  takeoverHint: ['點、雙擊、長按、右鍵、拖曳、滾輪都照做;點一下畫面後鍵盤直接送給遊戲(放開時送出,按多久就按多久)', 'Tap, double-tap, hold, right-click, drag and scroll all work; click the screen once and keys go to the game (sent on release, held as long as you held them)', '点、双击、长按、右键、拖曳、滚轮都照做;点一下画面后键盘直接送给游戏(放开时送出,按多久就按多久)', 'タップ・ダブルタップ・長押し・右クリック・ドラッグ・スクロールに対応。画面を一度クリックするとキー入力もゲームへ(離した時に送信、押した長さを再現)', '탭, 더블탭, 길게 누르기, 우클릭, 드래그, 스크롤 모두 지원. 화면을 한 번 클릭하면 키 입력도 게임으로 전달(뗄 때 전송, 누른 시간만큼 유지)'],
   takeoverBusy: ['執行中…', 'Running…', '运行中…', '実行中…', '실행 중…'],
   takeoverFail: ['送不出去,請再試一次', 'Could not send — try again', '送不出去,请再试一次', '送信できませんでした。もう一度お試しください', '전송하지 못했습니다. 다시 시도해 주세요'],
   kbLabel: ['要輸入的文字', 'Text to type', '要输入的文字', '入力するテキスト', '입력할 텍스트'],
@@ -46,6 +47,15 @@ const T = {
   keyUp: ['上', 'Up', '上', '上', '위'],
   keyDown: ['下', 'Down', '下', '下', '아래'],
   keyRight: ['右', 'Right', '右', '右', '오른쪽'],
+  playLabel: ['遊戲畫面:可以點、雙擊、長按、右鍵、拖曳、滾輪;點一下畫面後,鍵盤也會直接送給遊戲', 'Game screen: tap, double-tap, hold, right-click, drag and scroll; click it once and your keyboard goes straight to the game', '游戏画面:可以点、双击、长按、右键、拖曳、滚轮;点一下画面后,键盘也会直接送给游戏', 'ゲーム画面:タップ・ダブルタップ・長押し・右クリック・ドラッグ・スクロールに対応。一度クリックするとキーボード入力もそのままゲームに送られます', '게임 화면: 탭, 더블탭, 길게 누르기, 우클릭, 드래그, 스크롤을 지원합니다. 한 번 클릭하면 키보드 입력도 바로 게임으로 전달됩니다'],
+  gTap: ['點擊', 'Tap', '点击', 'タップ', '탭'],
+  gRight: ['右鍵', 'Right-click', '右键', '右クリック', '우클릭'],
+  gDouble: ['雙擊', 'Double-tap', '双击', 'ダブルタップ', '더블탭'],
+  gHold: ['長按 {s} 秒', 'Hold {s}s', '长按 {s} 秒', '長押し {s} 秒', '{s}초 길게 누르기'],
+  gDrag: ['拖曳 {s} 秒', 'Drag {s}s', '拖曳 {s} 秒', 'ドラッグ {s} 秒', '{s}초 드래그'],
+  gScroll: ['滾輪 {n}', 'Scroll {n}', '滚轮 {n}', 'スクロール {n}', '스크롤 {n}'],
+  gKey: ['按鍵 {k}', 'Key {k}', '按键 {k}', 'キー {k}', '키 {k}'],
+  gKeyHold: ['按住 {k} {s} 秒', 'Hold {k} {s}s', '按住 {k} {s} 秒', '{k} を {s} 秒押し続け', '{k} {s}초 누르기'],
 } as const;
 
 /** 接管打字列的快捷鍵(id 是 runner 認得的標準按鍵名,見 agent/keyNames.mjs)。 */
@@ -61,10 +71,20 @@ const QUICK_KEYS: Array<{ id: string; glyph: string; label: keyof typeof T }> = 
   { id: 'right', glyph: '→', label: 'keyRight' },
 ];
 
-/** 接管中送給裝置的鍵盤操作(打字 / 按鍵)。 */
-export type TakeoverKeyAction =
-  | { kind: 'type'; text: string; secret?: boolean }
-  | { kind: 'key'; key: string };
+/** 剛送出的手勢 → 狀態列上的一句話(讓測試人員確認系統認得的是什麼操作)。 */
+function describeGesture(g: PlayGesture, lang: RLang): string {
+  const s = (ms: number) => (ms / 1000).toFixed(1);
+  switch (g.kind) {
+    case 'tap': return tx(g.button === 'right' ? 'gRight' : 'gTap', lang);
+    case 'doubletap': return tx('gDouble', lang);
+    case 'hold': return tx('gHold', lang).replace('{s}', s(g.ms));
+    case 'drag': return tx('gDrag', lang).replace('{s}', s(g.ms));
+    case 'scroll': return tx('gScroll', lang).replace('{n}', `${g.notches > 0 ? '↓' : '↑'}${Math.abs(g.notches)}`);
+    case 'key': return g.holdMs
+      ? tx('gKeyHold', lang).replace('{k}', g.key).replace('{s}', s(g.holdMs))
+      : tx('gKey', lang).replace('{k}', g.key);
+  }
+}
 const tx = (k: keyof typeof T, lang: RLang) => pick5(T[k], lang);
 
 /** 接管模式的圖示:一隻手(= 我自己來)。 */
@@ -175,7 +195,7 @@ export function LiveScreen({
   /** 接管中的手勢:點了就直接送出執行(不用再按送出)。 */
   onTakeoverGesture?: (p: PickPoint) => Promise<void>;
   /** 接管中的鍵盤操作(打字 / 按鍵);有給才顯示打字列。 */
-  onTakeoverAction?: (a: TakeoverKeyAction) => Promise<void>;
+  onTakeoverAction?: (a: TakeoverInput) => Promise<void>;
 }) {
   const [ps, setPs] = useState<LivePlayerState>({ playing: false });
   const [aspect, setAspect] = useState(9 / 20);
@@ -210,12 +230,24 @@ export function LiveScreen({
   const [kbSentAt, setKbSentAt] = useState(0);
   const showKeyboard = isLive && takeoverOn && !!onTakeoverAction;
 
-  async function runTakeoverAction(a: TakeoverKeyAction) {
+  async function runTakeoverAction(a: TakeoverInput) {
     if (!onTakeoverAction) return false;
     setTkErr(false);
     setTkBusy((n) => n + 1);
     try { await onTakeoverAction(a); return true; } catch { setTkErr(true); return false; } finally { setTkBusy((n) => Math.max(0, n - 1)); }
   }
+  // 直接玩:畫面上辨識好的手勢(雙擊、長按、右鍵、拖曳軌跡、滾輪、鍵盤)。狀態列顯示「剛送了什麼」。
+  const [lastGesture, setLastGesture] = useState<{ text: string; at: number } | null>(null);
+  const playOn = isLive && takeoverOn && !!onTakeoverAction;
+  function runPlay(g: PlayGesture) {
+    setLastGesture({ text: describeGesture(g, lang), at: Date.now() });
+    void runTakeoverAction(g);
+  }
+  useEffect(() => {
+    if (!lastGesture) return;
+    const t = setTimeout(() => setLastGesture(null), 2500);
+    return () => clearTimeout(t);
+  }, [lastGesture]);
   async function sendText() {
     const text = kbText;
     if (!text) return;
@@ -289,7 +321,9 @@ export function LiveScreen({
       alt={alt}
       onState={setPs}
       onAspect={handleAspect}
-      {...(pickable
+      {...(playOn
+        ? { onPlay: runPlay, playLabel: tx('playLabel', lang), marker: null }
+        : pickable
         ? {
             // 接管中直接執行;非接管維持「先選位置、再按送出」(那時可以附一句文字說明給 AI)。
             onPick: (p: PickPoint) => { if (takeoverOn) void runTakeoverGesture(p); else onPoint!(p); },
@@ -302,7 +336,7 @@ export function LiveScreen({
   return (
     <div className={`livescreen ${className ?? ''}`}>
       <div className="livescreen__stage">
-        {pickable || !popout ? player : (
+        {pickable || playOn || !popout ? player : (
           <button type="button" className="livescreen__click" onClick={open} title={tx('popout', lang)} aria-label={tx('popout', lang)}>
             {player}
           </button>
@@ -390,6 +424,9 @@ export function LiveScreen({
             <span className="livescreen__takeover" role="status">
               {tx('takeoverOn', lang)}{tkBusy > 0 ? ` · ${tx('takeoverBusy', lang)}` : ''}
             </span>
+          )}
+          {takeoverOn && lastGesture && (
+            <span className="livescreen__gesture" role="status" aria-live="polite">{lastGesture.text}</span>
           )}
           {tkErr && <span className="livescreen__note is-bad" role="alert">{tx('takeoverFail', lang)}</span>}
           <span className="livescreen__spacer" />

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { apiGet } from '../../api/client.ts';
+import { classifyPress, DOUBLE_MS, isDoubleTap, KEY_HOLD_MIN_MS, keyIdFromEvent, wheelNotches, type PlayGesture, type Pt } from './playInput.ts';
 
 /**
  * 即時畫面播放器:依序播放 runner 上傳的短影片段落(雙 <video> 輪替,下一段先預載,
@@ -117,6 +118,8 @@ export function LivePlayer({
   onState,
   onAspect,
   onPick,
+  onPlay,
+  playLabel,
   marker,
   liveVideo = true,
 }: {
@@ -143,6 +146,13 @@ export function LivePlayer({
   onAspect?: (aspect: number) => void;
   /** 指點模式:點畫面回報相對位置;按住拖曳回報起點 + 終點(0–1,以實際畫面內容為準,不含黑邊)。 */
   onPick?: (p: PickPoint) => void;
+  /**
+   * 直接玩(接管模式):點、雙擊、長按、右鍵、拖曳軌跡、滾輪、鍵盤都辨識成手勢回報(見 playInput.ts)。
+   * 給了就取代 onPick。
+   */
+  onPlay?: (g: PlayGesture) => void;
+  /** 直接玩時畫面的無障礙名稱(說明可以怎麼操作)。 */
+  playLabel?: string;
   /** 已選位置(或拖曳路徑)的標記。 */
   marker?: PickPoint | null;
 }) {
@@ -350,6 +360,122 @@ export function LivePlayer({
     e.preventDefault();
     e.stopPropagation();
   }
+
+  // ── 直接玩(接管模式):手勢在這裡辨識完整才送(見 playInput.ts 開頭的說明)。
+  const playCb = useRef(onPlay);
+  playCb.current = onPlay;
+  const press = useRef<{ id: number; start: PickPoint; cx: number; cy: number; t: number; button: number; path: Pt[]; lastAt: number } | null>(null);
+  // 等著看會不會變成雙擊的單擊(DOUBLE_MS 內沒有第二下才送出)。
+  const pendingTap = useRef<{ x: number; y: number; at: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const flushTap = () => {
+    const p = pendingTap.current;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingTap.current = null;
+    playCb.current?.({ kind: 'tap', x: p.x, y: p.y });
+  };
+  const emit = (g: PlayGesture) => { flushTap(); playCb.current?.(g); };
+  function playDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 && e.button !== 2) return;
+    const p = locate(e.clientX, e.clientY, false);
+    if (!p) return;
+    e.preventDefault();
+    boxRef.current?.focus({ preventScroll: true }); // 點了畫面之後,鍵盤就直接送給遊戲
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const now = performance.now();
+    press.current = { id: e.pointerId, start: p, cx: e.clientX, cy: e.clientY, t: now, button: e.button, path: [], lastAt: now };
+    setPreview(p);
+  }
+  function playMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = press.current;
+    if (!d || e.pointerId !== d.id) return;
+    const end = locate(e.clientX, e.clientY, true);
+    if (!end) return;
+    const now = performance.now();
+    // 每 25ms 取一個軌跡點(最多 400 個,送出前再抽樣成 40 個)。
+    if (now - d.lastAt >= 25 && d.path.length < 400) { d.path.push({ x: end.x, y: end.y }); d.lastAt = now; }
+    setPreview(gestureFrom(d.start, end, Math.hypot(e.clientX - d.cx, e.clientY - d.cy), 0));
+  }
+  function playUp(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = press.current;
+    if (!d || e.pointerId !== d.id) return;
+    press.current = null;
+    setPreview(null);
+    const end = locate(e.clientX, e.clientY, true) ?? d.start;
+    const now = performance.now();
+    const g = classifyPress({ start: d.start, end, movedPx: Math.hypot(e.clientX - d.cx, e.clientY - d.cy), ms: now - d.t, button: d.button, path: d.path });
+    if (g.kind === 'tap' && !g.button) {
+      const prev = pendingTap.current;
+      const cur = { x: g.x, y: g.y, at: now };
+      if (prev && isDoubleTap(prev, cur)) {
+        clearTimeout(prev.timer);
+        pendingTap.current = null;
+        playCb.current?.({ kind: 'doubletap', x: prev.x, y: prev.y });
+        return;
+      }
+      flushTap();
+      pendingTap.current = { ...cur, timer: setTimeout(flushTap, DOUBLE_MS) };
+      return;
+    }
+    emit(g);
+  }
+  function playCancel() {
+    press.current = null;
+    setPreview(null);
+  }
+  // 鍵盤:按下記時間、放開才送(帶按住多久)—— 遊戲才分得出「點一下」和「按住往右走 2 秒」。
+  const keysDown = useRef(new Map<string, number>());
+  function playKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const id = keyIdFromEvent(e);
+    if (!id) return;
+    e.preventDefault(); // 方向鍵 / 空白鍵不要捲動頁面,Tab 不要跳離畫面
+    if (e.repeat || keysDown.current.has(id)) return;
+    keysDown.current.set(id, performance.now());
+  }
+  function playKeyUp(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const id = keyIdFromEvent(e);
+    if (!id) return;
+    e.preventDefault();
+    releaseKey(id);
+  }
+  const releaseKey = (id: string) => {
+    const t = keysDown.current.get(id);
+    if (t === undefined) return;
+    keysDown.current.delete(id);
+    const held = Math.round(performance.now() - t);
+    emit({ kind: 'key', key: id, ...(held >= KEY_HOLD_MIN_MS ? { holdMs: Math.min(8000, held) } : {}) });
+  };
+  // 失去焦點時還按著的鍵當作放開(不然 keyup 永遠不會來)。
+  const playBlur = () => { for (const id of [...keysDown.current.keys()]) releaseKey(id); };
+  // 滾輪:React 的 onWheel 是 passive,擋不住頁面捲動 —— 用原生監聽(passive:false)。
+  // 連續的滾動累積 150ms 再送一次(一格一格送會排出一長串操作)。
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || !onPlay) return undefined;
+    let acc = 0;
+    let mode = 0;
+    let at: PickPoint | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onWheel = (ev: WheelEvent) => {
+      const p = locate(ev.clientX, ev.clientY, false);
+      if (!p) return;
+      ev.preventDefault();
+      acc += ev.deltaY;
+      mode = ev.deltaMode;
+      at = p;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const n = wheelNotches(acc, mode);
+        acc = 0;
+        if (n && at) emit({ kind: 'scroll', x: at.x, y: at.y, notches: n });
+      }, 150);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => { el.removeEventListener('wheel', onWheel); if (timer) clearTimeout(timer); };
+    // locate / emit 只讀 ref,不需要列為相依
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!onPlay]);
+  useEffect(() => () => { if (pendingTap.current) clearTimeout(pendingTap.current.timer); }, []);
   // 標記位置:畫面內容矩形內的比例 → 外框 px(重新渲染時依當下尺寸重算,縮放視窗也準)。
   const [, force] = useState(0);
   useEffect(() => {
@@ -374,8 +500,24 @@ export function LivePlayer({
   return (
     <div
       ref={boxRef}
-      className={`liveplayer ${onPick ? 'is-picking' : ''} ${className ?? ''}`}
-      {...(onPick
+      className={`liveplayer ${onPlay ? 'is-playing' : onPick ? 'is-picking' : ''} ${className ?? ''}`}
+      {...(onPlay
+        ? {
+            tabIndex: 0,
+            role: 'application',
+            ...(playLabel ? { 'aria-label': playLabel } : {}),
+            onPointerDown: playDown,
+            onPointerMove: playMove,
+            onPointerUp: playUp,
+            onPointerCancel: playCancel,
+            onKeyDown: playKeyDown,
+            onKeyUp: playKeyUp,
+            onBlur: playBlur,
+            onClick: swallowClick,
+            onDoubleClick: swallowClick,
+            onContextMenu: (e: ReactMouseEvent<HTMLDivElement>) => e.preventDefault(),
+          }
+        : onPick
         ? {
             onPointerDown: handlePointerDown,
             onPointerMove: handlePointerMove,

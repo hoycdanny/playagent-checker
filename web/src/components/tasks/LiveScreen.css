@@ -56,6 +56,19 @@
   touch-action: none;
   user-select: none;
 }
+/* 直接玩(接管):一般游標;點過畫面(取得鍵盤焦點)時外框亮起,提示鍵盤會直接送給遊戲 */
+.liveplayer.is-playing {
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+.liveplayer.is-playing:focus,
+.liveplayer.is-playing:focus-visible {
+  outline-color: #f59e0b;
+}
 /* 拖曳路徑:起點(藍圈)→ 終點(箭頭 + 空心圈)。 */
 .liveplayer__drag {
   position: absolute;
@@ -145,7 +158,9 @@
   background: rgb(0 0 0 / 0.55);
   color: #fff;
   font-size: 11px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: 92%;
+  text-align: center;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -442,5 +457,16 @@
   margin-left: 4px;
   font-size: 12px;
   color: var(--status-pass, #15803d);
+  white-space: nowrap;
+}
+
+/* 剛送出的手勢(雙擊 / 長按 0.8 秒 / 按住 right 1.2 秒…):確認系統認得的操作 */
+.livescreen__gesture {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #b45309 50%, var(--border));
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
