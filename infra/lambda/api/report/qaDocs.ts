@@ -600,7 +600,7 @@ function buildT02(report: StructuredReport, acceptance: Acceptance): QaDocument 
       level: c.level === 'must' ? L('必要', 'Must').zh : L('建議', 'Should').zh,
       date: dateOnly(report.header.testEndTime),
       tester: executorOf(report),
-      note: [mapped.note?.zh, c.note?.zh].filter(Boolean).join(';') || DASH,
+      note: [c.advisory ? L('僅供參考,不影響結論', 'For reference; does not affect the verdict').zh : '', mapped.note?.zh, c.note?.zh].filter(Boolean).join(';') || DASH,
     };
   });
   return {
@@ -913,7 +913,7 @@ function buildT07(report: StructuredReport, stats: QaStatistic[]): QaDocument {
         standard: c.threshold?.zh ?? c.requirement.zh,
         actual: c.actual?.zh ?? DASH,
         result: c.notExercised ? L('本次未涵蓋', 'Not covered').zh : mapped.result === 'NA' ? 'N/A' : mapped.result,
-        note: c.note?.zh ?? mapped.note?.zh ?? DASH,
+        note: [c.advisory ? L('僅供參考,不影響結論', 'For reference; does not affect the verdict').zh : '', c.note?.zh ?? mapped.note?.zh ?? ''].filter(Boolean).join(';') || DASH,
       };
     })
     : [];

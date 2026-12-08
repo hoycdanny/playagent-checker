@@ -56,6 +56,8 @@ export interface AcceptanceCriterion {
    * 否則在拉霸 App 只測登入的案例,也會因為「沒轉任何一局」而變成 BLOCKED。
    */
   notExercised?: boolean;
+  /** 涵蓋度提醒(有沒有走到 / 有沒有進展):照常判定並列出,但不影響結論。 */
+  advisory?: boolean;
 }
 
 export interface AcReference {
@@ -151,8 +153,8 @@ export const VERDICT_RULES: L10n[] = [
 
 /** PA-AS 1.1 新增的規則說明(類型驗收項目)。 */
 export const GENRE_RULE: L10n = L(
-  '類型驗收項目(PA-AS 1.1):依遊戲類型加入該類型最要緊的項目(例如拉霸的帳務、MMORPG 的連線)。必要項目以證據判定不通過 → FAIL;資料或規格不足 → 無法判定;本次沒走到該區域 → 「本次未涵蓋」,列出但不影響結論。',
-  'Genre criteria (PA-AS 1.1): the most important items for the game genre are added (e.g. the ledger for slots, connectivity for MMORPGs). A MUST item failed on evidence → FAIL; missing data or spec → not evaluable; the area was not reached in this run → "not covered", listed without affecting the verdict.',
+  '類型驗收項目(PA-AS 1.1):依遊戲類型加入該類型最要緊的項目(例如拉霸的帳務、MMORPG 的連線)。必要項目以證據判定不通過 → FAIL;資料或規格不足 → 無法判定;本次沒走到該區域 → 「本次未涵蓋」,列出但不影響結論;「僅供參考」的涵蓋度項目(有沒有走到社交、有沒有進展)照常判定,但不影響結論。',
+  'Genre criteria (PA-AS 1.1): the most important items for the game genre are added (e.g. the ledger for slots, connectivity for MMORPGs). A MUST item failed on evidence → FAIL; missing data or spec → not evaluable; the area was not reached in this run → "not covered", listed without affecting the verdict; "for reference" coverage items (was social reached, was there progress) are judged as usual but do not affect the verdict.',
 );
 
 export function isRtpTask(task: string): boolean {
@@ -416,7 +418,8 @@ export function buildAcceptance(input: AcceptanceInput): Acceptance {
   const gameFails = mustFails.filter((c) => c.attribution === 'game');
   // 本次未涵蓋的類型項目(notExercised)只列出,不讓結論變 BLOCKED。
   const mustOpen = criteria.filter((c) => c.level === 'must' && !c.notExercised && ((c.result === 'fail' && c.attribution !== 'game') || c.result === 'not_evaluable'));
-  const shouldFails = criteria.filter((c) => c.level === 'should' && c.result === 'fail');
+  // 涵蓋度提醒(advisory)不讓結論變「有風險」:它反映案例範圍,不是遊戲品質。
+  const shouldFails = criteria.filter((c) => c.level === 'should' && c.result === 'fail' && !c.advisory);
   const highRisks = risks.filter((r) => r.level === 'critical' || r.level === 'high');
   const titles = (cs: AcceptanceCriterion[], lang: 'zh' | 'en') => cs.map((c) => `${c.id} ${c.title[lang]}`).join(lang === 'zh' ? '、' : ', ');
   let verdict: OverallStatus;

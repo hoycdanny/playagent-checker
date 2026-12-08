@@ -167,6 +167,14 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   const [selectedKbIds, setSelectedKbIds] = useState<string[]>([]);
   // 取消勾選(不追蹤)的類型專屬指標;換 App 時清空(不同遊戲要驗的指標不同)。
   const [metricExclude, setMetricExclude] = useState<string[]>([]);
+  // 每個 App 記住上次送出時取消勾選的指標(同一款遊戲每次要驗的通常一樣);存在這台瀏覽器。
+  const metricKey = (id: string) => `pa.metricExclude.${id}`;
+  const loadMetricExclude = (id: string): string[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(metricKey(id)) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 300) : [];
+    } catch { return []; }
+  };
 
   const [showForm, setShowForm] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -319,7 +327,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setRuntimeId(r.id);
     setBackend(r.backend);
     setSelectedKbIds(lockedAppRecord.defaultKnowledgeBaseIds ?? []);
-    setMetricExclude([]);
+    setMetricExclude(loadMetricExclude(lockedAppRecord.id));
   }, [lockedAppRecord]);
 
   // 從快照分頁的「準備環境」過來(?prepare=ai|manual):直接打開送出表單,模式選好、名稱預填。
@@ -492,6 +500,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
             })()
           : {}),
       });
+      try { localStorage.setItem(metricKey(appId), JSON.stringify(metricExclude)); } catch { /* 無痕模式 */ }
       const capped = submitted?.budgetCapped;
       setBudgetNotice(capped
         ? ft(capped.scope === 'app' ? 'budgetCappedApp' : 'budgetCappedTenant').replace('{n}', capped.capUsd.toFixed(2))
@@ -652,7 +661,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                       // 預選該 App 的預設知識庫(可再增減)。
                       const app = apps.find((a) => a.id === nextAppId);
                       setSelectedKbIds(app?.defaultKnowledgeBaseIds ?? []);
-                      setMetricExclude([]);
+                      setMetricExclude(nextAppId ? loadMetricExclude(nextAppId) : []);
                       // 執行後端由 App 平台決定(web→web 瀏覽器;原生→Device Farm 真機)。
                       if (app) {
                         const r = defaultRuntime(app.platform);

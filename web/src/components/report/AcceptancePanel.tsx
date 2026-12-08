@@ -10,6 +10,8 @@ const G = {
   legacy: ['舊版標準(PA-AS 1.0):只有通用驗收項目,未套用類型驗收。', 'Legacy standard (PA-AS 1.0): general criteria only, no genre criteria applied.', '旧版标准(PA-AS 1.0):只有通用验收项目,未套用类型验收。', '旧基準(PA-AS 1.0):共通項目のみで、ジャンル別検収は適用されていません。', '구 기준(PA-AS 1.0): 공통 항목만 있고 장르 검수는 적용되지 않았습니다.'],
   notCovered: ['本次未涵蓋', 'Not covered', '本次未涵盖', '今回は対象外', '이번에는 미포함'],
   genreTag: ['類型', 'Genre', '类型', 'ジャンル', '장르'],
+  advisory: ['僅供參考', 'For reference', '仅供参考', '参考', '참고용'],
+  advisoryTip: ['涵蓋度提醒:照常判定並列出,但不影響結論', 'Coverage reminder: judged and listed as usual, but it does not affect the verdict', '涵盖度提醒:照常判定并列出,但不影响结论', 'カバレッジの注意:通常どおり判定して表示しますが、結論には影響しません', '커버리지 알림: 평소처럼 판정·표시하지만 결론에는 영향을 주지 않습니다'],
 } as const;
 
 /**
@@ -145,7 +147,10 @@ export function AcceptancePanel({
                   ))}
                   {c.note && <div className="srep__ac-note">{tr(c.note, lang)}</div>}
                 </td>
-                <td><span className={`srep__ac-level srep__ac-level--${c.level}`}>{txt(c.level === 'must' ? 'acMust' : 'acShould', lang)}</span></td>
+                <td>
+                  <span className={`srep__ac-level srep__ac-level--${c.level}`}>{txt(c.level === 'must' ? 'acMust' : 'acShould', lang)}</span>
+                  {c.advisory && <div><span className="srep__ac-level srep__ac-level--should" title={pick5(G.advisoryTip, lang)}>{pick5(G.advisory, lang)}</span></div>}
+                </td>
                 <td>{c.threshold ? tr(c.threshold, lang) : '—'}</td>
                 <td>{c.actual ? tr(c.actual, lang) : '—'}</td>
                 <td>

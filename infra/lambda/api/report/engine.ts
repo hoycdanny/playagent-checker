@@ -1649,6 +1649,7 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
     ? buildGenreCriteria({
       genres,
       tracked: new Set(profile.metrics.map((m) => m.id)),
+      defined: new Set(specProfile.metrics.map((m) => m.id)),
       mval,
       thresholds,
       values: spec.values,

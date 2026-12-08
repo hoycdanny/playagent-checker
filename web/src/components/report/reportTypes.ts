@@ -414,6 +414,8 @@ export interface AcceptanceCriterion {
   note?: L10n;
   /** 類型驗收項目本次沒走到(或缺規格):列出供參考,不影響結論。 */
   notExercised?: boolean;
+  /** 涵蓋度提醒:照常判定,但不影響結論。 */
+  advisory?: boolean;
 }
 
 /** PA-AS 1.1:這份報告套用的類型驗收重點。 */

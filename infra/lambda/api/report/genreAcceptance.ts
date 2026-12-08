@@ -64,6 +64,11 @@ export interface GenreCriterionDef {
   onFail?: AcAttribution;
   /** 案例本身就是 RTP 量測時(AC-S0x 已涵蓋)就不重複列。 */
   skipWhenRtpTask?: boolean;
+  /**
+   * 涵蓋度提醒(「有沒有走到 / 有沒有進展」):照常判定並列出,但不影響結論。
+   * 這類項目反映的是案例範圍,不是遊戲品質 —— 只測登入的案例走不到社交,不該因此判「有風險」。
+   */
+  advisory?: boolean;
 }
 
 export interface GenreAcceptanceSet {
@@ -172,7 +177,7 @@ export const GENRE_ACCEPTANCE: readonly GenreAcceptanceSet[] = [
       { ...PROGRESSION, id: 'AC-MM02' },
       { ...NO_NEGATIVE, id: 'AC-MM03' },
       {
-        id: 'AC-MM04', level: 'should', basis: 'deterministic',
+        id: 'AC-MM04', level: 'should', basis: 'deterministic', advisory: true,
         title: L('社交或交易功能有走到', 'Social or trade features exercised'),
         requirement: L('至少走到公會 / 組隊 / 聊天或交易其中之一', 'At least one of guild / party / chat or trade was exercised'),
         check: { kind: 'modules_visited', modules: ['social', 'trade'] },
@@ -191,7 +196,7 @@ export const GENRE_ACCEPTANCE: readonly GenreAcceptanceSet[] = [
       { ...PROGRESSION, id: 'AC-RP01' },
       { ...NO_NEGATIVE, id: 'AC-RP02' },
       {
-        id: 'AC-RP03', level: 'should', basis: 'ai_evaluation',
+        id: 'AC-RP03', level: 'should', basis: 'ai_evaluation', advisory: true,
         title: L('角色有成長', 'The character progresses'),
         requirement: L('測試期間經驗值或等級至少增加一次', 'EXP or level increases at least once during the test'),
         check: { kind: 'metric', metric: 'exp_increase_events', op: '>=', value: 1 },
@@ -228,7 +233,109 @@ export const GENRE_ACCEPTANCE: readonly GenreAcceptanceSet[] = [
     ],
     categories: { required: ['M03', 'M13'], notApplicable: ['M04', 'M15'] },
   },
+  {
+    genres: ['card', 'board'],
+    label: L('卡牌 / 棋盤', 'Card / Board'),
+    focus: L('對局能正常進行到結算、規則判定一致;有貨幣的遊戲不得出現負數。', 'Matches run through to settlement with consistent rule judgement; games with a currency must never go negative.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-CB01' },
+      { ...NO_NEGATIVE, id: 'AC-CB02' },
+      advance('AC-CB03', 'turns_played', L('對局有進行', 'A match was played'), L('測試期間至少完成一個回合', 'At least one turn is completed during the test')),
+      advance('AC-CB04', 'turns', L('對局有進行', 'A match was played'), L('測試期間至少完成一個回合', 'At least one turn is completed during the test')),
+    ],
+    categories: { required: ['M03'], notApplicable: ['M15'] },
+  },
+  {
+    genres: ['racing', 'sports'],
+    label: L('賽車 / 運動', 'Racing / Sports'),
+    focus: L('比賽能從開始進行到結果畫面、核心操作不被阻斷;操作手感與掉幀直接影響可玩性。', 'A race or match runs from start to result and core controls are never blocked; feel and dropped frames directly affect playability.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-RS01' },
+      { ...PROGRESSION, id: 'AC-RS02' },
+      advance('AC-RS03', 'laps', L('至少完成一圈', 'At least one lap completed'), L('測試期間至少跑完一圈', 'At least one lap is completed during the test')),
+    ],
+    categories: { required: ['M03', 'M12'], notApplicable: ['M04', 'M15'] },
+  },
+  {
+    genres: ['rhythm'],
+    label: L('音樂節奏', 'Rhythm'),
+    focus: L('歌曲能從選曲玩到結算、判定與音畫同步;音訊延遲會直接造成誤判,效能與音訊數據要一起看。', 'A song can be played from selection to result with consistent timing and A/V sync; audio latency directly causes misjudged notes, so read performance and audio data together.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-RH01' },
+      advance('AC-RH02', 'score_max', L('有取得分數', 'A score was earned'), L('測試期間至少完成一段遊玩並取得分數', 'At least one play is completed with a score')),
+    ],
+    categories: { required: ['M03', 'M08', 'M12'], notApplicable: ['M04', 'M15'] },
+  },
+  {
+    genres: ['roguelike', 'survivor', 'tower_defense'],
+    label: L('Roguelike / 割草 / 塔防', 'Roguelike / Survivor / Tower defense'),
+    focus: L('一輪遊玩能從開始推進到下一層 / 下一波、不卡死;難度曲線與數值成長由客戶規格判定,AI 不自行假設。', 'A run can advance to the next floor / wave without getting stuck; the difficulty curve and stat growth are judged against the customer\'s spec, never assumed by the AI.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-RG01' },
+      { ...PROGRESSION, id: 'AC-RG02' },
+      advance('AC-RG03', 'max_floor', L('有推進到新的一層', 'Reached a new floor'), L('測試期間至少推進一層', 'At least one floor is cleared during the test')),
+      advance('AC-RG04', 'max_wave', L('有推進到新的一波', 'Reached a new wave'), L('測試期間至少撐過一波', 'At least one wave is survived during the test')),
+    ],
+    categories: { required: ['M03', 'M12'], notApplicable: ['M15'] },
+  },
+  {
+    genres: ['moba', 'battle_royale'],
+    label: L('MOBA / 大逃殺', 'MOBA / Battle royale'),
+    focus: L('配對、進場、對戰到結算整段要能走完;連線品質與斷線重連是這類遊戲的核心,多人同步問題只能在真實對局裡看到。', 'Matchmaking, loading in, the fight and the result must all complete; connection quality and reconnect are core here, and multiplayer sync issues only show up in real matches.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-MB01' },
+      {
+        id: 'AC-MB02', level: 'must', basis: 'deterministic',
+        title: L('連線與斷線重連正常', 'Connection and reconnect work'),
+        requirement: L('沒有已確認的網路 / 連線類遊戲缺陷(配對失敗、斷線無法回到對局)', 'No confirmed network / connection game defect (matchmaking fails, cannot rejoin the match)'),
+        check: { kind: 'findings', categories: ['network'], modules: ['matchmaking'] },
+        needs: [{ metric: 'ai_action_count', min: 1 }],
+      },
+    ],
+    categories: { required: ['M06', 'M09'], notApplicable: ['M15'] },
+  },
+  {
+    genres: ['sandbox', 'survival'],
+    label: L('沙盒 / 生存', 'Sandbox / Survival'),
+    focus: L('世界能自由探索與建造、角色狀態不異常、資源不出現負數;存檔遺失是這類遊戲最嚴重的問題。', 'The world can be explored and built freely, character status stays sane and resources never go negative; losing a save is the worst failure in this genre.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-SB01' },
+      { ...NO_NEGATIVE, id: 'AC-SB02' },
+    ],
+    categories: { required: ['M10'], notApplicable: ['M15'] },
+  },
+  {
+    genres: ['idle', 'strategy', 'simulation'],
+    label: L('放置 / 策略 / 模擬經營', 'Idle / Strategy / Simulation'),
+    focus: L('經濟數值不得出現負數、產出能持續累積;離線收益與長時間掛機的數值正確性,需要長時模式才看得到。', 'Economy values must never go negative and output keeps accumulating; offline income and long-idle correctness only show up in long-run mode.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-ID01' },
+      { ...NO_NEGATIVE, id: 'AC-ID02' },
+      advance('AC-ID03', 'rate_max', L('有產出', 'Output is produced'), L('測試期間讀到大於 0 的產出速率', 'A production rate above 0 is read during the test')),
+    ],
+    categories: { required: ['M04', 'M10'], notApplicable: ['M15'] },
+  },
+  {
+    genres: ['educational'],
+    label: L('教育', 'Educational'),
+    focus: L('課程與題目能正常作答與判分;內容正確性(答案、解說)需要教材規格,AI 不判定內容對錯。', 'Lessons and questions can be answered and scored; content correctness (answers, explanations) needs the curriculum spec — the AI does not judge it.'),
+    criteria: [
+      { ...CORE_LOOP, id: 'AC-ED01' },
+      { ...PROGRESSION, id: 'AC-ED02' },
+    ],
+    categories: { required: ['M03', 'M08'], notApplicable: ['M04', 'M15'] },
+  },
 ];
+
+/** 涵蓋度提醒:這個指標 ≥ 1 = 有走到 / 有進展(advisory,不影響結論)。 */
+function advance(id: string, metric: string, title: L10n, requirement: L10n): GenreCriterionDef {
+  return {
+    id, level: 'should', basis: 'ai_evaluation', advisory: true, title, requirement,
+    check: { kind: 'metric', metric, op: '>=', value: 1 },
+    needs: [{ metric: 'ai_action_count', min: 10 }],
+    onFail: 'test_execution',
+  };
+}
 
 /** 這次的類型對到哪些驗收組(依類型順序;同一組只出現一次)。 */
 export function genreAcceptanceSets(genres: string[]): GenreAcceptanceSet[] {
@@ -254,6 +361,8 @@ export interface GenreEvalContext {
   genres: string[];
   /** 這次有追蹤(沒被取消、也存在於類型樣板)的指標 id。 */
   tracked: Set<string>;
+  /** 類型樣板定義了的指標 id(取消追蹤之前)。不在這裡 = 這個類型沒有這項,靜默不列。 */
+  defined?: Set<string>;
   mval: (id: string) => number | null;
   thresholds: Record<string, number>;
   values: Record<string, number>;
@@ -302,6 +411,8 @@ export function buildGenreCriteria(ctx: GenreEvalContext): { criteria: Acceptanc
         ...(d.check.kind === 'metric' ? [d.check.metric] : []),
         ...(d.needs ?? []).flatMap((n) => ('metric' in n ? [n.metric] : [])),
       ];
+      // 這個類型根本沒有這項指標(同一組裡不同類型的指標不同,例如卡牌用 turns_played、棋盤用 turns):直接不列。
+      if (ctx.defined && metricsUsed.some((m) => !ctx.defined!.has(m))) continue;
       const untracked = metricsUsed.filter((m) => !ctx.tracked.has(m));
       if (untracked.length) {
         skipped.push({ id: d.id, title: d.title, reason: L(`依賴的指標未追蹤(${untracked.join('、')})`, `Depends on untracked metrics (${untracked.join(', ')})`) });
@@ -335,6 +446,7 @@ function evaluate(d: GenreCriterionDef, ctx: GenreEvalContext): AcceptanceCriter
     evidenceSteps: [] as number[],
     relatedFindings: [] as string[],
     sources: [{ kind: 'engine' as const, ref: `genre:${ctx.genres.join('+')}` }],
+    ...(d.advisory ? { advisory: true } : {}),
   };
 
   // 1) 規格值與「有沒有走到」的前提。
