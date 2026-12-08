@@ -8,6 +8,9 @@
  * A test keeps the table in step with the backend literals and rejects Traditional-only characters in the values.
  */
 export const ZH_HANS_REPORT: ReadonlyArray<readonly [string, string]> = [
+  ["瀏覽器引擎", "浏览器引擎"],
+  ["本次只跑在 {0};這是 Linux 上的 WebKit,與 macOS / iOS 上的 Safari 本體仍可能不同(字型、影音解碼、系統元件),不得主張 Safari 相容性已完整驗證,其他引擎也未涵蓋", "本次只跑在 {0};这是 Linux 上的 WebKit,与 macOS / iOS 上的 Safari 本体仍可能不同(字型、影音解码、系统元件),不得主张 Safari 相容性已完整验证,其他引擎也未涵盖"],
+  ["本次只跑在 {0};不得主張其他瀏覽器引擎(Chromium / Firefox / WebKit)的相容性已驗,需各引擎各跑一次對照", "本次只跑在 {0};不得主张其他浏览器引擎(Chromium / Firefox / WebKit)的相容性已验,需各引擎各跑一次对照"],
   ["類型驗收項目(PA-AS 1.1):依遊戲類型加入該類型最要緊的項目(例如拉霸的帳務、MMORPG 的連線)。必要項目以證據判定不通過 → FAIL;資料或規格不足 → 無法判定;本次沒走到該區域 → 「本次未涵蓋」,列出但不影響結論;「僅供參考」的涵蓋度項目(有沒有走到社交、有沒有進展)照常判定,但不影響結論。", "类型验收项目(PA-AS 1.1):依游戏类型加入该类型最要紧的项目(例如拉霸的账务、MMORPG 的连线)。必要项目以证据判定不通过 → FAIL;资料或规格不足 → 无法判定;本次没走到该区域 → 「本次未涵盖」,列出但不影响结论;「仅供参考」的涵盖度项目(有没有走到社交、有没有进展)照常判定,但不影响结论。"],
   ["對局能正常進行到結算、規則判定一致;有貨幣的遊戲不得出現負數。", "对局能正常进行到结算、规则判定一致;有货币的游戏不得出现负数。"],
   ["對局有進行", "对局有进行"],

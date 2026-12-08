@@ -194,6 +194,17 @@ function spinLoopOf(v: unknown): { rounds: number; totalBet: number; totalWin: n
   return { rounds, totalBet, totalWin, rtpPercent };
 }
 
+/** web runner 寫在 report.json 的瀏覽器引擎(舊報告沒有 → undefined)。 */
+function browserOf(raw: Record<string, unknown>): { engine: string; version?: string } | undefined {
+  const b = raw['browser'] as { engine?: unknown; version?: unknown } | undefined;
+  if (!b || typeof b.engine !== 'string' || !/^(chromium|firefox|webkit)$/.test(b.engine)) return undefined;
+  return { engine: b.engine, ...(typeof b.version === 'string' && b.version ? { version: b.version.slice(0, 40) } : {}) };
+}
+const ENGINE_NAME: Record<string, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+function browserLabel(b: { engine: string; version?: string }): string {
+  return `${ENGINE_NAME[b.engine] ?? b.engine}${b.version ? ` ${b.version}` : ''}`;
+}
+
 function slotCaptureOf(v: unknown): SlotCaptureManifest | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const x = v as Partial<SlotCaptureManifest>;
@@ -1090,8 +1101,10 @@ function buildClaimScope(args: {
   cutoff?: string;
   network?: NetworkConditionRecord | null;
   audio?: AudioEvidence;
+  /** 網頁測試實際跑的瀏覽器引擎(只有 web 才有)。 */
+  browser?: { engine: string; version?: string };
 }): ClaimScope {
-  const { header, steps, scope, thresholdSources, cutoff, network, audio, locale } = args;
+  const { header, steps, scope, thresholdSources, cutoff, network, audio, locale, browser } = args;
   const env = (id: string, label: L10n, value: string | undefined) => ({
     id,
     label,
@@ -1113,6 +1126,7 @@ function buildClaimScope(args: {
     env('platform', L('平台', 'Platform'), header.platform),
     env('os', L('作業系統版本', 'OS version'), header.operatingSystem),
     env('device', L('裝置', 'Device'), header.device),
+    ...(browser ? [env('browser', L('瀏覽器引擎', 'Browser engine'), browserLabel(browser))] : []),
     env('resolution', L('解析度', 'Resolution'), header.resolution),
     env('build', L('受測版本', 'Build under test'), header.gameVersion ?? header.buildNumber),
     env('environment', L('測試環境', 'Test environment'), header.testEnvironment),
@@ -1164,6 +1178,17 @@ function buildClaimScope(args: {
             ),
     },
   ];
+  // 瀏覽器引擎:一次只跑一個引擎,結果不能代表其他引擎(Chromium 通過 ≠ Safari 也通過)。
+  if (browser) {
+    const name = browserLabel(browser);
+    notVaried.push({
+      id: 'browser',
+      label: L('瀏覽器引擎', 'Browser engine'),
+      note: browser.engine === 'webkit'
+        ? L(`本次只跑在 ${name};這是 Linux 上的 WebKit,與 macOS / iOS 上的 Safari 本體仍可能不同(字型、影音解碼、系統元件),不得主張 Safari 相容性已完整驗證,其他引擎也未涵蓋`, `The run used ${name} only; this is WebKit on Linux and can still differ from Safari on macOS / iOS (fonts, media decoding, system components), so full Safari compatibility is not claimed and other engines are not covered`)
+        : L(`本次只跑在 ${name};不得主張其他瀏覽器引擎(Chromium / Firefox / WebKit)的相容性已驗,需各引擎各跑一次對照`, `The run used ${name} only; compatibility with other engines (Chromium / Firefox / WebKit) is not claimed — run each engine to compare`),
+    });
+  }
   // 網路條件分三種情況,主張強度完全不同:
   //   1. 有施加且成功 → 可以主張「在這個條件下驗過」,但仍要標明哪一項做不到(例如丟包)。
   //   2. 要求了但施加失敗 → 絕對不可主張;那是一次沒有條件的普通執行。
@@ -1496,7 +1521,9 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
   ];
   const device = raw['device'] as { w?: number; h?: number } | undefined;
   const resolution = device?.w && device?.h ? `${device.w}x${device.h}` : undefined;
-  const deviceModel = (typeof raw['deviceModel'] === 'string' ? raw['deviceModel'] : undefined) ?? job?.deviceModel;
+  // 網頁測試沒有裝置型號:用實際跑的瀏覽器引擎與版本代替(報告表頭的「裝置」)。
+  const deviceModel = (typeof raw['deviceModel'] === 'string' ? raw['deviceModel'] : undefined) ?? job?.deviceModel
+    ?? (browserOf(raw) ? browserLabel(browserOf(raw)!) : undefined);
   const deviceCov = [
     { label: L('平台', 'Platform'), value: job?.platform ?? app?.platform ?? '—' },
     { label: L('作業系統', 'OS'), value: job?.osVersion ? `${job.platform === 'ios' ? 'iOS' : 'Android'} ${job.osVersion}` : '—' },
@@ -1745,6 +1772,7 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
     ...(cutoff ? { cutoff } : {}),
     ...(networkRecord ? { network: networkRecord } : {}),
     ...(audioEvidence ? { audio: audioEvidence } : {}),
+    ...(browserOf(raw) ? { browser: browserOf(raw)! } : {}),
   });
 
   const report: StructuredReport = {

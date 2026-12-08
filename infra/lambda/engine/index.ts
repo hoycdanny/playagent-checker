@@ -153,6 +153,8 @@ async function readJobMeta(
   genres: string[];
   /** 提交時取消勾選的類型專屬指標;AI 就不必再讀只為這些指標服務的畫面數值。 */
   metricExclude?: string[];
+  /** 網頁測試的瀏覽器引擎(firefox / webkit;沒有 = chromium)。 */
+  browser?: 'firefox' | 'webkit';
   controls?: { ids: string[]; source: 'case' | 'genre'; keys?: CaseKey[] };
   maxHours?: number;
   display?: { width: number; height: number };
@@ -186,6 +188,7 @@ async function readJobMeta(
       formFactor?: string;
       genres?: string[];
       metricExclude?: unknown;
+      browser?: unknown;
       controls?: { ids?: unknown; source?: string; keys?: unknown };
       maxHours?: number;
       display?: { width?: unknown; height?: unknown };
@@ -215,6 +218,7 @@ async function readJobMeta(
       ...(job.formFactor ? { formFactor: job.formFactor } : {}),
       genres: Array.isArray(job.genres) ? job.genres.filter((g): g is string => typeof g === 'string') : [],
       ...(parseMetricExclude(job.metricExclude) ? { metricExclude: parseMetricExclude(job.metricExclude)! } : {}),
+      ...(job.browser === 'firefox' || job.browser === 'webkit' ? { browser: job.browser } : {}),
       ...(job.controls
         ? {
           controls: {
@@ -536,11 +540,12 @@ export async function handler(event: EngineEvent): Promise<void> {
         ...(event.maxSteps && event.maxSteps > 0 ? { maxSteps: event.maxSteps } : {}),
         // 弱網條件:案例宣告什麼就傳什麼,施加成敗由 runner 寫進報告。
         ...(network ? { network } : {}),
+        ...(meta?.browser ? { browser: meta.browser } : {}),
       });
       await writeStatus(s3, BUCKET, event.tenantId, {
         jobId: event.jobId,
         state: 'running',
-        message: `網頁探索 task 已啟動(${url}${network ? `,弱網 ${network}` : ''})`,
+        message: `網頁探索 task 已啟動(${meta?.browser ? `${meta.browser},` : ''}${url}${network ? `,弱網 ${network}` : ''})`,
         updatedAt: new Date().toISOString(),
       });
     } else if (event.backend === 'emulator') {

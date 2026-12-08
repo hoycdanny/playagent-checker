@@ -42,6 +42,8 @@ export interface WebRunParams {
    * engine 不解析語意,原字串交給 runner 的 parseNetworkCondition;未給 = 不施加。
    */
   network?: string;
+  /** 瀏覽器引擎(firefox / webkit);沒給 = chromium。 */
+  browser?: 'firefox' | 'webkit';
 }
 
 export interface WebRunResult {
@@ -81,6 +83,8 @@ export async function startWebRun(params: WebRunParams): Promise<WebRunResult> {
     // 弱網條件:只在案例真的宣告時注入。空字串與未注入對 runner 同義(不施加),
     // 但不注入可以讓「沒要求」與「要求了但被擋掉」在 task 定義上看得出差別。
     ...(params.network ? [{ name: 'PA_NETWORK', value: params.network }] : []),
+    // 瀏覽器引擎:沒給 = runner 預設 chromium。
+    ...(params.browser ? [{ name: 'PA_BROWSER', value: params.browser }] : []),
   ];
 
   const runResp = await ecs.send(

@@ -322,6 +322,8 @@ async function main() {
   if (snapWatch.active) console.log(`[snapshot] 手動建立快照模式:AI 不操作,等測試人員按「存成快照」(上限 ${snapWatch.minutes} 分鐘)`);
   const client = await PlaywrightClient.create({
     width: VP_W || 1280, height: VP_H || 800, url: START_URL,
+    // 瀏覽器引擎(送出時選):chromium(預設)/ firefox / webkit。
+    engine: process.env.PA_BROWSER || 'chromium',
     ...(restoredSnap ? { storageState: restoredSnap.state, idb: restoredSnap.idb ?? [] } : {}),
   });
 
@@ -1077,6 +1079,8 @@ async function main() {
   const report = {
     jobId: JOB, state: finalState, message: finalMsg, task: TASK,
     device: { w: VP_W || 1280, h: VP_H || 800 },
+    // 實際跑的瀏覽器引擎與版本(報告表頭與適用邊界用;不同引擎的結果不能互相代表)。
+    browser: { engine: client.engine, version: client.browserVersion },
     vlmModel: VLM, runnerVersion: RUNNER_VERSION,
     // 弱網條件的施加紀錄(要求什麼、實際套了什麼、哪一項做不到)。
     // 報告的適用邊界要據此判斷能不能主張「這個網路條件下驗過」。

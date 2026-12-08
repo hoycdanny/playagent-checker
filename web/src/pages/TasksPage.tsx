@@ -25,6 +25,7 @@ import './TasksPage.css';
 import { usd4 } from '../components/money.ts';
 import { CostEstimate } from '../components/tasks/CostEstimate.tsx';
 import { TrackedMetrics } from '../components/tasks/TrackedMetrics.tsx';
+import { WEB_ENGINES, WebEnginePicker, type WebEngine } from '../components/tasks/WebEnginePicker.tsx';
 
 type AppRecord = AppRef & {
   defaultKnowledgeBaseIds?: string[];
@@ -167,6 +168,16 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   const [selectedKbIds, setSelectedKbIds] = useState<string[]>([]);
   // 取消勾選(不追蹤)的類型專屬指標;換 App 時清空(不同遊戲要驗的指標不同)。
   const [metricExclude, setMetricExclude] = useState<string[]>([]);
+  // 網頁測試的瀏覽器引擎(可多選,每個引擎一個任務);每個 App 記住上次的選擇。
+  const [webEngines, setWebEngines] = useState<WebEngine[]>(['chromium']);
+  const engineKey = (id: string) => `pa.webEngines.${id}`;
+  const loadEngines = (id: string): WebEngine[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(engineKey(id)) ?? '[]') as unknown;
+      const list = Array.isArray(v) ? v.filter((x): x is WebEngine => (WEB_ENGINES as readonly string[]).includes(x as string)) : [];
+      return list.length ? list : ['chromium'];
+    } catch { return ['chromium']; }
+  };
   // 每個 App 記住上次送出時取消勾選的指標(同一款遊戲每次要驗的通常一樣);存在這台瀏覽器。
   const metricKey = (id: string) => `pa.metricExclude.${id}`;
   const loadMetricExclude = (id: string): string[] => {
@@ -328,6 +339,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setBackend(r.backend);
     setSelectedKbIds(lockedAppRecord.defaultKnowledgeBaseIds ?? []);
     setMetricExclude(loadMetricExclude(lockedAppRecord.id));
+    setWebEngines(loadEngines(lockedAppRecord.id));
   }, [lockedAppRecord]);
 
   // 從快照分頁的「準備環境」過來(?prepare=ai|manual):直接打開送出表單,模式選好、名稱預填。
@@ -455,7 +467,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setError(null);
     setSubmitting(true);
     try {
-      const submitted = await apiPost<{ budgetCapped?: { capUsd: number; scope: 'app' | 'tenant' } }>('/tasks', {
+      const body = {
         backend,
         appId,
         ...(caseId && snapStart.mode !== 'prepare' ? { caseId } : {}),
@@ -499,8 +511,21 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
               };
             })()
           : {}),
-      });
+      };
+      // 網頁測試:每個勾選的瀏覽器引擎各送一個任務(各自一份報告,才分得出是哪個引擎出問題)。
+      // 準備環境 / 手動快照只跑一個引擎:快照只需要一份。
+      const engines: Array<WebEngine | null> = backend === 'web'
+        ? (manualSnap ? [webEngines[0] ?? 'chromium'] : webEngines.length ? webEngines : ['chromium'])
+        : [null];
+      let submitted: { budgetCapped?: { capUsd: number; scope: 'app' | 'tenant' } } | undefined;
+      for (const engine of engines) {
+        submitted = await apiPost<{ budgetCapped?: { capUsd: number; scope: 'app' | 'tenant' } }>('/tasks', {
+          ...body,
+          ...(engine && engine !== 'chromium' ? { browser: engine } : {}),
+        });
+      }
       try { localStorage.setItem(metricKey(appId), JSON.stringify(metricExclude)); } catch { /* 無痕模式 */ }
+      try { if (backend === 'web') localStorage.setItem(engineKey(appId), JSON.stringify(webEngines)); } catch { /* 無痕模式 */ }
       const capped = submitted?.budgetCapped;
       setBudgetNotice(capped
         ? ft(capped.scope === 'app' ? 'budgetCappedApp' : 'budgetCappedTenant').replace('{n}', capped.capUsd.toFixed(2))
@@ -662,6 +687,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                       const app = apps.find((a) => a.id === nextAppId);
                       setSelectedKbIds(app?.defaultKnowledgeBaseIds ?? []);
                       setMetricExclude(nextAppId ? loadMetricExclude(nextAppId) : []);
+                      setWebEngines(nextAppId ? loadEngines(nextAppId) : ['chromium']);
                       // 執行後端由 App 平台決定(web→web 瀏覽器;原生→Device Farm 真機)。
                       if (app) {
                         const r = defaultRuntime(app.platform);
@@ -983,6 +1009,15 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
               </fieldset>
             );
           })()}
+
+          {/* ④a 網頁測試的瀏覽器引擎:可多選,每個引擎各送一個任務。 */}
+          {backend === 'web' && appId && (
+            <WebEnginePicker
+              value={webEngines}
+              onChange={setWebEngines}
+              singleOnly={snapStart.mode === 'manual' || snapStart.mode === 'prepare'}
+            />
+          )}
 
           {/* ④b 追蹤指標:依 App 類型 + 所選知識庫列出這次會套用的類型專屬指標,送出前可取消不需要的。 */}
           {appId && (

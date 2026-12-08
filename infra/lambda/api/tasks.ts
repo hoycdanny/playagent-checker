@@ -12,6 +12,10 @@ import { DeviceOptionError, parseAndroidVersion, parseFormFactor, redroidImage }
 import { effectiveState, isTerminal, type TaskState } from './status.js';
 import { parseMetricExclude } from './report/metricSelect.js';
 import { GENRE_ACCEPTANCE_TAG } from './report/genreAcceptance.js';
+
+/** 網頁測試可選的瀏覽器引擎(Playwright 官方映像內建;見 agent/playwrightClient.mjs)。 */
+export const WEB_BROWSERS = ['chromium', 'firefox', 'webkit'] as const;
+export type WebBrowser = (typeof WEB_BROWSERS)[number];
 import { computeUsageSpend, PricingError, resolvePrice, type TokenUsage } from './pricing.js';
 
 export const BACKENDS = ['web', 'emulator', 'windows', 'devicefarm', 'attached'] as const;
@@ -97,6 +101,8 @@ export interface JobRecord {
   metricExclude?: string[];
   /** 提交時採用的驗收標準(PA-AS-1.1 起加入類型驗收項目;舊任務沒有 = 1.0)。 */
   acceptanceStandard?: string;
+  /** 網頁測試的瀏覽器引擎(沒有 = chromium)。 */
+  browser?: WebBrowser;
   /** 提交時所用知識庫的快照(報告依執行當時的知識庫計算,之後修改/封存不影響舊報告)。 */
   kbSnapshot?: KbSnapshot[];
   /** 操作行為(控制方案)快照:案例指定或依類型建議;runner 據此限定手勢與注入操作說明。 */
@@ -351,6 +357,8 @@ interface SubmitInput {
   knowledgeBaseIds?: string[];
   /** 取消勾選(不追蹤)的類型專屬指標 id;通用指標不能關(見 report/metricSelect.ts)。 */
   metricExclude?: string[];
+  /** 網頁測試的瀏覽器引擎(沒帶 = chromium)。 */
+  browser?: WebBrowser;
   /** 指定執行的案例版本;未指定則用案例目前使用中的版本。 */
   caseVersion?: string;
   /** 步數上限;未指定或 <=0 代表「無上限」。 */
@@ -411,6 +419,12 @@ export function validateSubmit(body: unknown): SubmitInput {
     : undefined;
   // 取消勾選的指標:只收安全 id、去重、限量;不認得的 id 之後會被引擎忽略(不報錯,換類型後舊勾選不該擋送出)。
   const metricExclude = parseMetricExclude(b['metricExclude']);
+  // 網頁測試的瀏覽器引擎;只有 web 執行環境用得到。沒帶 = chromium(舊行為)。
+  const rawBrowser = b['browser'];
+  if (rawBrowser !== undefined && rawBrowser !== null && !(WEB_BROWSERS as readonly unknown[]).includes(rawBrowser)) {
+    throw new ValidationError(`browser 必須是 ${WEB_BROWSERS.join(' / ')} 之一`);
+  }
+  const browser = typeof rawBrowser === 'string' && rawBrowser !== 'chromium' ? (rawBrowser as WebBrowser) : undefined;
   // 步數/預算上限:僅收「有限正數」;空/0/負/非數 一律視為無上限(不帶入)。
   const rawMaxSteps = Number(b['maxSteps']);
   const maxSteps = Number.isFinite(rawMaxSteps) && rawMaxSteps > 0 ? Math.floor(rawMaxSteps) : undefined;
@@ -496,6 +510,7 @@ export function validateSubmit(body: unknown): SubmitInput {
     ...(subagentModel ? { subagentModel } : {}),
     ...(knowledgeBaseIds && knowledgeBaseIds.length > 0 ? { knowledgeBaseIds } : {}),
     ...(metricExclude ? { metricExclude } : {}),
+    ...(browser ? { browser } : {}),
     ...(maxSteps !== undefined ? { maxSteps } : {}),
     ...(budgetUsd !== undefined ? { budgetUsd } : {}),
     ...(maxSegments !== undefined ? { maxSegments } : {}),
@@ -581,6 +596,7 @@ export async function createJob(
       ? { knowledgeBaseIds: input.knowledgeBaseIds }
       : {}),
     ...(input.metricExclude && input.metricExclude.length > 0 ? { metricExclude: input.metricExclude } : {}),
+    ...(input.browser && input.backend === 'web' ? { browser: input.browser } : {}),
     // 新任務一律採用含類型驗收項目的標準;舊任務沒有這個欄位,報告維持 1.0 原判定。
     acceptanceStandard: GENRE_ACCEPTANCE_TAG,
     createdAt: new Date().toISOString(),
@@ -1035,6 +1051,8 @@ function hasTokens(u: TokenUsage | undefined): boolean {
 /** 報告產出物(report.json)—— 只取本頁需要的欄位(task 描述、token 用量)。 */
 interface ReportShape {
   task?: string;
+  /** web runner 實際跑的瀏覽器引擎與版本。 */
+  browser?: { engine?: string; version?: string };
   stepCount?: number;
   tokens?: TokenUsage;
   /** 三個 Agent 各自的 token(runner agent-team-v1 起);有則花費依各自模型單價分開計。 */
@@ -1183,7 +1201,12 @@ async function buildTaskMeta(
   }
 
   // 執行裝置:優先採 runner 實際寫入的機型(report.deviceModel),無則回退提交時所選(job.deviceModel)。
-  const deviceModel = report?.deviceModel ?? job.deviceModel;
+  // 網頁測試沒有機型:顯示瀏覽器引擎(執行中 report 還沒寫出來時,先用提交時選的引擎)。
+  const engineName: Record<string, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+  const browserDevice = report?.browser?.engine
+    ? `${engineName[report.browser.engine] ?? report.browser.engine}${report.browser.version ? ` ${report.browser.version}` : ''}`
+    : job.backend === 'web' ? engineName[job.browser ?? 'chromium'] : undefined;
+  const deviceModel = report?.deviceModel ?? job.deviceModel ?? browserDevice;
 
   return {
     ...(report?.task ? { task: report.task } : {}),

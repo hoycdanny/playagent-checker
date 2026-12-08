@@ -15,7 +15,20 @@
  * 座標空間:web 的截圖像素 == 視埠 CSS 像素 == mouse.click 座標,三者一致,
  * 故 setCoordinateSpace/#toWindow 為恆等(保留同介面以相容 runner 呼叫)。
  */
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+
+/**
+ * 瀏覽器引擎。三個都是 Playwright 官方映像內建的版本(Dockerfile.web 的 mcr.microsoft.com/playwright)。
+ *   chromium = Chrome / Edge 的引擎(Blink)
+ *   firefox  = Firefox 的引擎(Gecko)
+ *   webkit   = Safari 的引擎(WebKit)—— 是 Playwright 在 Linux 上編的 WebKit,不是 macOS / iOS 上的 Safari 本體
+ * 只有 Chromium 有 CDP,所以弱網模擬與 CDP screencast 只在 Chromium 上;其他引擎的即時畫面改用定時截圖。
+ */
+export const BROWSER_ENGINES = { chromium, firefox, webkit };
+export function normalizeEngine(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  return s === 'firefox' || s === 'webkit' ? s : 'chromium';
+}
 import { circleSequence, pathSequence } from './gestures.mjs';
 import { normalizeKey } from './keyNames.mjs';
 import { buildPageSignature } from './pageSignature.mjs';
@@ -175,7 +188,11 @@ export class PlaywrightClient {
   static async create(options = {}) {
     const width = options.width ?? 1280;
     const height = options.height ?? 800;
-    const browser = await chromium.launch({
+    const engine = normalizeEngine(options.engine);
+    // Chromium 專用的啟動參數(其他引擎不認得,傳了會啟動失敗)。
+    const browser = engine !== 'chromium'
+      ? await BROWSER_ENGINES[engine].launch({ headless: true })
+      : await chromium.launch({
       headless: true,
       args: [
         '--no-sandbox',
@@ -192,7 +209,8 @@ export class PlaywrightClient {
     const context = await browser.newContext({
       viewport: { width, height },
       ...(options.userAgent ? { userAgent: options.userAgent } : {}),
-      ...(options.mobile ? { isMobile: true, hasTouch: true } : {}),
+      // Firefox 不支援 isMobile(Playwright 會直接拋錯),只開觸控。
+      ...(options.mobile ? (engine === 'firefox' ? { hasTouch: true } : { isMobile: true, hasTouch: true }) : {}),
       ignoreHTTPSErrors: true,
       locale: 'zh-TW',
       // 狀態快照(webSnapshot.mjs):cookie + localStorage 由 Playwright 在建 context 時放回去。
@@ -206,8 +224,15 @@ export class PlaywrightClient {
       await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => {});
       await sleep(2500);
     }
-    return new PlaywrightClient(browser, context, page, { width, height });
+    const client = new PlaywrightClient(browser, context, page, { width, height });
+    client.engine = engine;
+    client.browserVersion = (() => { try { return browser.version(); } catch { return ''; } })();
+    return client;
   }
+  /** 瀏覽器引擎(chromium / firefox / webkit)。 */
+  engine = 'chromium';
+  /** 引擎版本(報告表頭顯示「Firefox 131.0」)。 */
+  browserVersion = '';
 
   /** 擷取目前的瀏覽器狀態(cookie、localStorage、IndexedDB),給狀態快照用。 */
   async captureState(opts = {}) {
@@ -476,6 +501,10 @@ export class PlaywrightClient {
   async applyNetworkConditions(cond) {
     if (!cond) return conditionRecord({ requested: null, ok: false });
     const { payload, applied, unsupported } = toCdpPayload(cond);
+    // 弱網模擬靠 CDP,只有 Chromium 有。其他引擎如實回報「沒套用」,報告就不會主張弱網下驗過。
+    if (this.engine !== 'chromium') {
+      return conditionRecord({ requested: cond, unsupported, ok: false, error: `${this.engine} 沒有 CDP,無法模擬弱網(只有 Chromium 支援)` });
+    }
     let cdp;
     try {
       cdp = await this.#context.newCDPSession(this.#ensureAlive());
@@ -514,6 +543,9 @@ export class PlaywrightClient {
   async #attachCast(onFrame, options = {}) {
     const quality = options.quality ?? 55;
     const everyNth = Math.max(1, options.everyNthFrame ?? 1);
+    // Firefox / WebKit 沒有 CDP screencast:改成定時截一張 JPEG(約每秒 4 張)。
+    // 即時畫面與回放分段都吃同一個回呼,呼叫端不需要知道是哪一種來源。
+    if (this.engine !== 'chromium') return this.#attachPollCast(onFrame, quality);
     let cdp;
     try {
       cdp = await this.#context.newCDPSession(this.#ensureAlive());
@@ -548,6 +580,25 @@ export class PlaywrightClient {
       try { await cdp.send('Page.stopScreencast'); } catch { /* ignore */ }
       try { await cdp.detach(); } catch { /* ignore */ }
     };
+  }
+
+  /** 非 Chromium 的即時畫面:定時截圖。上一張還沒截完就跳過這一輪(不讓截圖堆積拖慢操作)。 */
+  async #attachPollCast(onFrame, quality) {
+    let stopped = false;
+    let busy = false;
+    const tick = async () => {
+      if (stopped || busy) return;
+      busy = true;
+      try {
+        const p = this.#ensureAlive();
+        const buf = await p.screenshot({ type: 'jpeg', quality, timeout: 3000 });
+        if (!stopped) onFrame(Buffer.from(buf).toString('base64'));
+      } catch { /* 分頁切換 / 導航中:這一幀略過 */ }
+      finally { busy = false; }
+    };
+    const timer = setInterval(() => { void tick(); }, 250);
+    if (timer.unref) timer.unref();
+    return async () => { stopped = true; clearInterval(timer); };
   }
 
   async quit() {
