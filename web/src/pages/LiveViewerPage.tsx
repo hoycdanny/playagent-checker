@@ -85,6 +85,7 @@ export default function LiveViewerPage() {
         onTakeover={async (next) => { const s = await setTakeoverApi(jobId, next); setTakeover(s.enabled); }}
         onTakeoverGesture={async (p) => { await sendTakeoverGesture(jobId, p); }}
         onTakeoverAction={async (a) => { await sendTakeoverAction(jobId, a); }}
+        domTools={backend === 'web'}
         {...(levels?.state ? { audioState: levels.state } : {})}
       />
       {!isLive && message && <p className="liveview__msg">{message}</p>}

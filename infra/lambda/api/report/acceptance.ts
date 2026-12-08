@@ -16,6 +16,7 @@ import type { DataQuality } from './dataQuality.js';
 import { buildRtpLedger, ESTIMATE_RE, type RtpLedger } from './rtpLedger.js';
 import type { EvidenceStep, Finding, FailureClass, L10n, OverallStatus, Risk, SlotCaptureManifest } from './types.js';
 import { GENRE_ACCEPTANCE_VERSION, type GenreFocus } from './genreAcceptance.js';
+import { DOM_RULE, type DomEvidence } from './domAcceptance.js';
 
 const L = (zh: string, en: string): L10n => ({ zh, en });
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -27,7 +28,7 @@ export type AcLevel = 'must' | 'should';
 export type AcResult = 'pass' | 'fail' | 'not_evaluable' | 'not_applicable';
 /** 不通過的歸因:只有 game 會讓結論變 FAIL;其餘讓結論變 BLOCKED(測試無效)。 */
 export type AcAttribution = 'game' | 'test_execution' | 'environment' | 'ai_agent' | 'data';
-export type AcGroup = 'execution' | 'stability' | 'defects' | 'protocol' | 'data_integrity' | 'rtp' | 'ai_reliability' | 'genre';
+export type AcGroup = 'execution' | 'stability' | 'defects' | 'protocol' | 'data_integrity' | 'rtp' | 'ai_reliability' | 'genre' | 'dom';
 
 export interface AcSource {
   kind: 'case' | 'standard' | 'engine';
@@ -58,6 +59,8 @@ export interface AcceptanceCriterion {
   notExercised?: boolean;
   /** 涵蓋度提醒(有沒有走到 / 有沒有進展):照常判定並列出,但不影響結論。 */
   advisory?: boolean;
+  /** DOM 項目(group 'dom')的證據:HTML 片段、可見性、網址。 */
+  dom?: DomEvidence;
 }
 
 export interface AcReference {
@@ -98,6 +101,8 @@ export interface AcceptanceInput {
   slotCapture?: SlotCaptureManifest;
   /** PA-AS 1.1 的類型驗收項目(engine 依類型與已算好的指標判定後傳入);沒有 = 1.0 行為。 */
   genre?: { criteria: AcceptanceCriterion[]; focus: GenreFocus };
+  /** 測試腳本 dom: 的驗收項目(見 domAcceptance.ts);沒有 = 不加。 */
+  dom?: AcceptanceCriterion[];
 }
 
 /** 參考標準(報告附錄逐條列出;每個驗收項目以 id 引用)。 */
@@ -413,6 +418,9 @@ export function buildAcceptance(input: AcceptanceInput): Acceptance {
   // ── 類型驗收項目(PA-AS 1.1)──
   if (input.genre) for (const c of input.genre.criteria) criteria.push(c);
 
+  // ── 測試腳本 dom: 的 DOM 準備 / 檢查 / 禁止 ──
+  if (input.dom) for (const c of input.dom) criteria.push(c);
+
   // ── 結論 ──
   const mustFails = criteria.filter((c) => c.level === 'must' && c.result === 'fail');
   const gameFails = mustFails.filter((c) => c.attribution === 'game');
@@ -464,7 +472,7 @@ export function buildAcceptance(input: AcceptanceInput): Acceptance {
     criteria,
     ...(ledger ? { rtp: ledger } : {}),
     references: REFERENCES,
-    rules: input.genre ? [...VERDICT_RULES, GENRE_RULE] : VERDICT_RULES,
+    rules: [...VERDICT_RULES, ...(input.genre ? [GENRE_RULE] : []), ...(input.dom?.length ? [DOM_RULE] : [])],
     ...(input.genre ? { genreFocus: input.genre.focus } : {}),
   };
 }

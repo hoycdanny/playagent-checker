@@ -24,7 +24,10 @@
  */
 
 /** 允許的操作種類。與兩個 runner 的 client.act 能力對齊。 */
-export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back', 'swipe'];
+export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back', 'swipe', 'dom'];
+
+/** 依選擇器操作 DOM(只有網頁 runner 會執行;其他 runner 回執「失敗」)。 */
+export const TAKEOVER_DOM_ACTIONS = ['click', 'type', 'check'];
 
 /** 拖曳軌跡最多保留幾個點(前端已抽樣;這裡再擋一次,避免一筆操作塞進上千個點)。 */
 export const TAKEOVER_PATH_MAX = 40;
@@ -199,6 +202,18 @@ export function normalizeAction(c, id) {
   if (kind === 'type') {
     const text = typeof c.text === 'string' ? c.text.slice(0, 500) : '';
     return text ? { ...base, text, ...(c.secret === true ? { secret: true } : {}) } : null;
+  }
+  if (kind === 'dom') {
+    const domAction = String(c.domAction || '');
+    const domSelector = typeof c.domSelector === 'string' ? c.domSelector : '';
+    if (!TAKEOVER_DOM_ACTIONS.includes(domAction) || !/^(css|text|xpath)=/.test(domSelector) || domSelector.length > 320) return null;
+    const selector = typeof c.selector === 'string' ? c.selector.slice(0, 300) : domSelector;
+    if (domAction === 'type') {
+      const text = typeof c.text === 'string' ? c.text.slice(0, 300) : '';
+      if (!text) return null;
+      return { ...base, domAction, selector, domSelector, text, ...(c.secret === true ? { secret: true } : {}) };
+    }
+    return { ...base, domAction, selector, domSelector };
   }
   return base; // back
 }

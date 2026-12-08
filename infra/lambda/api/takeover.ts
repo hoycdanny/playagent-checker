@@ -13,12 +13,17 @@
 import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
 import { newCommandId } from './operatorCommands.js';
+import { normalizeSelector } from './domSpec.js';
 
 export class TakeoverValidationError extends Error {}
 
 /** runner(agent/takeover.mjs)支援的操作種類。 */
-export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back'] as const;
+export const TAKEOVER_KINDS = ['tap', 'doubletap', 'hold', 'drag', 'scroll', 'key', 'type', 'back', 'dom'] as const;
 export type TakeoverKind = (typeof TAKEOVER_KINDS)[number];
+
+/** 依選擇器操作 DOM(只有網頁測試):點擊 / 填入 / 讀取。 */
+export const TAKEOVER_DOM_ACTIONS = ['click', 'type', 'check'] as const;
+export type TakeoverDomAction = (typeof TAKEOVER_DOM_ACTIONS)[number];
 
 /** 拖曳軌跡最多幾個點(與 agent/takeover.mjs 的 TAKEOVER_PATH_MAX 一致)。 */
 export const TAKEOVER_PATH_MAX = 40;
@@ -50,6 +55,10 @@ export interface TakeoverAction {
   text?: string;
   /** 機密文字(密碼):runner 用完就抹掉內容。 */
   secret?: boolean;
+  /** kind 'dom':要做什麼、測試人員寫的選擇器、正規化後給 Playwright 的選擇器。 */
+  domAction?: TakeoverDomAction;
+  selector?: string;
+  domSelector?: string;
   createdAt: string;
   createdBy?: string;
 }
@@ -168,6 +177,21 @@ export function validateTakeoverAction(body: unknown): Omit<TakeoverAction, 'id'
     // secret:密碼欄輸入的。runner 讀到就把這一筆的內容抹掉,錄成測試案例時也不寫內容。
     return { kind, text: raw.slice(0, 500), ...(b['secret'] === true ? { secret: true } : {}) };
   }
+  if (kind === 'dom') {
+    const domAction = String(b['domAction'] ?? '') as TakeoverDomAction;
+    if (!(TAKEOVER_DOM_ACTIONS as readonly string[]).includes(domAction)) {
+      throw new TakeoverValidationError(`domAction 必須是 ${TAKEOVER_DOM_ACTIONS.join('/')} 之一`);
+    }
+    const selector = typeof b['selector'] === 'string' ? b['selector'].trim() : '';
+    const n = normalizeSelector(selector);
+    if ('error' in n) throw new TakeoverValidationError(`選擇器:${n.error}`);
+    if (domAction === 'type') {
+      const raw = b['text'];
+      if (typeof raw !== 'string' || raw === '') throw new TakeoverValidationError('填入需要 text');
+      return { kind, domAction, selector, domSelector: n.selector, text: raw.slice(0, 300), ...(b['secret'] === true ? { secret: true } : {}) };
+    }
+    return { kind, domAction, selector, domSelector: n.selector };
+  }
   return { kind }; // back
 }
 
@@ -209,6 +233,12 @@ export interface TakeoverScriptAction {
   text?: string;
   /** 輸入了機密文字(內容沒有記錄)。 */
   secret?: boolean;
+  /** kind 'dom':動作、選擇器、讀取到的值(check)。 */
+  domAction?: string;
+  selector?: string;
+  read?: string;
+  /** 讀到的是欄位值(value)還是文字(text)。 */
+  readFrom?: 'value' | 'text';
   at?: string;
   ok?: boolean;
 }
@@ -272,7 +302,23 @@ export function takeoverScriptToYaml(script: TakeoverScript, name: string): stri
       lines.push(`  ${n++}. ${where}返回上一頁`);
     }
   }
-  if (n === 1) lines.push('  (沒有錄到任何操作)');
+  if (n === 1 && !script.actions.some((a) => a.kind === 'dom')) lines.push('  (沒有錄到任何操作)');
+  else if (n === 1) lines.push('  依 dom: 的準備動作完成後,檢查畫面是否正常');
+  // 依選擇器操作的步驟 → dom:(runner 照選擇器直接做,不經 AI)。觸發時機取當時網址的路徑。
+  const domEsc = (s: string) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const domLines = script.actions.filter((a) => a.kind === 'dom' && a.selector && a.ok !== false).map((a) => {
+    const sel = /\s/.test(a.selector!) ? `"${domEsc(a.selector!)}"` : a.selector!;
+    let path = '';
+    try { path = a.url ? new URL(a.url).pathname : ''; } catch { path = ''; }
+    const when = path && path !== '/' && !/\s/.test(path) ? `url:${path}` : 'start';
+    if (a.domAction === 'click') return `  - ${when} click ${sel}`;
+    if (a.domAction === 'type') return a.secret ? `  - ${when} type ${sel} "\${password}"` : `  - ${when} type ${sel} "${domEsc(a.text ?? '')}"`;
+    return a.read !== undefined && a.read !== '' && a.read.length <= 120 ? `  - ${when} ${a.readFrom === 'value' ? 'value' : 'text'} ${sel} = "${domEsc(a.read)}"` : `  - ${when} exists ${sel}`;
+  });
+  if (domLines.length) {
+    lines.push('dom:');
+    lines.push(...domLines);
+  }
   lines.push('');
   lines.push('# 這份腳本是從「接管模式」的實機操作錄下來的。座標是畫面百分比,版面改動後可能失效;');
   lines.push('# 建議把步驟改寫成以元件描述為主(例如「點擊『登入』按鈕」),會更耐改版。');

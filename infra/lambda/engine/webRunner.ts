@@ -1,4 +1,5 @@
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { stripDomBlock } from '../api/domSpec.js';
 
 /**
  * Web 任務的「起始網址 + 目標」解析。
@@ -68,7 +69,8 @@ export async function readCaseTarget(
   } catch {
     /* 無案例 YAML(如純探索)時,靠 app 網址 fallback */
   }
-  const urlMatch = /url:\s*(\S+)/i.exec(yaml);
+  // dom: 區塊的 `- url:/lobby …` 是觸發條件,不是起始網址。
+  const urlMatch = /url:\s*(\S+)/i.exec(stripDomBlock(yaml));
   const appUrlRaw = (job.package ?? job.identifier ?? '').trim();
   const appUrl = appUrlRaw && !/^https?:\/\//i.test(appUrlRaw) ? `https://${appUrlRaw}` : appUrlRaw;
   const caseUrl = urlMatch ? urlMatch[1]!.replace(/^["']|["']$/g, '') : '';

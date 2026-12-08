@@ -239,6 +239,11 @@ export class PlaywrightClient {
     return captureWebState(this.#context, this.#ensureAlive(), opts);
   }
 
+  /** 目前作用中的分頁(DOM 準備 / 檢查用;見 domChecks.mjs)。 */
+  activePage() {
+    return this.#ensureAlive();
+  }
+
   /** 目前頁面 URL(供 trace/報告呈現)。 */
   currentUrl() {
     try { return this.#ensureAlive().url(); } catch { return ''; }

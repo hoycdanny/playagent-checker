@@ -4,6 +4,7 @@ import type { RLang } from '../report/reportText.ts';
 import { formatPick, LivePlayer, type LivePlayerState, type PickPoint } from './LivePlayer.tsx';
 import { pick5 } from '../../i18n/locale5.ts';
 import type { PlayGesture, TakeoverInput } from './playInput.ts';
+import { getTakeoverAck, sendTakeoverAction, type TakeoverAck } from '../../api/takeover.ts';
 import './LiveScreen.css';
 
 const T = {
@@ -56,6 +57,23 @@ const T = {
   gScroll: ['滾輪 {n}', 'Scroll {n}', '滚轮 {n}', 'スクロール {n}', '스크롤 {n}'],
   gKey: ['按鍵 {k}', 'Key {k}', '按键 {k}', 'キー {k}', '키 {k}'],
   gKeyHold: ['按住 {k} {s} 秒', 'Hold {k} {s}s', '按住 {k} {s} 秒', '{k} を {s} 秒押し続け', '{k} {s}초 누르기'],
+  domTitle: ['依選擇器操作(DOM)', 'By selector (DOM)', '依选择器操作(DOM)', 'セレクターで操作(DOM)', '선택자로 조작(DOM)'],
+  domHint: ['直接操作 DOM 元件,隱藏的也可以(玩家在畫面上無法這樣操作)。選擇器要剛好對到 1 個元件,建議用 testid=…;轉成測試腳本時會寫進 dom:', 'Acts on a DOM element directly, hidden ones included (players cannot do this on screen). The selector must match exactly 1 element; testid=… is recommended. Converting to a test script writes these into dom:', '直接操作 DOM 元件,隐藏的也可以(玩家在画面上无法这样操作)。选择器要刚好对到 1 个元件,建议用 testid=…;转成测试脚本时会写进 dom:', 'DOM 要素を直接操作します(非表示の要素も可。プレイヤーは画面上でこの操作はできません)。セレクターはちょうど 1 件に一致する必要があり、testid=… を推奨します。テストスクリプトに変換すると dom: に記録されます', 'DOM 요소를 직접 조작합니다(숨겨진 요소 포함, 플레이어는 화면에서 이렇게 조작할 수 없음). 선택자는 정확히 1개 요소와 일치해야 하며 testid=… 를 권장합니다. 테스트 스크립트로 변환하면 dom: 에 기록됩니다'],
+  domSelector: ['選擇器,例:testid=debug-add-coins', 'Selector, e.g. testid=debug-add-coins', '选择器,例:testid=debug-add-coins', 'セレクター 例:testid=debug-add-coins', '선택자 예: testid=debug-add-coins'],
+  domClick: ['點擊', 'Click', '点击', 'クリック', '클릭'],
+  domType: ['填入', 'Fill', '填入', '入力', '입력'],
+  domCheck: ['讀取', 'Read', '读取', '読み取り', '읽기'],
+  domText: ['要填入的文字', 'Text to fill', '要填入的文字', '入力するテキスト', '입력할 텍스트'],
+  domRun: ['執行', 'Run', '执行', '実行', '실행'],
+  domWaiting: ['等待執行結果…', 'Waiting for the result…', '等待执行结果…', '結果を待っています…', '결과를 기다리는 중…'],
+  domOk: ['對到 1 個({v})', '1 match ({v})', '对到 1 个({v})', '1 件一致({v})', '1개 일치({v})'],
+  domVisible: ['看得見', 'visible', '看得见', '表示', '보임'],
+  domHidden: ['隱藏', 'hidden', '隐藏', '非表示', '숨김'],
+  domRead: ['讀到「{x}」', 'read "{x}"', '读到「{x}」', '「{x}」を読み取り', '"{x}" 읽음'],
+  domNone: ['沒有對到任何元件', 'No element matched', '没有对到任何元件', '一致する要素がありません', '일치하는 요소가 없습니다'],
+  domMany: ['對到 {n} 個(需要剛好 1 個)', '{n} matched (exactly 1 needed)', '对到 {n} 个(需要刚好 1 个)', '{n} 件一致(ちょうど 1 件が必要)', '{n}개 일치(정확히 1개 필요)'],
+  domFail: ['沒有成功', 'Did not succeed', '没有成功', '成功しませんでした', '성공하지 못했습니다'],
+  domNoAck: ['沒有收到執行結果', 'No result received', '没有收到执行结果', '実行結果を受信できませんでした', '실행 결과를 받지 못했습니다'],
 } as const;
 
 /** 接管打字列的快捷鍵(id 是 runner 認得的標準按鍵名,見 agent/keyNames.mjs)。 */
@@ -86,6 +104,20 @@ function describeGesture(g: PlayGesture, lang: RLang): string {
   }
 }
 const tx = (k: keyof typeof T, lang: RLang) => pick5(T[k], lang);
+
+/** DOM 操作的回執 → 一句結果(對到幾個、可不可見、讀到什麼)。 */
+function describeDomAck(ack: TakeoverAck, lang: RLang): { ok: boolean; text: string } {
+  const d = ack.dom;
+  if (!d) return { ok: ack.status === 'applied', text: tx(ack.status === 'applied' ? 'kbSent' : 'domFail', lang) };
+  if (d.status === 'pass') {
+    const vis = tx(d.visible ? 'domVisible' : 'domHidden', lang);
+    const read = d.actual !== undefined ? ` · ${tx('domRead', lang).replace('{x}', d.actual)}` : '';
+    return { ok: true, text: `${tx('domOk', lang).replace('{v}', vis)}${read}` };
+  }
+  if (d.matched === 0) return { ok: false, text: tx('domNone', lang) };
+  if (d.matched !== undefined && d.matched > 1) return { ok: false, text: tx('domMany', lang).replace('{n}', String(d.matched)) };
+  return { ok: false, text: lang.startsWith('zh-Hant') && d.reason ? d.reason : tx('domFail', lang) };
+}
 
 /** 接管模式的圖示:一隻手(= 我自己來)。 */
 function HandIcon() {
@@ -169,7 +201,10 @@ export function LiveScreen({
   onTakeoverGesture,
   onTakeoverAction,
   liveVideo = true,
+  domTools = false,
 }: {
+  /** 接管時顯示「依選擇器操作(DOM)」(只有網頁測試)。 */
+  domTools?: boolean;
   jobId: string;
   isLive: boolean;
   /** 執行中是否改播影片分段(見 LivePlayer.liveVideo;Web 傳 false,維持低延遲的即時幀)。 */
@@ -269,6 +304,38 @@ export function LiveScreen({
   }, [kbSentAt]);
   // 離開接管就清掉還沒送的字(尤其是密碼)。
   useEffect(() => { if (!showKeyboard) setKbText(''); }, [showKeyboard]);
+
+  // 依選擇器操作 DOM(網頁):送出後輪詢回執,顯示「對到幾個 / 讀到什麼」。
+  const showDom = showKeyboard && domTools;
+  const [domSel, setDomSel] = useState('');
+  const [domAct, setDomAct] = useState<'click' | 'type' | 'check'>('click');
+  const [domText, setDomText] = useState('');
+  const [domBusy, setDomBusy] = useState(false);
+  const [domResult, setDomResult] = useState<{ ok: boolean; text: string } | null>(null);
+  async function sendDom() {
+    const selector = domSel.trim();
+    if (!selector || domBusy || (domAct === 'type' && !domText)) return;
+    setDomBusy(true);
+    setDomResult(null);
+    setTkErr(false);
+    try {
+      const sent = await sendTakeoverAction(jobId, {
+        kind: 'dom', domAction: domAct, selector,
+        ...(domAct === 'type' ? { text: domText, ...(kbSecret ? { secret: true } : {}) } : {}),
+      });
+      if (domAct === 'type' && kbSecret) setDomText('');
+      let ack: TakeoverAck | null = null;
+      for (let i = 0; i < 24 && !ack; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        ack = await getTakeoverAck(jobId, sent.id).catch(() => null);
+      }
+      setDomResult(ack ? describeDomAck(ack, lang) : { ok: false, text: tx('domNoAck', lang) });
+    } catch (e) {
+      setDomResult({ ok: false, text: e instanceof Error && e.message ? e.message : tx('takeoverFail', lang) });
+    } finally {
+      setDomBusy(false);
+    }
+  }
 
   async function toggleTakeover() {
     if (!onTakeover || tkToggling) return;
@@ -412,6 +479,54 @@ export function LiveScreen({
             ))}
             {kbSentAt > 0 && <span className="livescreen__kb-sent" role="status">✓ {tx('kbSent', lang)}</span>}
           </div>
+          {showDom && (
+            <form
+              className="livescreen__kb-row"
+              onSubmit={(e) => { e.preventDefault(); void sendDom(); }}
+              title={tx('domHint', lang)}
+              aria-label={tx('domTitle', lang)}
+            >
+              <span className="livescreen__kb-ico" aria-hidden="true">{'</>'}</span>
+              <select className="livescreen__kb-toggle" value={domAct} onChange={(e) => setDomAct(e.target.value as 'click' | 'type' | 'check')} aria-label={tx('domTitle', lang)}>
+                <option value="click">{tx('domClick', lang)}</option>
+                <option value="type">{tx('domType', lang)}</option>
+                <option value="check">{tx('domCheck', lang)}</option>
+              </select>
+              <input
+                className="livescreen__kb-input"
+                value={domSel}
+                onChange={(e) => setDomSel(e.target.value)}
+                placeholder={tx('domSelector', lang)}
+                aria-label={tx('domSelector', lang)}
+                maxLength={300}
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              {domAct === 'type' && (
+                <input
+                  className="livescreen__kb-input"
+                  type={kbSecret ? 'password' : 'text'}
+                  value={domText}
+                  onChange={(e) => setDomText(e.target.value)}
+                  placeholder={tx(kbSecret ? 'kbPlaceholderSecret' : 'domText', lang)}
+                  aria-label={tx('domText', lang)}
+                  maxLength={300}
+                  autoComplete={kbSecret ? 'new-password' : 'off'}
+                  spellCheck={false}
+                />
+              )}
+              <button type="submit" className="livescreen__kb-send" disabled={domBusy || !domSel.trim() || (domAct === 'type' && !domText)}>
+                {domBusy ? tx('domWaiting', lang) : tx('domRun', lang)}
+              </button>
+              {domResult && (
+                <span className={`livescreen__note ${domResult.ok ? 'is-ok' : 'is-bad'}`} role="status" style={{ position: 'static' }}>
+                  {domResult.ok ? '✓' : '✗'} {domResult.text}
+                </span>
+              )}
+            </form>
+          )}
         </div>
       )}
 

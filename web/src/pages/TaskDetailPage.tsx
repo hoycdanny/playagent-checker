@@ -628,6 +628,7 @@ export default function TaskDetailPage() {
               onTakeover={toggleTakeover}
               onTakeoverGesture={sendTakeoverPoint}
               onTakeoverAction={async (a) => { if (jobId) await sendTakeoverAction(jobId, a); }}
+              domTools={isWeb}
               {...(audioLevels?.state ? { audioState: audioLevels.state } : {})}
             />
           ) : hasRecording && audioLevels ? (

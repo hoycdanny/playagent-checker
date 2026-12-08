@@ -265,6 +265,7 @@ import { mergeSpecs, specFromKb } from './report/reportSpec.js';
 import { addKbRefs, getKbUsage, removeKbRefs, syncAppKbRefs, tenantUsageMap } from './kbRefs.js';
 import { defaultControlsFor, describeControlCatalog, parseCaseControls, parseCaseKeys, reconcileControlsWithText, sanitizeControls } from './controlSchemes.js';
 import { isScriptedCase, withAssertionItems } from './scriptedCase.js';
+import { domSpecErrors, parseDomSpec, stripDomBlock } from './domSpec.js';
 import { ASK_MODELS, AskValidationError, askTask, cleanQuestion, clearAskHistory, readAskHistory } from './taskAsk.js';
 import { OverrideValidationError, appendOverride, clearOverrides, composeHintText, parseRememberContext, readOverrides, validateOverrideInput } from './reportOverrides.js';
 import { describeProfile } from './report/profiles.js';
@@ -2593,6 +2594,19 @@ export async function handleRequest(
             throw err;
           }
         }
+        // 一筆手動操作的回執(runner 執行後寫):依選擇器操作 DOM 時,前端據此顯示「對到幾個 / 讀到什麼」。
+        const takeoverAckMatch = req.method === 'GET' && /^\/tasks\/([^/]+)\/takeover\/ack\/(cmd-[a-z0-9]{6,32})$/.exec(req.path);
+        if (takeoverAckMatch) {
+          const jobId = takeoverAckMatch[1]!;
+          if (!isValidJobId(jobId)) return json(400, { error: 'jobId 格式不正確' });
+          const s3 = await deps.getTenantS3(tenant.tenantId);
+          try {
+            const res = await s3.send(new GetObjectCommand({ Bucket: deps.bucket, Key: `${tenantPrefix(tenant.tenantId)}jobs/${jobId}/takeover-ack/${takeoverAckMatch[2]}.json` }));
+            return json(200, JSON.parse((await res.Body?.transformToString()) ?? '{}') as Record<string, unknown>);
+          } catch {
+            return json(404, { error: '還沒有回執' });
+          }
+        }
         const takeoverScriptMatch = req.method === 'GET' && /^\/tasks\/([^/]+)\/takeover\/script$/.exec(req.path);
         if (takeoverScriptMatch) {
           const jobId = takeoverScriptMatch[1]!;
@@ -2832,7 +2846,7 @@ class BadRequestError extends Error {}
  * 案例 YAML 的 url: > App 的測試網址)。快照計畫用它決定「同一個網站」。
  */
 export function webTargetUrl(yaml: string, identifier?: string): string | undefined {
-  const m = /url:\s*(\S+)/i.exec(yaml);
+  const m = /url:\s*(\S+)/i.exec(stripDomBlock(yaml));
   const caseUrl = m ? m[1]!.replace(/^["']|["']$/g, '') : '';
   const raw = (identifier ?? '').trim();
   const appUrl = raw && !/^https?:\/\//i.test(raw) ? `https://${raw}` : raw;
@@ -3456,6 +3470,12 @@ async function handleSubmitTask(
   const caseYamlText = caseRecord.yaml;
   let caseTask: string | undefined = extractCaseTask(caseYamlText);
   const caseNetwork: string | undefined = extractCaseNetwork(caseYamlText);
+  // DOM 準備 / 檢查 / 禁止(dom:):解析一次快照進 job.json,runner 照做、報告照判。只支援網頁測試。
+  const caseDom = parseDomSpec(caseYamlText ?? '');
+  if (caseDom.errors.length) return json(400, { error: domSpecErrors(caseYamlText ?? '') });
+  if (caseDom.items.length && input.backend !== 'web') {
+    return json(400, { error: '測試腳本的 dom: 只支援網頁測試(要直接操作 DOM 元件);請移除 dom: 或改用網頁 App' });
+  }
   // 「以測項為主」:結構化測項(items:)、分步驟的 task 或有驗收條件(assertions:)→ 標記 scripted,
   // 交給引擎 → runner 逐項判定、全部達成就結束,知識庫只用來看懂畫面(見 scriptedCase.ts)。
   const scripted = isScriptedCase(caseYamlText, caseTask);
@@ -3527,6 +3547,7 @@ async function handleSubmitTask(
       ...(caseTask ? { caseTask } : {}),
       // 弱網條件:案例宣告什麼就快照進 job.json,兩個後端讀同一份。
       ...(caseNetwork ? { network: caseNetwork } : {}),
+      ...(caseDom.items.length ? { dom: caseDom.items } : {}),
       ...(pkg ? { package: pkg } : {}),
       ...(appRecord?.platform ? { platform: appRecord.platform } : {}),
       ...(genres.length > 0 ? { genres } : {}),

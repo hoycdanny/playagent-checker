@@ -56,6 +56,17 @@ export function sendTakeoverAction(jobId: string, action: TakeoverInput): Promis
   return apiPost<{ id: string }>(`/tasks/${encodeURIComponent(jobId)}/takeover/input`, takeoverInputBody(action));
 }
 
+/** runner 執行一筆手動操作後的回執(依選擇器操作 DOM 時帶 dom 結果)。還沒執行時後端回 404。 */
+export interface TakeoverAck {
+  id: string;
+  status: 'applied' | 'failed' | string;
+  dom?: { status: string; reason?: string; matched?: number; visible?: boolean; actual?: string };
+}
+
+export function getTakeoverAck(jobId: string, id: string): Promise<TakeoverAck> {
+  return apiGet<TakeoverAck>(`/tasks/${encodeURIComponent(jobId)}/takeover/ack/${encodeURIComponent(id)}`);
+}
+
 /** 接管期間錄到的操作序列 + 可存成案例的 YAML。沒有錄到任何操作時後端回 404。 */
 export function getTakeoverScript(jobId: string): Promise<TakeoverScript> {
   return apiGet<TakeoverScript>(`/tasks/${encodeURIComponent(jobId)}/takeover/script`);

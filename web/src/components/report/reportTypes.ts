@@ -416,6 +416,8 @@ export interface AcceptanceCriterion {
   notExercised?: boolean;
   /** 涵蓋度提醒:照常判定,但不影響結論。 */
   advisory?: boolean;
+  /** 測試腳本 dom: 項目的證據(執行端依選擇器直接操作 DOM,不是玩家操作)。 */
+  dom?: { when: string; selector: string; html?: string; visible?: boolean; url?: string; frameUrl?: string; via?: 'script' | 'fill' };
 }
 
 /** PA-AS 1.1:這份報告套用的類型驗收重點。 */

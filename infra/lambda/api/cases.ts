@@ -7,6 +7,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
+import { domSpecErrors } from './domSpec.js';
 
 export class ValidationError extends Error {}
 export class NotFoundError extends Error {}
@@ -284,6 +285,12 @@ export interface CaseInput {
   yaml: string;
 }
 
+/** dom: 區塊(網頁 DOM 準備 / 檢查 / 禁止)寫錯就不存,錯誤訊息指出第幾行。 */
+export function assertValidDom(yaml: string): void {
+  const err = domSpecErrors(yaml);
+  if (err) throw new ValidationError(err);
+}
+
 export function validateCaseInput(body: unknown): CaseInput {
   if (typeof body !== 'object' || body === null) {
     throw new ValidationError('請求主體必須是物件');
@@ -302,6 +309,7 @@ export function validateCaseInput(body: unknown): CaseInput {
     throw new ValidationError('yaml 為必填');
   }
   assertNoLiteralSecrets(yaml);
+  assertValidDom(yaml);
   return { app: app.trim(), name: name.trim(), yaml };
 }
 
@@ -472,6 +480,7 @@ export async function updateCase(
   const yaml = patch.yaml !== undefined ? patch.yaml : existing.yaml;
   if (yaml.trim() === '') throw new ValidationError('yaml 不可為空');
   assertNoLiteralSecrets(yaml);
+  if (patch.yaml !== undefined) assertValidDom(yaml);
 
   // 舊案例先補建基準版本,讓「編輯前」的內容也有版本可回溯。
   const baseVersion = await ensureCaseVersion(s3, bucket, tenantId, app, caseId, existing);

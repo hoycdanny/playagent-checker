@@ -12,6 +12,7 @@ import { DeviceOptionError, parseAndroidVersion, parseFormFactor, redroidImage }
 import { effectiveState, isTerminal, type TaskState } from './status.js';
 import { parseMetricExclude } from './report/metricSelect.js';
 import { GENRE_ACCEPTANCE_TAG } from './report/genreAcceptance.js';
+import type { DomItem } from './domSpec.js';
 
 /** 網頁測試可選的瀏覽器引擎(Playwright 官方映像內建;見 agent/playwrightClient.mjs)。 */
 export const WEB_BROWSERS = ['chromium', 'firefox', 'webkit'] as const;
@@ -73,6 +74,8 @@ export interface JobRecord {
    * 兩邊各自解析會讓同一個案例在不同後端得到不同條件。
    */
   network?: string;
+  /** 案例 dom: 區塊(網頁 DOM 準備 / 檢查 / 禁止;見 domSpec.ts)。runner 照做,報告照判。 */
+  dom?: DomItem[];
   /** guest ABI(emulator 選主機架構;預設 arm64-v8a)。 */
   abi?: string;
   /** Android 包名(OBB 推送與自動啟動遊戲用)。 */
@@ -544,7 +547,7 @@ export async function createJob(
   tenantId: string,
   input: SubmitInput,
   artifactVersion?: string,
-  extra?: { snapshotPlan?: JobSnapshotPlan; artifactKey?: string; artifactLabel?: string; caseTask?: string; network?: string; abi?: string; package?: string; platform?: string; genres?: string[]; kbSnapshot?: KbSnapshot[]; controls?: JobControls; caseVersion?: string; caseName?: string; scripted?: boolean; submittedBy?: string; submittedBySub?: string },
+  extra?: { snapshotPlan?: JobSnapshotPlan; artifactKey?: string; artifactLabel?: string; caseTask?: string; network?: string; dom?: DomItem[]; abi?: string; package?: string; platform?: string; genres?: string[]; kbSnapshot?: KbSnapshot[]; controls?: JobControls; caseVersion?: string; caseName?: string; scripted?: boolean; submittedBy?: string; submittedBySub?: string },
 ): Promise<JobRecord> {
   const jobId = newJobId();
   const record: JobRecord = {
@@ -581,6 +584,7 @@ export async function createJob(
     ...(extra?.artifactLabel ? { artifactLabel: extra.artifactLabel } : {}),
     ...(extra?.caseTask ? { caseTask: extra.caseTask } : {}),
     ...(extra?.network ? { network: extra.network } : {}),
+    ...(extra?.dom && extra.dom.length > 0 ? { dom: extra.dom } : {}),
     ...(extra?.abi ? { abi: extra.abi } : {}),
     ...(extra?.package ? { package: extra.package } : {}),
     ...(extra?.platform ? { platform: extra.platform } : {}),

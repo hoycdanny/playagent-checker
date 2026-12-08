@@ -32,6 +32,7 @@ import { createLoopGuard } from './loopGuard.mjs';
 import { createAgentTeam, normalizeElements, VISION_ELEMENTS_NOTE } from './agentTeam.mjs';
 import { createBrowserLogs } from './browserLogs.mjs';
 import { createTakeover, takeoverDeviceCmd } from './takeover.mjs';
+import { createDomRunner } from './domChecks.mjs';
 import { evidencePromptSection, evidenceFields } from './evidenceProtocol.mjs';
 import { languageDirective, runnerText } from './localeText.mjs';
 import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure } from './memoryGraph.mjs';
@@ -439,6 +440,20 @@ async function main() {
   const takeoverScript = [];
   let consecParseFail = 0;
 
+  // DOM 準備 / 檢查 / 禁止(案例 dom:;API 已解析並快照進 job.json)。照選擇器直接做,不經 AI。
+  // 手動建立快照模式不做(那種任務 AI 與腳本都不操作)。
+  const jobForDom = snapWatch.active ? null : await readJson(`${PREFIX}/job.json`);
+  const dom = createDomRunner({
+    items: jobForDom?.dom ?? [],
+    page: () => client.activePage(),
+    url: () => client.currentUrl(),
+    substitute: (text) => substituteText(text, appCredentials),
+    log: (m) => console.log(m),
+  });
+  if (dom.active) {
+    console.log(`[dom] ${dom.items.length} 項:${dom.items.map((x) => `${x.id} ${x.when} ${x.action}`).join(';')}`);
+  }
+
   await writeStatus('running', 'AI 網頁探索執行中', 0);
 
   // ── 即時畫面串流:CDP screencast 連續 JPEG 幀 → 覆寫 live.jpg(節流 2fps)。
@@ -479,7 +494,61 @@ async function main() {
   let tkGrabSeq = 0;
   let tkDim = null;    // 最近一次截圖的像素尺寸
   let tkStatusAt = 0;
+  // 接管模式的「依選擇器操作」:直接對 DOM 做(含隱藏元件),記成一步人工操作,並留進操作序列(可轉成 dom: 腳本)。
+  const applyTakeoverDom = async (act, idx) => {
+    const t0 = Date.now();
+    const r = await dom.adhoc(act, { step: idx }).catch((e) => ({ status: 'error', code: 'exec', reason: String(e?.message || e).slice(0, 200) }));
+    const ok = r.status === 'pass';
+    let shot = null;
+    try { shot = await client.takeScreenshot(); } catch { /* 截不到就不附圖 */ }
+    if (shot) void s3put(`${PREFIX}/screenshots/${idx}.png`, Buffer.from(shot, 'base64'), 'image/png').catch(() => {});
+    const screenName = prevScreen || `手動操作 ${idx}`;
+    const step = {
+      index: idx,
+      action: 'dom',
+      screen: screenName,
+      thinking: `測試人員依選擇器操作 DOM(玩家在畫面上無法操作):${act.domAction} ${act.selector}${ok ? '' : `,未成功:${r.reason ?? ''}`}`,
+      by: 'operator',
+      takeover: true,
+      gesture: 'dom',
+      dom: {
+        action: act.domAction, selector: act.selector, status: r.status,
+        ...(r.code ? { code: r.code } : {}), ...(r.matched !== undefined ? { matched: r.matched } : {}),
+        ...(r.visible !== undefined ? { visible: r.visible } : {}), ...(r.html ? { html: r.html } : {}),
+        ...(r.actual !== undefined && !act.secret ? { actual: r.actual } : {}), ...(r.via ? { via: r.via } : {}),
+      },
+      url: client.currentUrl(),
+      ...(shot ? { screenshotKey: `${PREFIX}/screenshots/${idx}.png` } : {}),
+      durationMs: Date.now() - t0,
+      at: new Date(t0).toISOString(),
+      ...(ok ? {} : { actionFailed: true }),
+    };
+    steps.push(step);
+    void s3put(`${PREFIX}/steps/${idx}.json`, JSON.stringify(step), 'application/json').catch(() => {});
+    takeoverScript.push({
+      seq: takeoverScript.length,
+      kind: 'dom',
+      screen: screenName,
+      url: client.currentUrl(),
+      domAction: act.domAction,
+      selector: act.selector,
+      ...(act.domAction === 'type' ? (act.secret ? { secret: true } : { text: act.text }) : {}),
+      ...(act.domAction === 'check' && r.actual !== undefined ? { read: r.actual, readFrom: r.readFrom } : {}),
+      at: new Date(t0).toISOString(),
+      ok,
+    });
+    void takeover.ack(act, {
+      status: ok ? 'applied' : 'failed', step: idx, direct: true, ms: Date.now() - t0,
+      dom: {
+        status: r.status, ...(r.reason ? { reason: r.reason } : {}), ...(r.matched !== undefined ? { matched: r.matched } : {}),
+        ...(r.visible !== undefined ? { visible: r.visible } : {}), ...(r.actual !== undefined && !act.secret ? { actual: r.actual } : {}),
+      },
+    });
+    tkStatusAt = Date.now();
+    void Promise.resolve(writeStatus('running', `第 ${idx + 1} 步:測試人員依選擇器操作 DOM(${act.domAction})`, steps.length)).catch(() => {});
+  };
   const applyTakeoverAction = async (act, idx, { quick = false } = {}) => {
+    if (act.kind === 'dom') return applyTakeoverDom(act, idx);
     const t0 = Date.now();
     tkGrabSeq += 1;
     let shot = tkFrame && Date.now() - tkFrame.at < 2500 ? tkFrame.b64 : null;
@@ -575,6 +644,13 @@ async function main() {
     void Promise.resolve(writeStatus('running', `第 ${idx + 1} 步:測試人員接管(${act.kind})`, steps.length)).catch(() => {});
   };
 
+  // DOM 準備動作(start):在即時畫面開始串流之後、AI 第一步之前執行。
+  if (dom.active) {
+    await writeStatus('running', '執行測試腳本的 DOM 準備動作', 0);
+    await dom.start().catch((e) => console.warn('[dom] start 失敗(不影響測試):', e?.message || e));
+    await writeStatus('running', 'AI 網頁探索執行中', 0);
+  }
+
   for (let i = 0; i < MAX_STEPS; i++) {
     // 1 秒快取:接管時這圈每 150ms 跑一次,不必每次都讀 S3(AI 送動作前還會再確認一次)。
     if (await cancelRequested(1000)) { finalState = 'cancelled'; finalMsg = '使用者取消'; break; }
@@ -599,6 +675,7 @@ async function main() {
       let n = 0;
       // 同一批的第 2 個以後不再截圖(連點 / 連按照節奏一個接一個做)。
       for (const a of acts) { await applyTakeoverAction(a, i + n, { quick: n > 0 }); n += 1; }
+      await dom.tick({ step: i + n - 1 });
       i += n - 1; // for 的 i++ 會再加 1,合計剛好推進 n 步
       continue;
     }
@@ -1044,6 +1121,18 @@ async function main() {
     }
     else if (cmd.action !== 'wait') { navAction = cmd.action; prevTarget = ''; navOp = null; }
     await sleep(2500);
+    // DOM:網址觸發(url:)與禁止元件(forbid)在每一步動作生效之後檢查。
+    await dom.tick({ step: i });
+  }
+
+  // DOM 結束時的檢查(end)+ 最後一次禁止元件檢查。取消的任務不做 end(使用者要它停)。
+  if (dom.active) {
+    await writeStatus('running', '執行測試腳本的 DOM 檢查', steps.length);
+    await dom.finish({
+      step: steps.length ? steps[steps.length - 1].index : 0,
+      runState: finalState,
+      ...(finalState === 'cancelled' ? { skipEnd: '使用者取消,未執行結束時的檢查' } : {}),
+    }).catch((e) => console.warn('[dom] finish 失敗(不影響測試):', e?.message || e));
   }
 
   // 停止即時串流(先停,避免 quit 後仍嘗試上傳)。
@@ -1085,6 +1174,8 @@ async function main() {
     // 弱網條件的施加紀錄(要求什麼、實際套了什麼、哪一項做不到)。
     // 報告的適用邊界要據此判斷能不能主張「這個網路條件下驗過」。
     ...(networkConditions ? { networkConditions } : {}),
+    // DOM 準備 / 檢查 / 禁止的逐項結果(不是 AI 步驟,不算進 AI 指標;報告另列並據以驗收)。
+    ...(dom.active ? { domChecks: { version: 1, items: dom.results() } } : {}),
     ...(evidence?.profiles ? { evidenceProfiles: evidence.profiles } : {}),
     // 三個 Agent 協作:tokens 是三席合計,tokensBySeat 分開記(費用頁依各席位的模型單價分別計算)。
     ...(team ? {

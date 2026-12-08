@@ -16,6 +16,7 @@ import { mergeSpecs, specFromKb } from './reportSpec.js';
 import { sanitizeObs, type DataQuality } from './dataQuality.js';
 import { buildAcceptance, isRtpTask } from './acceptance.js';
 import { buildGenreCriteria, GENRE_ACCEPTANCE_TAG } from './genreAcceptance.js';
+import { buildDomCriteria, buildDomFindings, domChecksOf } from './domAcceptance.js';
 import { buildQaDocumentSet } from './qaDocs.js';
 import { applyFindingOverrides, overrideSummary } from './findingOverrides.js';
 import type {
@@ -133,6 +134,8 @@ export interface EngineJob {
   metricExclude?: string[];
   /** 提交時採用的驗收標準(PA-AS-1.1 = 加入類型驗收項目);沒有 = 1.0。 */
   acceptanceStandard?: string;
+  /** 測試腳本 dom: 項目(提交時快照;見 domSpec.ts)。報告只用它的數量判斷「有寫卻沒結果」。 */
+  dom?: unknown[];
   /** 案例帶結構化測項(items:)—— 以測項為主:知識庫衍生的建議項目/風險僅供參考,不下修結論。 */
   scripted?: boolean;
   /** 提交任務時的 UI 語系;非 zh-Hant 時終態描述的 en 欄位用靜態英文,不複製中文 runner 訊息。 */
@@ -1380,6 +1383,9 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
 
   const terminal = classifyTerminal(state, message, steps, job?.locale);
   const built = buildFindings(steps, terminal, moduleOf, job?.caseId, quality, job?.locale);
+  // DOM 禁止元件出現 → 缺陷(在人工覆寫之前加入,覆寫才套得上)。
+  const domResults = domChecksOf(raw);
+  built.findings.push(...buildDomFindings(domResults, job?.caseId));
   // 人工覆寫在這裡套用,之後所有消費 findings 的地方(驗收條件、儀表板、模組、
   // 指標、放行規則)都會看到調整後的值 —— 單一套用點是刻意的,分散處理一定會漏。
   // 原判定保留在 f.override.original,報告並列顯示。
@@ -1689,6 +1695,7 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
   // 測試結論:唯一來源 = 驗收標準(acceptance.ts)。列表、任務詳情、報告封面都讀同一個結論。
   const acceptance = buildAcceptance({
     ...(genreAc ? { genre: genreAc } : {}),
+    ...((domResults?.length || job?.dom?.length) ? { dom: buildDomCriteria(domResults, { expected: Array.isArray(job?.dom) ? job!.dom!.length : 0 }) } : {}),
     task: acTask,
     state,
     terminal,

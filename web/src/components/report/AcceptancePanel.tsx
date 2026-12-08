@@ -12,6 +12,10 @@ const G = {
   genreTag: ['類型', 'Genre', '类型', 'ジャンル', '장르'],
   advisory: ['僅供參考', 'For reference', '仅供参考', '参考', '참고용'],
   advisoryTip: ['涵蓋度提醒:照常判定並列出,但不影響結論', 'Coverage reminder: judged and listed as usual, but it does not affect the verdict', '涵盖度提醒:照常判定并列出,但不影响结论', 'カバレッジの注意:通常どおり判定して表示しますが、結論には影響しません', '커버리지 알림: 평소처럼 판정·표시하지만 결론에는 영향을 주지 않습니다'],
+  domTag: ['DOM 操作', 'DOM action', 'DOM 操作', 'DOM 操作', 'DOM 조작'],
+  domTip: ['DOM 操作(玩家在畫面上無法操作):執行端依測試腳本的選擇器直接操作,不算進 AI 指標', 'DOM action (players cannot do this on screen): the runner acts on the DOM by the test script\'s selector; not counted in AI metrics', 'DOM 操作(玩家在画面上无法操作):执行端依测试脚本的选择器直接操作,不计入 AI 指标', 'DOM 操作(プレイヤーは画面上で操作できません):実行側がテストスクリプトのセレクターで直接操作し、AI 指標には含めません', 'DOM 조작(플레이어가 화면에서 할 수 없음): 실행기가 테스트 스크립트의 선택자로 직접 조작하며 AI 지표에는 포함하지 않습니다'],
+  domHidden: ['隱藏元件', 'hidden element', '隐藏元件', '非表示の要素', '숨겨진 요소'],
+  domVisible: ['看得見的元件', 'visible element', '看得见的元件', '表示されている要素', '보이는 요소'],
 } as const;
 
 /**
@@ -116,6 +120,8 @@ export function AcceptancePanel({
         )}
       </div>
 
+      {a.criteria.some((c) => c.group === 'dom') && <p className="srep__muted">{pick5(G.domTip, lang)}</p>}
+
       <div className="srep__table-wrap">
         <table className="srep__table srep__ac-table">
           <thead>
@@ -136,6 +142,7 @@ export function AcceptancePanel({
                 <td className="srep__mono">
                   {c.id}
                   {c.group === 'genre' && <div><span className="srep__ac-level srep__ac-level--genre">{pick5(G.genreTag, lang)}</span></div>}
+                  {c.group === 'dom' && <div><span className="srep__ac-level srep__ac-level--should" title={pick5(G.domTip, lang)}>{pick5(G.domTag, lang)}</span></div>}
                 </td>
                 <td>
                   <strong>{tr(c.title, lang)}</strong>
@@ -146,6 +153,12 @@ export function AcceptancePanel({
                     </div>
                   ))}
                   {c.note && <div className="srep__ac-note">{tr(c.note, lang)}</div>}
+                  {c.dom?.html && (
+                    <div className="srep__ac-src">
+                      {c.dom.visible !== undefined && <span className="srep__muted">{pick5(c.dom.visible ? G.domVisible : G.domHidden, lang)}{c.dom.frameUrl ? ` · iframe ${c.dom.frameUrl}` : ''}</span>}
+                      <code className="srep__mono" style={{ display: 'block', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 96, overflow: 'auto' }}>{c.dom.html}</code>
+                    </div>
+                  )}
                 </td>
                 <td>
                   <span className={`srep__ac-level srep__ac-level--${c.level}`}>{txt(c.level === 'must' ? 'acMust' : 'acShould', lang)}</span>

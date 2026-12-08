@@ -116,11 +116,16 @@ export function keyIdFromEvent(e: { key: string; code: string; ctrlKey?: boolean
 }
 
 /** 接管中可以送出的所有輸入:手勢 + 打字列的文字 + 返回。 */
-export type TakeoverInput = PlayGesture | { kind: 'type'; text: string; secret?: boolean } | { kind: 'back' };
+export type TakeoverInput =
+  | PlayGesture
+  | { kind: 'type'; text: string; secret?: boolean }
+  | { kind: 'back' }
+  /** 依選擇器操作 DOM(只有網頁測試;可操作隱藏元件)。 */
+  | { kind: 'dom'; domAction: 'click' | 'type' | 'check'; selector: string; text?: string; secret?: boolean };
 
 /** 任一接管輸入 → API body。 */
 export function takeoverInputBody(a: TakeoverInput): Record<string, unknown> {
-  if (a.kind === 'type' || a.kind === 'back') return { ...a };
+  if (a.kind === 'type' || a.kind === 'back' || a.kind === 'dom') return { ...a };
   return playGestureBody(a);
 }
 
