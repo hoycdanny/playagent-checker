@@ -412,6 +412,16 @@ export interface AcceptanceCriterion {
   relatedFindings: string[];
   sources: Array<{ kind: 'case' | 'standard' | 'engine'; ref: string; quote?: string }>;
   note?: L10n;
+  /** 類型驗收項目本次沒走到(或缺規格):列出供參考,不影響結論。 */
+  notExercised?: boolean;
+}
+
+/** PA-AS 1.1:這份報告套用的類型驗收重點。 */
+export interface GenreFocus {
+  version: string;
+  sets: Array<{ label: L10n; focus: L10n; criteria: string[] }>;
+  undefinedGenres: string[];
+  skipped: Array<{ id: string; title: L10n; reason: L10n }>;
 }
 
 export interface LedgerPoint { step: number; value: number }
@@ -468,6 +478,7 @@ export interface Acceptance {
   rtp?: RtpLedger;
   references: Array<{ id: string; title: string; url: string; use: L10n }>;
   rules: L10n[];
+  genreFocus?: GenreFocus;
 }
 
 // ───────── 逐局盤面影片證據(slot-board-v1)─────────

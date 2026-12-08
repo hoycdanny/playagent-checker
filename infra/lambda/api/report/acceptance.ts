@@ -15,6 +15,7 @@
 import type { DataQuality } from './dataQuality.js';
 import { buildRtpLedger, ESTIMATE_RE, type RtpLedger } from './rtpLedger.js';
 import type { EvidenceStep, Finding, FailureClass, L10n, OverallStatus, Risk, SlotCaptureManifest } from './types.js';
+import { GENRE_ACCEPTANCE_VERSION, type GenreFocus } from './genreAcceptance.js';
 
 const L = (zh: string, en: string): L10n => ({ zh, en });
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -26,7 +27,7 @@ export type AcLevel = 'must' | 'should';
 export type AcResult = 'pass' | 'fail' | 'not_evaluable' | 'not_applicable';
 /** 不通過的歸因:只有 game 會讓結論變 FAIL;其餘讓結論變 BLOCKED(測試無效)。 */
 export type AcAttribution = 'game' | 'test_execution' | 'environment' | 'ai_agent' | 'data';
-export type AcGroup = 'execution' | 'stability' | 'defects' | 'protocol' | 'data_integrity' | 'rtp' | 'ai_reliability';
+export type AcGroup = 'execution' | 'stability' | 'defects' | 'protocol' | 'data_integrity' | 'rtp' | 'ai_reliability' | 'genre';
 
 export interface AcSource {
   kind: 'case' | 'standard' | 'engine';
@@ -50,6 +51,11 @@ export interface AcceptanceCriterion {
   relatedFindings: string[];
   sources: AcSource[];
   note?: L10n;
+  /**
+   * 類型驗收項目:本次沒走到這個區域(或知識庫缺規格值)。列出供參考,不擋結論 ——
+   * 否則在拉霸 App 只測登入的案例,也會因為「沒轉任何一局」而變成 BLOCKED。
+   */
+  notExercised?: boolean;
 }
 
 export interface AcReference {
@@ -69,6 +75,8 @@ export interface Acceptance {
   rtp?: RtpLedger;
   references: AcReference[];
   rules: L10n[];
+  /** PA-AS 1.1:這份報告套用了哪個類型的驗收重點(1.0 舊報告沒有)。 */
+  genreFocus?: GenreFocus;
 }
 
 export interface AcceptanceInput {
@@ -86,6 +94,8 @@ export interface AcceptanceInput {
   /** 案例帶結構化測項(items:):以測項為主,知識庫衍生的建議項目/風險僅供參考,不下修結論。 */
   scripted?: boolean;
   slotCapture?: SlotCaptureManifest;
+  /** PA-AS 1.1 的類型驗收項目(engine 依類型與已算好的指標判定後傳入);沒有 = 1.0 行為。 */
+  genre?: { criteria: AcceptanceCriterion[]; focus: GenreFocus };
 }
 
 /** 參考標準(報告附錄逐條列出;每個驗收項目以 id 引用)。 */
@@ -138,6 +148,12 @@ export const VERDICT_RULES: L10n[] = [
   L('PASS(通過):全部項目通過。', 'PASS: every criterion passes.'),
   L('優先序 FAIL > BLOCKED > PASS_WITH_RISK > PASS。AI 判讀(非確定性)的觀察只能當證據線索,必須有實際操作紀錄佐證才算「已確認的遊戲缺陷」。', 'Precedence FAIL > BLOCKED > PASS_WITH_RISK > PASS. AI observations are leads; they count as confirmed game defects only when backed by recorded actions.'),
 ];
+
+/** PA-AS 1.1 新增的規則說明(類型驗收項目)。 */
+export const GENRE_RULE: L10n = L(
+  '類型驗收項目(PA-AS 1.1):依遊戲類型加入該類型最要緊的項目(例如拉霸的帳務、MMORPG 的連線)。必要項目以證據判定不通過 → FAIL;資料或規格不足 → 無法判定;本次沒走到該區域 → 「本次未涵蓋」,列出但不影響結論。',
+  'Genre criteria (PA-AS 1.1): the most important items for the game genre are added (e.g. the ledger for slots, connectivity for MMORPGs). A MUST item failed on evidence → FAIL; missing data or spec → not evaluable; the area was not reached in this run → "not covered", listed without affecting the verdict.',
+);
 
 export function isRtpTask(task: string): boolean {
   return /RTP|Return\s*To\s*Player|派彩率|回報率|返還率|返奖率/i.test(task);
@@ -392,10 +408,14 @@ export function buildAcceptance(input: AcceptanceInput): Acceptance {
     }
   }
 
+  // ── 類型驗收項目(PA-AS 1.1)──
+  if (input.genre) for (const c of input.genre.criteria) criteria.push(c);
+
   // ── 結論 ──
   const mustFails = criteria.filter((c) => c.level === 'must' && c.result === 'fail');
   const gameFails = mustFails.filter((c) => c.attribution === 'game');
-  const mustOpen = criteria.filter((c) => c.level === 'must' && ((c.result === 'fail' && c.attribution !== 'game') || c.result === 'not_evaluable'));
+  // 本次未涵蓋的類型項目(notExercised)只列出,不讓結論變 BLOCKED。
+  const mustOpen = criteria.filter((c) => c.level === 'must' && !c.notExercised && ((c.result === 'fail' && c.attribution !== 'game') || c.result === 'not_evaluable'));
   const shouldFails = criteria.filter((c) => c.level === 'should' && c.result === 'fail');
   const highRisks = risks.filter((r) => r.level === 'critical' || r.level === 'high');
   const titles = (cs: AcceptanceCriterion[], lang: 'zh' | 'en') => cs.map((c) => `${c.id} ${c.title[lang]}`).join(lang === 'zh' ? '、' : ', ');
@@ -434,13 +454,14 @@ export function buildAcceptance(input: AcceptanceInput): Acceptance {
     verdictReason = L('所有驗收項目通過', 'All acceptance criteria pass');
   }
   return {
-    standard: ACCEPTANCE_STANDARD_TAG,
+    standard: input.genre ? `${ACCEPTANCE_STANDARD.id}-${GENRE_ACCEPTANCE_VERSION}` : ACCEPTANCE_STANDARD_TAG,
     verdict,
     verdictReason,
     decidedBy,
     criteria,
     ...(ledger ? { rtp: ledger } : {}),
     references: REFERENCES,
-    rules: VERDICT_RULES,
+    rules: input.genre ? [...VERDICT_RULES, GENRE_RULE] : VERDICT_RULES,
+    ...(input.genre ? { genreFocus: input.genre.focus } : {}),
   };
 }

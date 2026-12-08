@@ -1,6 +1,16 @@
 import type { Acceptance, AcceptanceCriterion, EvidenceStep, NonSlotCredit } from './reportTypes.ts';
 import { STATUS_TEXT, tr, txt, type RLang, type TextKey } from './reportText.ts';
-import { quote } from '../../i18n/locale5.ts';
+import { pick5, quote } from '../../i18n/locale5.ts';
+
+/** 類型驗收重點(PA-AS 1.1)的固定文字。 */
+const G = {
+  title: ['這份報告的驗收重點', 'What this report checks for this genre', '这份报告的验收重点', 'このレポートの検収ポイント', '이 보고서의 검수 포인트'],
+  undefinedGenre: ['類型「{g}」尚未定義專屬驗收項目,只用通用項目判定。', 'Genre "{g}" has no specific criteria yet; only the general items are used.', '类型「{g}」尚未定义专属验收项目,只用通用项目判定。', 'ジャンル「{g}」には専用の検収項目がまだないため、共通項目のみで判定します。', '장르 "{g}"에는 전용 검수 항목이 아직 없어 공통 항목으로만 판정합니다.'],
+  skipped: ['因指標未追蹤而不列:{x}', 'Omitted because the metric is not tracked: {x}', '因指标未追踪而不列:{x}', '指標を追跡していないため除外:{x}', '지표를 추적하지 않아 제외: {x}'],
+  legacy: ['舊版標準(PA-AS 1.0):只有通用驗收項目,未套用類型驗收。', 'Legacy standard (PA-AS 1.0): general criteria only, no genre criteria applied.', '旧版标准(PA-AS 1.0):只有通用验收项目,未套用类型验收。', '旧基準(PA-AS 1.0):共通項目のみで、ジャンル別検収は適用されていません。', '구 기준(PA-AS 1.0): 공통 항목만 있고 장르 검수는 적용되지 않았습니다.'],
+  notCovered: ['本次未涵蓋', 'Not covered', '本次未涵盖', '今回は対象外', '이번에는 미포함'],
+  genreTag: ['類型', 'Genre', '类型', 'ジャンル', '장르'],
+} as const;
 
 /**
  * 驗收結論與標準:一次測試只有一個結論(與任務列表、報告封面同一個值)。
@@ -31,6 +41,7 @@ const BASIS_KEY: Record<NonSlotCredit['basis'], TextKey> = {
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 function resultLabel(c: AcceptanceCriterion, lang: RLang): string {
+  if (c.notExercised) return pick5(G.notCovered, lang);
   const k = RESULT_KEY[c.result];
   if (k) return txt(k, lang);
   return tr(STATUS_TEXT[c.result]!, lang);
@@ -83,6 +94,26 @@ export function AcceptancePanel({
         <small className="srep__mono">{txt('acStandard', lang)} {a.standard}{a.decidedBy.length ? ` · ${txt('acDecidedBy', lang)}:${a.decidedBy.join(', ')}` : ''}</small>
       </div>
 
+      {/* 這份報告用哪個類型的標準判(拉霸看帳務、MMORPG 看連線…);舊報告標明只有通用項目。 */}
+      <div className="srep__ac-focus">
+        <strong>{pick5(G.title, lang)}</strong>
+        {a.genreFocus ? (
+          <>
+            {a.genreFocus.sets.map((s) => (
+              <p key={s.label.zh}><span className="srep__ac-level srep__ac-level--genre">{tr(s.label, lang)}</span> {tr(s.focus, lang)}</p>
+            ))}
+            {a.genreFocus.undefinedGenres.length > 0 && (
+              <p className="srep__muted">{pick5(G.undefinedGenre, lang).replace('{g}', a.genreFocus.undefinedGenres.join(', '))}</p>
+            )}
+            {a.genreFocus.skipped.length > 0 && (
+              <p className="srep__muted">{pick5(G.skipped, lang).replace('{x}', a.genreFocus.skipped.map((s) => `${s.id} ${tr(s.title, lang)}`).join(', '))}</p>
+            )}
+          </>
+        ) : (
+          <p className="srep__muted">{pick5(G.legacy, lang)}</p>
+        )}
+      </div>
+
       <div className="srep__table-wrap">
         <table className="srep__table srep__ac-table">
           <thead>
@@ -99,8 +130,11 @@ export function AcceptancePanel({
           </thead>
           <tbody>
             {a.criteria.map((c) => (
-              <tr key={c.id} className={`srep__ac-row srep__ac-row--${c.result}${a.decidedBy.includes(c.id) ? ' is-decisive' : ''}`}>
-                <td className="srep__mono">{c.id}</td>
+              <tr key={c.id} className={`srep__ac-row srep__ac-row--${c.notExercised ? 'not_covered' : c.result}${a.decidedBy.includes(c.id) ? ' is-decisive' : ''}`}>
+                <td className="srep__mono">
+                  {c.id}
+                  {c.group === 'genre' && <div><span className="srep__ac-level srep__ac-level--genre">{pick5(G.genreTag, lang)}</span></div>}
+                </td>
                 <td>
                   <strong>{tr(c.title, lang)}</strong>
                   <div className="srep__muted">{tr(c.requirement, lang)}</div>

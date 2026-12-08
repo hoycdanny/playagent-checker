@@ -101,7 +101,8 @@ describe('接進結案報告', () => {
     const t07 = buildQaDocumentSet(report()).documents.find((d) => d.code === 'T07')!;
     const cap = t07.tables.find((t) => t.id === 'platform_capability')!;
     expect(cap.rows).toHaveLength(19);
-    expect(cap.columns.map((c) => c.key)).toEqual(['code', 'name', 'level', 'covers', 'gap', 'fallback']);
+    // applicability = 這個分類在本遊戲類型是必測 / 適用 / 不適用(PA-AS 1.1 起依類型標示)。
+    expect(cap.columns.map((c) => c.key)).toEqual(['code', 'name', 'applicability', 'level', 'covers', 'gap', 'fallback']);
     // 做不到的類在表上要有原因,不能是空白。
     // 用 M15(設備周邊)當例子:沒有實體 I/O,那是真的結構性做不到。
     const m15 = cap.rows.find((r) => r['code'] === 'M15')!;

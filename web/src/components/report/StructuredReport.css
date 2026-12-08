@@ -489,6 +489,17 @@
 .srep__ac-level { display: inline-block; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 650; border: 1px solid var(--border); }
 .srep__ac-level--must { color: var(--text-primary); border-color: var(--border-strong); }
 .srep__ac-level--should { color: var(--text-tertiary); }
+.srep__ac-level--genre { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 55%, var(--border)); margin-top: 3px; }
+.srep__ac-row--not_covered { opacity: 0.62; }
+/* 類型驗收重點:這份報告用哪個類型的標準判 */
+.srep__ac-focus {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  font-size: 13px;
+}
+.srep__ac-focus p { margin: 6px 0 0; line-height: 1.55; }
 .srep__ac-result { font-weight: 650; }
 .srep__ac-result--pass { color: var(--status-pass); }
 .srep__ac-result--fail { color: var(--status-fail); }

@@ -21,6 +21,7 @@
 import { round2, spinTransactions } from './metrics.js';
 import { CATEGORY_CAPABILITY, capabilitySummary, type CapabilityLevel, type CapabilitySummary } from './qaCapability.js';
 import type { AcResult, Acceptance } from './acceptance.js';
+import { categoryApplicability } from './genreAcceptance.js';
 import type {
   CheckItem,
   CheckResult,
@@ -417,6 +418,13 @@ export interface QaDocumentSet {
 
 const DASH = '—';
 
+/** 測項分類在本遊戲類型的適用性。 */
+const APPLICABILITY_LABEL: Record<'required' | 'applicable' | 'not_applicable', L10n> = {
+  required: L('必測', 'Required'),
+  applicable: L('適用', 'Applicable'),
+  not_applicable: L('不適用', 'Not applicable'),
+};
+
 /** 可執行性分級的顯示名稱。 */
 const CAPABILITY_LABEL: Record<CapabilityLevel, L10n> = {
   automated: L('可自動執行', 'Automated'),
@@ -578,7 +586,10 @@ function buildT01(report: StructuredReport): QaDocument {
 /** T02 專案測試項目與允收表:一列一個驗收項目。 */
 function buildT02(report: StructuredReport, acceptance: Acceptance): QaDocument {
   const rows = acceptance.criteria.map((c, i) => {
-    const mapped = qaResultOfCriterion(c.result);
+    // 類型項目本次沒走到 = N/A(附理由),不是 BLOCK —— 它不影響結論,寫成 BLOCK 會讓人以為這次受阻。
+    const mapped = c.notExercised
+      ? { result: 'NA' as const, note: L('本次未涵蓋此區域,不影響結論', 'This area was not covered in this run; it does not affect the verdict') }
+      : qaResultOfCriterion(c.result);
     return {
       no: String(i + 1),
       item: c.title.zh,
@@ -889,6 +900,23 @@ function buildT07(report: StructuredReport, stats: QaStatistic[]): QaDocument {
     caveat: s.caveat.zh,
   }));
   const notTested = report.scope.filter((s) => s.status !== 'executed');
+  const genreIds = report.profiles.map((p) => p.id).filter((id) => id !== 'global');
+  const applicability = categoryApplicability(genreIds);
+  const focus = report.acceptance.genreFocus;
+  const genreRows = focus
+    ? report.acceptance.criteria.filter((c) => c.group === 'genre').map((c) => {
+      const mapped = qaResultOfCriterion(c.result);
+      return {
+        id: c.id,
+        item: c.title.zh,
+        level: c.level === 'must' ? L('必要', 'Must').zh : L('建議', 'Should').zh,
+        standard: c.threshold?.zh ?? c.requirement.zh,
+        actual: c.actual?.zh ?? DASH,
+        result: c.notExercised ? L('本次未涵蓋', 'Not covered').zh : mapped.result === 'NA' ? 'N/A' : mapped.result,
+        note: c.note?.zh ?? mapped.note?.zh ?? DASH,
+      };
+    })
+    : [];
   return {
     code: 'T07',
     title: DOC_META.T07.title,
@@ -926,20 +954,49 @@ function buildT07(report: StructuredReport, stats: QaStatistic[]): QaDocument {
         columns: [
           { key: 'code', label: L('分類', 'Category') },
           { key: 'name', label: L('名稱', 'Name') },
+          { key: 'applicability', label: L('本類型', 'This genre') },
           { key: 'level', label: L('可執行性', 'Capability') },
           { key: 'covers', label: L('做得到', 'Covered') },
           { key: 'gap', label: L('做不到與原因', 'Gap and why') },
           { key: 'fallback', label: L('缺口怎麼補', 'How to cover the gap') },
         ],
         // 分類數不等於測項數:這張表說明「哪些類做不到」,實際影響要用專案自己的測項庫按類統計。
+        // 「本類型」欄:依遊戲類型標出必測 / 不適用(例:動作遊戲沒有帳務,博弈一定要測帳務)。
         rows: CATEGORY_CAPABILITY.map((c) => ({
           code: c.code,
           name: QA_CATEGORIES.find((x) => x.code === c.code)?.label.zh ?? DASH,
+          applicability: APPLICABILITY_LABEL[applicability.get(c.code) ?? 'applicable'].zh,
           level: CAPABILITY_LABEL[c.level].zh,
           covers: c.covers.zh,
           gap: c.gap?.zh ?? DASH,
           fallback: c.fallback?.zh ?? DASH,
         })),
+      },
+      {
+        id: 'genre_focus',
+        title: L(
+          `類型驗收重點${focus?.sets.length ? `(${focus.sets.map((s) => s.label.zh).join(' + ')})` : ''}`,
+          `Genre acceptance focus${focus?.sets.length ? ` (${focus.sets.map((s) => s.label.en).join(' + ')})` : ''}`,
+        ),
+        columns: [
+          { key: 'id', label: L('代碼', 'ID') },
+          { key: 'item', label: L('驗收項目', 'Criterion') },
+          { key: 'level', label: L('等級', 'Level') },
+          { key: 'standard', label: L('允收標準', 'Acceptance criterion') },
+          { key: 'actual', label: L('實測結果', 'Actual result') },
+          { key: 'result', label: L('結果狀態', 'Result') },
+          { key: 'note', label: L('備註', 'Note') },
+        ],
+        rows: genreRows,
+        ...(genreRows.length
+          ? {}
+          : {
+            emptyReason: !focus
+              ? L('本報告採用 PA-AS 1.0(舊任務),沒有類型驗收項目', 'This report uses PA-AS 1.0 (legacy task) and has no genre criteria')
+              : focus.undefinedGenres.length
+                ? L(`類型「${focus.undefinedGenres.join('、')}」尚未定義專屬驗收,只套用通用項目`, `Genre "${focus.undefinedGenres.join(', ')}" has no specific criteria yet; only the general items apply`)
+                : L('本次的類型驗收項目都因指標未追蹤而不列', 'All genre criteria were omitted because their metrics are not tracked'),
+          }),
       },
       {
         id: 'claim_limits',

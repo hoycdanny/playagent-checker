@@ -11,6 +11,7 @@ import { GEN_LOCALES, type GenLocale } from './genLocale.js';
 import { DeviceOptionError, parseAndroidVersion, parseFormFactor, redroidImage } from './deviceOptions.js';
 import { effectiveState, isTerminal, type TaskState } from './status.js';
 import { parseMetricExclude } from './report/metricSelect.js';
+import { GENRE_ACCEPTANCE_TAG } from './report/genreAcceptance.js';
 import { computeUsageSpend, PricingError, resolvePrice, type TokenUsage } from './pricing.js';
 
 export const BACKENDS = ['web', 'emulator', 'windows', 'devicefarm', 'attached'] as const;
@@ -94,6 +95,8 @@ export interface JobRecord {
   genres?: string[];
   /** 提交時取消勾選的類型專屬指標 id(沒帶 = 全部追蹤)。報告引擎與 AI 觀測欄位都照這份清單過濾。 */
   metricExclude?: string[];
+  /** 提交時採用的驗收標準(PA-AS-1.1 起加入類型驗收項目;舊任務沒有 = 1.0)。 */
+  acceptanceStandard?: string;
   /** 提交時所用知識庫的快照(報告依執行當時的知識庫計算,之後修改/封存不影響舊報告)。 */
   kbSnapshot?: KbSnapshot[];
   /** 操作行為(控制方案)快照:案例指定或依類型建議;runner 據此限定手勢與注入操作說明。 */
@@ -578,6 +581,8 @@ export async function createJob(
       ? { knowledgeBaseIds: input.knowledgeBaseIds }
       : {}),
     ...(input.metricExclude && input.metricExclude.length > 0 ? { metricExclude: input.metricExclude } : {}),
+    // 新任務一律採用含類型驗收項目的標準;舊任務沒有這個欄位,報告維持 1.0 原判定。
+    acceptanceStandard: GENRE_ACCEPTANCE_TAG,
     createdAt: new Date().toISOString(),
   };
   await s3.send(

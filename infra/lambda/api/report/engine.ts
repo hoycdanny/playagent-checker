@@ -14,7 +14,8 @@ import { applyExclude, mergeProfiles, metricOrigin, type MergedProfile } from '.
 import { applyMetricExclude } from './metricSelect.js';
 import { mergeSpecs, specFromKb } from './reportSpec.js';
 import { sanitizeObs, type DataQuality } from './dataQuality.js';
-import { buildAcceptance } from './acceptance.js';
+import { buildAcceptance, isRtpTask } from './acceptance.js';
+import { buildGenreCriteria, GENRE_ACCEPTANCE_TAG } from './genreAcceptance.js';
 import { buildQaDocumentSet } from './qaDocs.js';
 import { applyFindingOverrides, overrideSummary } from './findingOverrides.js';
 import type {
@@ -130,6 +131,8 @@ export interface EngineJob {
   genres?: string[];
   /** 提交時客戶取消勾選的類型專屬指標 id(通用指標不能關;見 metricSelect.ts)。 */
   metricExclude?: string[];
+  /** 提交時採用的驗收標準(PA-AS-1.1 = 加入類型驗收項目);沒有 = 1.0。 */
+  acceptanceStandard?: string;
   /** 案例帶結構化測項(items:)—— 以測項為主:知識庫衍生的建議項目/風險僅供參考,不下修結論。 */
   scripted?: boolean;
   /** 提交任務時的 UI 語系;非 zh-Hant 時終態描述的 en 欄位用靜態英文,不複製中文 runner 訊息。 */
@@ -1640,9 +1643,25 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
   // 被阻斷時仍要把已觸發的 NOT_READY 規則呈現(遊戲缺陷優先告知)。
   if (terminal.blocked && hits.some((h) => h.outcome === 'NOT_READY')) readiness = 'NOT_READY';
 
+  // 類型驗收項目(PA-AS 1.1):只套用在提交時就標了新標準的任務,舊報告維持 1.0 的原判定。
+  const acTask = typeof raw['task'] === 'string' ? raw['task'] : job?.caseName ?? '';
+  const genreAc = job?.acceptanceStandard === GENRE_ACCEPTANCE_TAG
+    ? buildGenreCriteria({
+      genres,
+      tracked: new Set(profile.metrics.map((m) => m.id)),
+      mval,
+      thresholds,
+      values: spec.values,
+      findings,
+      modules: modulesResult,
+      rtpTask: isRtpTask(acTask),
+    })
+    : undefined;
+
   // 測試結論:唯一來源 = 驗收標準(acceptance.ts)。列表、任務詳情、報告封面都讀同一個結論。
   const acceptance = buildAcceptance({
-    task: typeof raw['task'] === 'string' ? raw['task'] : job?.caseName ?? '',
+    ...(genreAc ? { genre: genreAc } : {}),
+    task: acTask,
     state,
     terminal,
     ...(message ? { conclusion: message } : {}),
