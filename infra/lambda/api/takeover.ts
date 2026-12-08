@@ -308,14 +308,19 @@ export function takeoverScriptToYaml(script: TakeoverScript, name: string): stri
   const domEsc = (s: string) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const domLines = script.actions.filter((a) => a.kind === 'dom' && a.selector && a.ok !== false).map((a) => {
     const sel = /\s/.test(a.selector!) ? `"${domEsc(a.selector!)}"` : a.selector!;
+    // 只有 http(s) 網址的路徑有意義(data: / about: 的「路徑」是整段內容);太長的路徑也不用,否則案例存不進去。
     let path = '';
-    try { path = a.url ? new URL(a.url).pathname : ''; } catch { path = ''; }
-    const when = path && path !== '/' && !/\s/.test(path) ? `url:${path}` : 'start';
+    try {
+      const u = a.url ? new URL(a.url) : null;
+      path = u && /^https?:$/.test(u.protocol) ? u.pathname : '';
+    } catch { path = ''; }
+    const when = path && path !== '/' && path.length <= 200 && !/\s/.test(path) ? `url:${path}` : 'start';
     if (a.domAction === 'click') return `  - ${when} click ${sel}`;
     if (a.domAction === 'type') return a.secret ? `  - ${when} type ${sel} "\${password}"` : `  - ${when} type ${sel} "${domEsc(a.text ?? '')}"`;
     return a.read !== undefined && a.read !== '' && a.read.length <= 120 ? `  - ${when} ${a.readFrom === 'value' ? 'value' : 'text'} ${sel} = "${domEsc(a.read)}"` : `  - ${when} exists ${sel}`;
   });
   if (domLines.length) {
+    lines.push('# 依選擇器操作的步驟:觸發時機(start / url:路徑)由錄製當下的網址推得,請確認是否符合你要的時機。');
     lines.push('dom:');
     lines.push(...domLines);
   }
