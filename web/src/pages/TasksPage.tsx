@@ -24,6 +24,7 @@ import './ListPage.css';
 import './TasksPage.css';
 import { usd4 } from '../components/money.ts';
 import { CostEstimate } from '../components/tasks/CostEstimate.tsx';
+import { TrackedMetrics } from '../components/tasks/TrackedMetrics.tsx';
 
 type AppRecord = AppRef & {
   defaultKnowledgeBaseIds?: string[];
@@ -164,6 +165,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [kbs, setKbs] = useState<KnowledgeBaseSummary[]>([]);
   const [selectedKbIds, setSelectedKbIds] = useState<string[]>([]);
+  // 取消勾選(不追蹤)的類型專屬指標;換 App 時清空(不同遊戲要驗的指標不同)。
+  const [metricExclude, setMetricExclude] = useState<string[]>([]);
 
   const [showForm, setShowForm] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -316,6 +319,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
     setRuntimeId(r.id);
     setBackend(r.backend);
     setSelectedKbIds(lockedAppRecord.defaultKnowledgeBaseIds ?? []);
+    setMetricExclude([]);
   }, [lockedAppRecord]);
 
   // 從快照分頁的「準備環境」過來(?prepare=ai|manual):直接打開送出表單,模式選好、名稱預填。
@@ -457,6 +461,8 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
         ...(AGENT_SUBAGENT_BACKENDS.has(backend) && agentModel ? { agentModel } : {}),
         ...(AGENT_SUBAGENT_BACKENDS.has(backend) && subagentModel ? { subagentModel } : {}),
         ...(selectedKbIds.length > 0 ? { knowledgeBaseIds: selectedKbIds } : {}),
+        // 取消勾選的類型專屬指標(沒有 = 全部追蹤)。
+        ...(metricExclude.length > 0 ? { metricExclude } : {}),
         // 空 = 無上限:僅在填了正數時帶入。
         ...(Number(maxSteps) > 0 ? { maxSteps: Number(maxSteps) } : {}),
         ...(Number(budgetUsd) > 0 ? { budgetUsd: Number(budgetUsd) } : {}),
@@ -646,6 +652,7 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
                       // 預選該 App 的預設知識庫(可再增減)。
                       const app = apps.find((a) => a.id === nextAppId);
                       setSelectedKbIds(app?.defaultKnowledgeBaseIds ?? []);
+                      setMetricExclude([]);
                       // 執行後端由 App 平台決定(web→web 瀏覽器;原生→Device Farm 真機)。
                       if (app) {
                         const r = defaultRuntime(app.platform);
@@ -967,6 +974,17 @@ export default function TasksPage({ appId: lockedApp }: { appId?: string } = {})
               </fieldset>
             );
           })()}
+
+          {/* ④b 追蹤指標:依 App 類型 + 所選知識庫列出這次會套用的類型專屬指標,送出前可取消不需要的。 */}
+          {appId && (
+            <TrackedMetrics
+              appId={appId}
+              kbIds={selectedKbIds}
+              excluded={metricExclude}
+              onChange={setMetricExclude}
+              num={(VLM_BACKENDS.has(backend) || AGENT_SUBAGENT_BACKENDS.has(backend) ? 4 : 3) + (kbs.length > 0 ? 1 : 0)}
+            />
+          )}
 
           {/* ⑤ 進階:上限(預設不限,收合) */}
           <details className="tform__sec tform__adv">

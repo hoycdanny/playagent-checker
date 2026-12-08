@@ -260,6 +260,8 @@ import {
 } from './knowledgeBases.js';
 import { genreBuiltinKbId, explorationGoalForGenre, isBuiltinKbId } from './builtinKnowledgeBases.js';
 import { buildStructuredReport, type EngineJob, type EngineKb } from './report/engine.js';
+import { listSelectableMetrics } from './report/metricSelect.js';
+import { mergeSpecs, specFromKb } from './report/reportSpec.js';
 import { addKbRefs, getKbUsage, removeKbRefs, syncAppKbRefs, tenantUsageMap } from './kbRefs.js';
 import { defaultControlsFor, describeControlCatalog, parseCaseControls, parseCaseKeys, reconcileControlsWithText, sanitizeControls } from './controlSchemes.js';
 import { isScriptedCase, withAssertionItems } from './scriptedCase.js';
@@ -1331,6 +1333,37 @@ export async function handleRequest(
         const s3 = await deps.getTenantS3(tenant.tenantId);
         const trend = await readCaseTrend(s3, deps.bucket, tenant.tenantId, app, caseId);
         return json(200, trend);
+      }
+
+      case 'GET /report-metrics': {
+        // 送出表單的「追蹤指標」:這次(App 類型 + 所選知識庫)會套用哪些類型專屬指標,供送出前勾選。
+        // 解析方式必須和提交任務時一致(見 submitTask:App 類型 → 自動掛內建類型知識庫 → 被 clone 取代的不重複掛),
+        // 否則「表單上看到的」和「報告實際計算的」會對不上。
+        const appId = req.query?.['app'] ?? '';
+        if (appId && !APP_ID_RE.test(appId)) return json(400, { error: 'appId 格式不正確' });
+        const s3 = await deps.getTenantS3(tenant.tenantId);
+        const app = appId ? await getApp(s3, deps.bucket, tenant.tenantId, appId).catch(() => null) : null;
+        const kbParam = req.query?.['kbs'];
+        const selectedIds = (kbParam !== undefined
+          ? kbParam.split(',')
+          : (app?.defaultKnowledgeBaseIds ?? []))
+          .map((x) => x.trim())
+          .filter((x) => /^[a-zA-Z0-9_-]+$/.test(x))
+          .slice(0, 50);
+        const kbAdmin = isAdmin(req.claims);
+        const picked = (await Promise.all(selectedIds.map((id) => getKnowledgeBase(deps.sharedS3, deps.bucket, id).catch(() => null))))
+          .filter((k): k is NonNullable<typeof k> => k !== null && kbVisibleTo(k, tenant.tenantId, kbAdmin));
+        const appGenres: string[] = [...new Set([app?.genre, ...(app?.secondaryGenres ?? [])].filter((g): g is NonNullable<typeof g> => !!g))];
+        const replaced = new Set(picked.map((k) => k.clonedFrom?.id).filter((id): id is string => Boolean(id && isBuiltinKbId(id))));
+        const autoIds = appGenres
+          .map((g) => genreBuiltinKbId(g))
+          .filter((id): id is string => id !== null && !selectedIds.includes(id) && !replaced.has(id));
+        const auto = (await Promise.all(autoIds.map((id) => getKnowledgeBase(deps.sharedS3, deps.bucket, id).catch(() => null))))
+          .filter((k): k is NonNullable<typeof k> => k !== null);
+        const kbs = [...auto, ...picked];
+        const genres = [...new Set([...appGenres, ...kbs.map((k) => k.genre).filter((g): g is string => Boolean(g))])];
+        const spec = mergeSpecs(kbs.map((k) => specFromKb(k)));
+        return json(200, { genres, ...listSelectableMetrics(genres, spec.exclude) });
       }
 
       case 'GET /cost/estimate': {

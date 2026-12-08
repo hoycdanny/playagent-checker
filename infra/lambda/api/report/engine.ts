@@ -11,6 +11,7 @@
  */
 import { autospinRtp, computeMetric, isInteractive, obsSeries, round2, spinTransactions, balanceChecks, type MetricContext } from './metrics.js';
 import { applyExclude, mergeProfiles, metricOrigin, type MergedProfile } from './profiles.js';
+import { applyMetricExclude } from './metricSelect.js';
 import { mergeSpecs, specFromKb } from './reportSpec.js';
 import { sanitizeObs, type DataQuality } from './dataQuality.js';
 import { buildAcceptance } from './acceptance.js';
@@ -127,6 +128,8 @@ export interface EngineJob {
   osVersion?: string;
   createdAt?: string;
   genres?: string[];
+  /** 提交時客戶取消勾選的類型專屬指標 id(通用指標不能關;見 metricSelect.ts)。 */
+  metricExclude?: string[];
   /** 案例帶結構化測項(items:)—— 以測項為主:知識庫衍生的建議項目/風險僅供參考,不下修結論。 */
   scripted?: boolean;
   /** 提交任務時的 UI 語系;非 zh-Hant 時終態描述的 en 欄位用靜態英文,不複製中文 runner 訊息。 */
@@ -1324,7 +1327,10 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
   const genres = [...new Set([...resolveGenres(job, app), ...(input.kbs ?? []).map((k) => k.genre).filter((g): g is string => Boolean(g))])];
   // 知識庫規格(結構化 reportSpec + Markdown 區塊):規格值、門檻覆寫、額外模組/觀測欄位、停用項目。
   const spec: ReportSpec = mergeSpecs((input.kbs ?? []).map((k) => specFromKb(k)));
-  const profile: MergedProfile = applyExclude(mergeProfiles(genres), spec.exclude);
+  // 先套知識庫的停用清單,再套提交時客戶取消勾選的指標(連動移除只靠它們判定的規則、圖表)。
+  const specProfile: MergedProfile = applyExclude(mergeProfiles(genres), spec.exclude);
+  const profile: MergedProfile = applyMetricExclude(specProfile, job?.metricExclude);
+  const untracked = specProfile.metrics.filter((m) => !profile.metrics.some((k) => k.id === m.id)).map((m) => ({ id: m.id, label: m.label }));
 
   const modules: ModuleDef[] = [...profile.modules];
   for (const m of spec.modules) if (!modules.some((x) => x.id === m.id)) modules.push(m);
@@ -1786,12 +1792,21 @@ export function buildStructuredReport(input: EngineInput): StructuredReport {
     sections: profile.sections,
     profiles: profile.sources,
     spec: { values: spec.values, sources: spec.sources },
+    // 提交時客戶取消勾選、因此沒有計算的指標(報告據此說明「為什麼沒有這項」,不要和「沒收集到」混淆)。
+    ...(untracked.length ? { untrackedMetrics: untracked } : {}),
     evidence: steps,
     ...(slotCapture ? { slotCapture } : {}),
     dataQuality: quality,
     notes: [
       ...qualityNotes(quality),
       ...buildNotes(steps, hasPerf, spec, genres),
+      // 取消追蹤的指標:說明「為什麼報告裡沒有這些數字」,避免和「沒收集到」混淆。
+      ...(untracked.length
+        ? [{
+          zh: `提交時已取消追蹤 ${untracked.length} 項類型專屬指標(${untracked.slice(0, 8).map((m) => m.label.zh).join('、')}${untracked.length > 8 ? '…' : ''}),所以報告沒有這些數字,也沒有只靠它們判定的風險與放行規則。這是刻意不追蹤,不是沒收集到。`,
+          en: `${untracked.length} genre-specific metric(s) were switched off at submission (${untracked.slice(0, 8).map((m) => m.label.en).join(', ')}${untracked.length > 8 ? '…' : ''}), so the report has no such numbers and no risk or release rules that depend only on them. They were deliberately not tracked, not "not collected".`,
+        }]
+        : []),
       // 含人工覆寫時加一條說明。放在 notes 而不是只放 release 欄位,是因為
       // 匯出的文件與摘要都會讀 notes —— 覆寫不該只在某一頁看得到。
       ...(overrides.total > 0

@@ -10,6 +10,7 @@ import { normalizeWindowsEc2, type WindowsEc2Tier } from './windowsEc2Options.js
 import { GEN_LOCALES, type GenLocale } from './genLocale.js';
 import { DeviceOptionError, parseAndroidVersion, parseFormFactor, redroidImage } from './deviceOptions.js';
 import { effectiveState, isTerminal, type TaskState } from './status.js';
+import { parseMetricExclude } from './report/metricSelect.js';
 import { computeUsageSpend, PricingError, resolvePrice, type TokenUsage } from './pricing.js';
 
 export const BACKENDS = ['web', 'emulator', 'windows', 'devicefarm', 'attached'] as const;
@@ -91,6 +92,8 @@ export interface JobRecord {
   knowledgeBaseIds?: string[];
   /** 提交時 App 的遊戲類型快照(主類型在前);報告引擎據此合併 GenreProfile。 */
   genres?: string[];
+  /** 提交時取消勾選的類型專屬指標 id(沒帶 = 全部追蹤)。報告引擎與 AI 觀測欄位都照這份清單過濾。 */
+  metricExclude?: string[];
   /** 提交時所用知識庫的快照(報告依執行當時的知識庫計算,之後修改/封存不影響舊報告)。 */
   kbSnapshot?: KbSnapshot[];
   /** 操作行為(控制方案)快照:案例指定或依類型建議;runner 據此限定手勢與注入操作說明。 */
@@ -343,6 +346,8 @@ interface SubmitInput {
   subagentModel?: string;
   /** 選用的共用知識庫 id(可多選,Slot + RTP 疊加)。 */
   knowledgeBaseIds?: string[];
+  /** 取消勾選(不追蹤)的類型專屬指標 id;通用指標不能關(見 report/metricSelect.ts)。 */
+  metricExclude?: string[];
   /** 指定執行的案例版本;未指定則用案例目前使用中的版本。 */
   caseVersion?: string;
   /** 步數上限;未指定或 <=0 代表「無上限」。 */
@@ -401,6 +406,8 @@ export function validateSubmit(body: unknown): SubmitInput {
   const knowledgeBaseIds = Array.isArray(rawKbIds)
     ? rawKbIds.filter((x): x is string => typeof x === 'string' && /^[a-zA-Z0-9_-]+$/.test(x))
     : undefined;
+  // 取消勾選的指標:只收安全 id、去重、限量;不認得的 id 之後會被引擎忽略(不報錯,換類型後舊勾選不該擋送出)。
+  const metricExclude = parseMetricExclude(b['metricExclude']);
   // 步數/預算上限:僅收「有限正數」;空/0/負/非數 一律視為無上限(不帶入)。
   const rawMaxSteps = Number(b['maxSteps']);
   const maxSteps = Number.isFinite(rawMaxSteps) && rawMaxSteps > 0 ? Math.floor(rawMaxSteps) : undefined;
@@ -485,6 +492,7 @@ export function validateSubmit(body: unknown): SubmitInput {
     ...(agentModel ? { agentModel } : {}),
     ...(subagentModel ? { subagentModel } : {}),
     ...(knowledgeBaseIds && knowledgeBaseIds.length > 0 ? { knowledgeBaseIds } : {}),
+    ...(metricExclude ? { metricExclude } : {}),
     ...(maxSteps !== undefined ? { maxSteps } : {}),
     ...(budgetUsd !== undefined ? { budgetUsd } : {}),
     ...(maxSegments !== undefined ? { maxSegments } : {}),
@@ -569,6 +577,7 @@ export async function createJob(
     ...(input.knowledgeBaseIds && input.knowledgeBaseIds.length > 0
       ? { knowledgeBaseIds: input.knowledgeBaseIds }
       : {}),
+    ...(input.metricExclude && input.metricExclude.length > 0 ? { metricExclude: input.metricExclude } : {}),
     createdAt: new Date().toISOString(),
   };
   await s3.send(

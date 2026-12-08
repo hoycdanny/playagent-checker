@@ -18,6 +18,7 @@ import { composeKnowledgeBases, getKnowledgeBase } from '../api/knowledgeBases.j
 import { readNavigationSummary } from '../api/memoryStructure.js';
 import { retrieveFromKb } from '../api/bedrockKb.js';
 import { applyExclude, mergeProfiles } from '../api/report/profiles.js';
+import { applyMetricExclude, parseMetricExclude } from '../api/report/metricSelect.js';
 import { mergeSpecs, specFromKb } from '../api/report/reportSpec.js';
 import { buildControlsProtocol, sanitizeControls, sanitizeKeys, type CaseKey } from '../api/controlSchemes.js';
 import { stripTestFocus } from '../api/scriptedCase.js';
@@ -150,6 +151,8 @@ async function readJobMeta(
   /** Device Farm:挑手機還是平板。 */
   formFactor?: string;
   genres: string[];
+  /** 提交時取消勾選的類型專屬指標;AI 就不必再讀只為這些指標服務的畫面數值。 */
+  metricExclude?: string[];
   controls?: { ids: string[]; source: 'case' | 'genre'; keys?: CaseKey[] };
   maxHours?: number;
   display?: { width: number; height: number };
@@ -182,6 +185,7 @@ async function readJobMeta(
       androidVersion?: string;
       formFactor?: string;
       genres?: string[];
+      metricExclude?: unknown;
       controls?: { ids?: unknown; source?: string; keys?: unknown };
       maxHours?: number;
       display?: { width?: unknown; height?: unknown };
@@ -210,6 +214,7 @@ async function readJobMeta(
       ...(job.androidVersion ? { androidVersion: job.androidVersion } : {}),
       ...(job.formFactor ? { formFactor: job.formFactor } : {}),
       genres: Array.isArray(job.genres) ? job.genres.filter((g): g is string => typeof g === 'string') : [],
+      ...(parseMetricExclude(job.metricExclude) ? { metricExclude: parseMetricExclude(job.metricExclude)! } : {}),
       ...(job.controls
         ? {
           controls: {
@@ -253,6 +258,7 @@ async function assembleAgentContext(
   scripted = false,
   vlmModel?: string,
   locale?: string,
+  metricExclude?: string[],
 ): Promise<void> {
   if (!appId) return;
   // VLM 的座標系(pixel vs norm1000):讓 runner 依模型母語下座標契約並換算,
@@ -311,7 +317,7 @@ async function assembleAgentContext(
   }
   // 證據協議(由類型知識庫 + KB 報告規格決定):runner 依此要求 AI 每步回報
   // 模組/機制標註與畫面觀測值,報告引擎再用程式計算指標(數字不由 LLM 決定)。
-  const evidence = await buildEvidenceProtocol(genres, knowledgeBaseIds).catch(() => null);
+  const evidence = await buildEvidenceProtocol(genres, knowledgeBaseIds, metricExclude).catch(() => null);
   // 操作行為(控制方案):runner 據此注入操作說明、限定手勢、決定搖桿預設位置。
   const controls = controlsSnap
     ? buildControlsProtocol(sanitizeControls(controlsSnap.ids), controlsSnap.source, sanitizeKeys(controlsSnap.keys ?? []))
@@ -356,6 +362,7 @@ async function assembleAgentContext(
 async function buildEvidenceProtocol(
   genres: string[],
   knowledgeBaseIds: string[],
+  metricExclude?: string[],
 ): Promise<{
   profiles: string[];
   modules: Array<{ id: string; label: string }>;
@@ -367,7 +374,8 @@ async function buildEvidenceProtocol(
   // 與報告引擎一致:類別型知識庫綁定的類型也帶入 profile;再套用知識庫的停用清單。
   const allGenres = [...new Set([...genres, ...kbs.map((k) => k.genre).filter((g): g is string => Boolean(g))])];
   const spec = mergeSpecs(kbs.map((k) => specFromKb(k)));
-  const merged = applyExclude(mergeProfiles(allGenres), spec.exclude);
+  // 與報告引擎一致:再套用提交時取消勾選的指標(AI 不必再讀只為這些指標服務的畫面數值)。
+  const merged = applyMetricExclude(applyExclude(mergeProfiles(allGenres), spec.exclude), metricExclude);
   const modules = [...merged.modules, ...spec.modules.filter((m) => !merged.modules.some((x) => x.id === m.id))];
   // 知識庫自訂觀測欄位放前面(針對這款遊戲,比通用欄位重要;後面會截到 8 個)。
   const observe = [...spec.observe, ...merged.observe.filter((o) => !spec.observe.some((x) => x.key === o.key))];
@@ -497,6 +505,7 @@ export async function handler(event: EngineEvent): Promise<void> {
         meta.scripted === true,
         meta.vlmModel,
         meta.locale,
+        meta.metricExclude,
       );
     }
   } catch (ctxErr) {

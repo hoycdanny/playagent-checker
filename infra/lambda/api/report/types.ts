@@ -838,6 +838,8 @@ export interface StructuredReport {
   sections: ReportSection[];
   profiles: Array<{ id: string; version: string; label: L10n }>;
   spec: { values: Record<string, number>; sources: string[] };
+  /** 提交時取消勾選而沒有計算的類型專屬指標。沒有這個欄位 = 全部都有追蹤。 */
+  untrackedMetrics?: Array<{ id: string; label: L10n }>;
   evidence: EvidenceStep[];
   /** 數據品質:排除的讀錯數值、投注額變更(每筆含步驟與前後值)。 */
   dataQuality?: import('./dataQuality.js').DataQuality;

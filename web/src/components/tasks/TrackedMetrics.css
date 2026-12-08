@@ -1,0 +1,91 @@
+/* 送出表單的「追蹤指標」勾選區:依類型分組,預設全選,取消的灰掉。 */
+.tmetrics__bar {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 var(--space-2);
+}
+.tmetrics__group {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.tmetrics__group:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+.tmetrics__ghead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.tmetrics__list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 4px 16px;
+}
+.tmetrics__item label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tmetrics__item label:hover {
+  background: color-mix(in srgb, var(--brand) 7%, transparent);
+}
+.tmetrics__item input[type='checkbox'],
+.tmetrics__ghead input[type='checkbox'] {
+  margin-top: 3px;
+  flex: none;
+}
+.tmetrics__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.tmetrics__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.tmetrics__item.is-off .tmetrics__name {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+.tmetrics__unit {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.tmetrics__tag {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.tmetrics__tag--origin {
+  border-color: color-mix(in srgb, var(--brand) 50%, var(--border));
+  color: var(--brand);
+}
+.tmetrics__reads {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+.tmetrics__fixed {
+  margin-top: var(--space-3);
+}
