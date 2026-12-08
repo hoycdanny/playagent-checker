@@ -470,3 +470,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* 依選擇器操作(DOM)的結果:獨立一行,不疊在按鈕上。 */
+.livescreen__dom-result {
+  flex: 1 1 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.livescreen__dom-result.is-ok {
+  color: var(--status-running);
+}
+.livescreen__dom-result.is-bad {
+  color: #b91c1c;
+}

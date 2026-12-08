@@ -520,12 +520,12 @@ export function LiveScreen({
               <button type="submit" className="livescreen__kb-send" disabled={domBusy || !domSel.trim() || (domAct === 'type' && !domText)}>
                 {domBusy ? tx('domWaiting', lang) : tx('domRun', lang)}
               </button>
-              {domResult && (
-                <span className={`livescreen__note ${domResult.ok ? 'is-ok' : 'is-bad'}`} role="status" style={{ position: 'static' }}>
-                  {domResult.ok ? '✓' : '✗'} {domResult.text}
-                </span>
-              )}
             </form>
+          )}
+          {showDom && domResult && (
+            <div className={`livescreen__dom-result ${domResult.ok ? 'is-ok' : 'is-bad'}`} role="status">
+              {domResult.ok ? '✓' : '✗'} {domResult.text}
+            </div>
           )}
         </div>
       )}
