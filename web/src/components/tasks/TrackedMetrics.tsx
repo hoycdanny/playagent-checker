@@ -42,8 +42,6 @@ const T = {
   failed: ['讀不到指標清單(不影響送出,會追蹤全部指標)', 'Could not load the metric list (you can still submit; all metrics are tracked)', '读不到指标清单(不影响提交,会追踪全部指标)', '指標一覧を取得できません(送信は可能。すべて追跡されます)', '지표 목록을 불러오지 못했습니다(제출 가능, 모든 지표를 추적합니다)'],
   all: ['全選', 'Select all', '全选', 'すべて選択', '모두 선택'],
   none: ['全不選', 'Select none', '全不选', 'すべて解除', '모두 해제'],
-  aiEval: ['AI 判讀', 'AI-read', 'AI 判读', 'AI 判定', 'AI 판독'],
-  aiEvalTip: ['數值由 AI 從畫面讀出後再由程式計算,建議人工確認', 'Values are read from the screen by the AI and then computed by code; worth a human check', '数值由 AI 从画面读出后再由程序计算,建议人工确认', '数値は AI が画面から読み取り、プログラムが計算します。人手での確認を推奨', '값은 AI가 화면에서 읽고 프로그램이 계산합니다. 사람의 확인을 권장'],
   reads: ['AI 要讀:{x}', 'AI reads: {x}', 'AI 要读:{x}', 'AI が読む値:{x}', 'AI가 읽는 값: {x}'],
   linked: ['取消勾選會一併移除 {r} 條判定規則、{c} 張圖', 'Unticking also removes {r} rule(s) and {c} chart(s)', '取消勾选会一并移除 {r} 条判定规则、{c} 张图', 'チェックを外すと判定ルール {r} 件・グラフ {c} 件も外れます', '선택을 해제하면 판정 규칙 {r}개, 차트 {c}개도 함께 제거됩니다'],
   gGenre: ['玩法專屬', 'Gameplay-specific', '玩法专属', 'ゲーム固有', '게임 전용'],
@@ -166,7 +164,6 @@ export function TrackedMetrics({
                             <span className="tmetrics__name">
                               {tr(m.label, lang)}
                               {m.unit ? <span className="tmetrics__unit">{m.unit}</span> : null}
-                              {m.source === 'ai_evaluation' && <span className="tmetrics__tag" title={tx('aiEvalTip')}>{tx('aiEval')}</span>}
                               {multiOrigin && <span className="tmetrics__tag tmetrics__tag--origin">{tr(m.origin.label, lang)}</span>}
                             </span>
                             {reads.length > 0 && <span className="tmetrics__reads">{tx('reads').replace('{x}', reads.join(' / '))}</span>}
