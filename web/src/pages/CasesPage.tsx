@@ -11,6 +11,7 @@ import { CaseVersions } from '../components/cases/CaseVersions.tsx';
 import { CaseOverviewTable, type CaseOverviewItem } from '../components/cases/CaseOverviewTable.tsx';
 import { ExcelImport } from '../components/cases/ExcelImport.tsx';
 import { AcceptanceEditor } from '../components/cases/AcceptanceEditor.tsx';
+import { DomStepsHelper } from '../components/cases/DomStepsHelper.tsx';
 import { type DraftSpec, emptyDraftSpec, acceptanceToPayload } from '../components/cases/acceptanceSpec.ts';
 import { reportLang } from '../components/report/reportText.ts';
 import './ListPage.css';
@@ -226,7 +227,10 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
       const nextKeys = keys.length ? keys : (readKeys(res.yaml) ?? []);
       setControls(nextControls);
       setKeys(nextKeys);
-      const drafted = applyKeys(applyControls(res.yaml, nextControls), nextKeys);
+      let drafted = applyKeys(applyControls(res.yaml, nextControls), nextKeys);
+      // AI 草擬不會寫 dom:;使用者已經加好的 DOM 步驟要保留下來。
+      const domBlock = /^dom:[^\n]*\n(?:(?:[ \t]+[^\n]*|[ \t]*)\n?)*/m.exec(yaml)?.[0];
+      if (domBlock && !/^dom:/m.test(drafted)) drafted = `${drafted.replace(/\s+$/, '')}\n${domBlock.replace(/\s+$/, '')}\n`;
       setYaml(drafted);
       setBaseYaml(drafted); // 編修後的結果成為下一輪微調的新基礎
       setMode('yaml'); // 草擬完成後切到 YAML 供審閱/修改
@@ -444,6 +448,15 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
               setYaml((y) => applyKeys(y, next));
             }}
           />
+
+          {(appById.get(appId)?.platform === 'web' || /^dom:/m.test(yaml)) && (
+            <DomStepsHelper
+              yaml={yaml}
+              onYaml={(y) => { setYaml(y); syncFromYaml(y); setMode('yaml'); }}
+              lang={lang}
+              isWeb={appById.get(appId)?.platform === 'web'}
+            />
+          )}
 
           {error && (
             <p className="cases__error" role="alert">
