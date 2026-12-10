@@ -1,6 +1,6 @@
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
-import { compactStructure, summarizeForAgent, type GraphOp, type GraphSelfOp, type GraphState } from '../../../agent/memoryGraph.mjs';
+import { compactStructure, resolveEditIds, summarizeForAgent, type GraphOp, type GraphSelfOp, type GraphState } from '../../../agent/memoryGraph.mjs';
 import { applyEdits, edgeKey, type EditsLike } from '../../../agent/operatorMemory.mjs';
 
 /** 讀某 App 的導覽圖並轉成給 agent 的精簡文字(已知畫面 + 可靠路徑)。無資料回空字串。 */
@@ -117,6 +117,7 @@ export async function readMemoryOverview(
     deletedPages: editsRaw?.deletedPages ?? [],
     deletedEdges: editsRaw?.deletedEdges ?? [],
     positions: editsRaw?.positions ?? {},
+    ...(editsRaw?.layout ? { layout: editsRaw.layout } : {}),
     addedEdges: editsRaw?.addedEdges ?? [],
     merges: editsRaw?.merges ?? {},
     routes: editsRaw?.routes ?? [],
@@ -126,6 +127,8 @@ export async function readMemoryOverview(
   // 舊資料也能直接顯示成乾淨的畫面流程圖;runner 下次執行會把收斂結果寫回。
   // 再套上使用者在記憶地圖的手動編修(改名/刪畫面/刪路徑)。
   const compact = raw ? (compactStructure(raw, edits) as unknown as MemStructure) : null;
+  // 前端拿到的編修(路線、位置、操作修正…)也改指到收斂後的場景,否則路線會顯示「畫面已刪除」。
+  if (compact) Object.assign(edits, resolveEditIds(edits, compact));
   const structure: MemStructure = compact
     ? (applyEdits(compact, edits) as unknown as MemStructure)
     : { schemaVersion: 2, appName: app, rootPageId: null, pages: {}, edges: [], lastUpdatedAt: null };

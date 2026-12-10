@@ -58,6 +58,8 @@ export interface MemoryEdits {
   deletedEdges: string[];
   /** 記憶關係圖上手動拖曳的節點位置(只給前端排版用)。 */
   positions?: Record<string, { x: number; y: number }>;
+  /** 3 = 位置是在「場景」圖上排的(舊版畫面圖的位置不再套用)。 */
+  layout?: number;
   /** 手動新增的路徑(人工標註 = 對 AI 視為可靠)。 */
   addedEdges?: ManualEdge[];
   /** 合併畫面:被併入的 pageId → 目標 pageId。 */
@@ -464,9 +466,16 @@ export async function applyEdit(s3: S3Client, bucket: string, tenantId: string, 
         if (!e.manualOnly) delE.add(e.edgeKey);
         break;
       case 'restoreEdge': delE.delete(e.edgeKey); break;
-      case 'move': positions[e.pageId] = { x: e.x, y: e.y }; break;
-      case 'moveMany': Object.assign(positions, e.positions); break;
-      case 'resetLayout': doc.positions = {}; break;
+      // 舊版(畫面一張一個節點)的位置對場景圖沒有意義:第一次在場景圖上拖曳時清掉,之後的位置標 layout 3。
+      case 'move':
+        if (doc.layout !== 3) { for (const k of Object.keys(positions)) delete positions[k]; doc.layout = 3; }
+        positions[e.pageId] = { x: e.x, y: e.y };
+        break;
+      case 'moveMany':
+        if (doc.layout !== 3) { for (const k of Object.keys(positions)) delete positions[k]; doc.layout = 3; }
+        Object.assign(positions, e.positions);
+        break;
+      case 'resetLayout': doc.positions = {}; doc.layout = 3; break;
       case 'addEdge': {
         const key = edgeKey(e.edge);
         delE.delete(key);

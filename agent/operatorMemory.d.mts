@@ -18,6 +18,8 @@ export interface EditsLike {
   deletedPages?: string[];
   deletedEdges?: string[];
   positions?: Record<string, { x: number; y: number }>;
+  /** 3 = 位置是在場景圖上排的。 */
+  layout?: number;
   addedEdges?: EdgeLike[];
   merges?: Record<string, string>;
   routes?: RouteLike[];

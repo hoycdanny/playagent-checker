@@ -283,17 +283,23 @@ function stateDisplayName(state) {
   const ranked = Object.entries(state.aliases ?? {}).sort((a, b) => b[1] - a[1]);
   if (state.kind === 'loading') {
     const specific = ranked.find(([n]) => !isGenericTransient(canonicalName(n)));
-    return transientDisplayName((specific ?? ranked[0])?.[0] ?? TRANSIENT_NAME);
+    return trimSep(transientDisplayName((specific ?? ranked[0])?.[0] ?? TRANSIENT_NAME)) || TRANSIENT_NAME;
   }
-  const top = ranked[0]?.[0] ?? state.name ?? '';
-  return displayName(top) || top;
+  // 狀態保留完整描述(「遊戲大廳-每日登入」);displayName 會把「-每日登入」去掉,只剩場景名。
+  const top = String(ranked[0]?.[0] ?? state.name ?? '').trim();
+  return trimSep(top.replace(/\s*[((]?\s*\d+\s*\/\s*\d+\s*[))]?\s*$/, '')) || top;
 }
+const trimSep = (s) => String(s ?? '').replace(/[\s\-–—:：|/／>→+]+$/, '').trim();
 
 function stateKeyOf(name, kind) {
   const canon = canonicalName(name);
   // 只寫「載入中」的泛稱:同一個場景底下的泛稱載入都是同一個狀態。
   if (kind === 'loading' && isGenericTransient(canon)) return 'loading';
-  return canon;
+  if (kind === 'loading') return canon;
+  // 彈窗類保留描述(「大廳-每日登入」與「大廳-活動」是不同的彈窗);只去掉計數、空白與尾端符號。
+  const full = trimSep(String(name ?? '').replace(/\s*[((]?\s*\d+\s*\/\s*\d+\s*[))]?\s*$/, '').replace(/\s*[\d,.]+\s*$/, ''))
+    .replace(/\s+/g, '').toLowerCase();
+  return full || canon;
 }
 
 /**
@@ -893,7 +899,9 @@ export function resolveEditIds(edits, struct) {
   }
   if (Array.isArray(edits.deletedPages)) out.deletedPages = edits.deletedPages.filter((id) => r.isCurrent(id) || !r.full(id) && id === r.any(id));
   if (Array.isArray(edits.deletedEdges)) out.deletedEdges = [...new Set(edits.deletedEdges.map(keyMap))];
-  if (edits.positions) {
+  // 舊版(畫面一張一個節點)拖出來的位置對場景圖沒有意義,照用會讓 9 個場景散在原本 171 個節點的版面上。
+  if (edits.positions && edits.layout !== 3) out.positions = {};
+  else if (edits.positions) {
     const m = {};
     for (const [id, v] of Object.entries(edits.positions)) if (r.isCurrent(id)) m[id] = v;
     for (const [id, v] of Object.entries(edits.positions)) { const to = r.full(id); if (to && !(to in m)) m[to] = v; }
@@ -918,6 +926,8 @@ export function resolveEditIds(edits, struct) {
   }
   if (edits.opEdits) {
     const m = {};
+    // 已經指著現在場景的修正優先(測試人員在場景圖上改過的),舊 id 的只在沒有時補上。
+    for (const [k, v] of Object.entries(edits.opEdits)) if (keyMap(k) === k) m[k] = v;
     for (const [k, v] of Object.entries(edits.opEdits)) { const nk = keyMap(k); if (!(nk in m)) m[nk] = v; }
     out.opEdits = m;
   }
