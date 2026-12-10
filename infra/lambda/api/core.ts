@@ -229,7 +229,7 @@ import {
   writeCommand,
   type OperatorCommand,
 } from './operatorCommands.js';
-import { readMemoryOverview, memScreenshotKey } from './memoryStructure.js';
+import { readMemoryOverview, memScreenshotKey, isMemShotId } from './memoryStructure.js';
 import {
   MemoryImportConflictError,
   buildMemoryExport,
@@ -1277,7 +1277,7 @@ export async function handleRequest(
         }
         const bundle = parseImportBundle(b);
         const shotsRaw = Array.isArray(b['screenshots']) ? (b['screenshots'] as unknown[]) : [];
-        const screenshotsInBundle = new Set(shotsRaw.filter((x): x is string => typeof x === 'string' && /^page_[a-f0-9]{8,32}$/.test(x)).slice(0, 2000));
+        const screenshotsInBundle = new Set(shotsRaw.filter((x): x is string => typeof x === 'string' && isMemShotId(x)).slice(0, 2000));
         const target = await readImportTarget(s3, deps.bucket, tenant.tenantId, app);
         // 同一份匯出檔再匯一次會讓造訪 / 成功次數重複相加(那些是觀察紀錄,不能虛增)。
         const log = await s3.send(new GetObjectCommand({ Bucket: deps.bucket, Key: `${tenantPrefix(tenant.tenantId)}memory/${app}/imports.json` }))
@@ -1310,6 +1310,7 @@ export async function handleRequest(
         const app = req.query?.['app'];
         const page = req.query?.['page'];
         if (!app || !page) return json(400, { error: 'app 與 page 為必填' });
+        if (!isMemShotId(page)) return json(400, { error: 'page 格式不正確' });
         const s3 = await deps.getTenantS3(tenant.tenantId);
         const url = await createDownloadUrl(s3, deps.bucket, memScreenshotKey(tenant.tenantId, app, page));
         return json(200, { url });

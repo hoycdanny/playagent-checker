@@ -58,6 +58,8 @@ interface MemPage {
   transient?: boolean;
   renamed?: boolean;
   firstSeenAt?: string;
+  /** 場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入);schema 3。 */
+  states?: Array<{ name: string; kind: string; count: number }>;
 }
 interface MemEdge {
   fromPageId: string;
@@ -100,7 +102,16 @@ interface ScreenNodeData extends Record<string, unknown> {
   picking?: boolean;
   /** 下方工作區正打開這個畫面。 */
   focused?: boolean;
+  /** 場景上的狀態數(彈窗 / 中獎 / 教學,不含載入)與前幾個名字。 */
+  stateCount: number;
+  stateNames: string[];
+  statesLabel: string;
 }
+
+/** 狀態的文字(節點上的「N 個狀態」)。 */
+const SG = {
+  states: ['{n} 種彈窗/狀態', '{n} popups/states', '{n} 种弹窗/状态', 'ポップアップ/状態 {n} 種', '팝업/상태 {n}종'],
+} as const;
 
 /** 節點上的路線步驟徽章。 */
 function RouteBadges({ list }: { list?: string[] | undefined }) {
@@ -122,7 +133,8 @@ function ScreenFlowNode({ data }: NodeProps) {
   // 載入/過場畫面也是獨立節點(各自載入不同東西),一樣顯示截圖,只用虛線框 + 「載入」標籤區分。
   const transientCls = d.transient ? ' sg-node--loading' : '';
   const fullName = d.subtitle ? `${d.name} · ${d.subtitle}` : d.name;
-  const title = [fullName, ...(d.aliases.length ? [`${d.aliasesLabel}: ${d.aliases.join(', ')}`] : []), d.module ? `${d.moduleLabel} (${d.module})` : '']
+  const title = [fullName, ...(d.aliases.length ? [`${d.aliasesLabel}: ${d.aliases.join(', ')}`] : []), d.module ? `${d.moduleLabel} (${d.module})` : '',
+    ...(d.stateCount ? [`${d.statesLabel.replace('{n}', String(d.stateCount))}: ${d.stateNames.join(', ')}`] : [])]
     .filter(Boolean)
     .join('\n');
   return (
@@ -143,6 +155,7 @@ function ScreenFlowNode({ data }: NodeProps) {
         <span>{d.visitsLabel.replace('{n}', String(d.visitCount))}</span>
         {d.module && <span className="sg-node__module">{d.moduleLabel}</span>}
         {d.aliases.length > 0 && <span className="sg-node__alias">+{d.aliases.length} {d.aliasesLabel}</span>}
+        {d.stateCount > 0 && <span className="sg-node__alias">◧ {d.statesLabel.replace('{n}', String(d.stateCount))}</span>}
       </div>
       <Handle type="source" position={Position.Right} />
     </div>
@@ -234,7 +247,7 @@ function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, style, 
 
 const edgeTypes = { back: BackEdge, routed: RoutedEdge };
 
-interface LayoutLabels { visits: string; aliases: string; root: string; manual: string; loading: string }
+interface LayoutLabels { visits: string; aliases: string; root: string; manual: string; loading: string; states: string }
 
 /**
  * 排版:依「第一次發現」的順序由左到右(只有往前走的線參與 dagre 分層,主流程排成一條線);
@@ -305,6 +318,10 @@ function layout(
         visitsLabel: labels.visits,
         aliasesLabel: labels.aliases,
         rootLabel: labels.root,
+        ...(() => {
+          const st = (p.states ?? []).filter((x) => x.kind !== 'loading').sort((a, b) => b.count - a.count);
+          return { stateCount: st.length, stateNames: st.slice(0, 6).map((x) => x.name), statesLabel: labels.states };
+        })(),
       } satisfies ScreenNodeData,
     };
   });
@@ -469,6 +486,7 @@ function ScreenGraphInner({ pages, edges, rootPageId = null, positions = NO_POSI
     root: t('memory.graphRoot'),
     manual: mt('manualEdge', lang),
     loading: mt('loadingTag', lang),
+    states: pick5(SG.states, lang),
   };
   const laid = useMemo(
     () => layout(visiblePages, visibleEdges, rootPageId, labels, positions, lang),

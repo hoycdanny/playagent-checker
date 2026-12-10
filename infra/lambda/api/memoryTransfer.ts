@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
-import { compactStructure, compactStructureWithMap, sanitizeOp, type GraphOp } from '../../../agent/memoryGraph.mjs';
+import { compactStructure, compactStructureWithMap, sanitizeOp, type GraphOp, type GraphState } from '../../../agent/memoryGraph.mjs';
 import { applyEdits, type EditsLike } from '../../../agent/operatorMemory.mjs';
 import {
   EDGE_KINDS,
@@ -73,6 +73,11 @@ interface RawPage {
   selfOps?: Array<{ kind: string; target: string; hitCount: number; missCount: number; op?: GraphOp }>;
   /** 這個畫面是從別的 App 的記憶匯入的(runner 改寫 structure.json 時會保留)。 */
   imported?: ImportOrigin;
+  /** schema 3:場景主鍵、場景上的狀態、併進來的舊 id、借用的截圖。 */
+  scene?: string;
+  states?: GraphState[];
+  mergedIds?: string[];
+  shotId?: string;
 }
 interface RawEdge {
   fromPageId: string;
@@ -122,7 +127,8 @@ export async function listScreenshotPages(s3: S3Client, bucket: string, tenantId
     const r = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ...(token ? { ContinuationToken: token } : {}) }));
     for (const o of r.Contents ?? []) {
       const name = (o.Key ?? '').slice(prefix.length);
-      const m = /^(page_[a-f0-9]{8,32})\.png$/.exec(name);
+      // 場景截圖 page_…;場景上狀態(彈窗 / 中獎…)的截圖 state_…(或舊資料收斂前的 page_…)。
+      const m = /^((?:page|state)_[a-f0-9]{8,32})\.png$/.exec(name);
       if (m) out.push(m[1]!);
     }
     token = r.IsTruncated ? r.NextContinuationToken : undefined;
@@ -215,8 +221,15 @@ export async function buildMemoryExport(
   const view = structure ? viewOf(structure, edits) : null;
   const shotSet = new Set(shotIds);
   const markdown = renderMemoryMarkdown({ appId: app, appName, exportedAt, lang: opts.lang, view, edits, hints, meta, screenshots: shotSet });
-  // 只附「畫面還在」的截圖(被刪除 / 合併掉的畫面截圖對匯入方沒有用)。
-  const keep = shotIds.filter((id) => Boolean(structure?.pages?.[id]));
+  // 只附「畫面還在」的截圖(被刪除 / 合併掉的畫面截圖對匯入方沒有用);場景上的狀態引用的截圖也要帶。
+  const referenced = new Set<string>(Object.keys(structure?.pages ?? {}));
+  for (const p of Object.values(view?.pages ?? {})) {
+    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }> };
+    referenced.add(q.id);
+    if (q.shotId) referenced.add(q.shotId);
+    for (const st of q.states ?? []) if (st.shotId) referenced.add(st.shotId);
+  }
+  const keep = shotIds.filter((id) => referenced.has(id));
   const screenshots = await Promise.all(keep.map(async (pageId) => ({
     pageId,
     path: `screenshots/${pageId}.png`,
@@ -246,7 +259,7 @@ export async function buildMemoryExport(
 
 /** 記憶地圖上看到的樣子:收斂 + 套用人工編修(與 GET /memory 相同)。 */
 function viewOf(raw: RawStructure, edits: MemoryEdits): RawStructure {
-  return applyEdits(compactStructure(raw), edits as EditsLike) as unknown as RawStructure;
+  return applyEdits(compactStructure(raw, edits as EditsLike), edits as EditsLike) as unknown as RawStructure;
 }
 
 // ───────────────────────── memory.md ─────────────────────────
@@ -536,11 +549,19 @@ function parsePage(id: string, v: unknown): RawPage {
     }).filter((s) => /^[a-z]{2,8}$/.test(s.kind))
     : [];
   const module = str(p['module'], 60);
+  const scene = typeof p['scene'] === 'string' && /^[a-z0-9_]{1,40}$/.test(p['scene']) ? p['scene'] : '';
+  const shotId = typeof p['shotId'] === 'string' && SHOT_RE.test(p['shotId']) ? p['shotId'] : '';
+  const mergedIds = Array.isArray(p['mergedIds']) ? (p['mergedIds'] as unknown[]).filter((x): x is string => typeof x === 'string' && PAGE_RE.test(x)).slice(0, 200) : [];
+  const states = Array.isArray(p['states']) ? (p['states'] as unknown[]).slice(0, 40).map((s) => parseState(s, hex)).filter((s): s is NonNullable<typeof s> => !!s) : [];
   return {
     id,
     name,
     aliases,
     ...(module ? { module } : {}),
+    ...(scene ? { scene } : {}),
+    ...(shotId ? { shotId } : {}),
+    ...(mergedIds.length ? { mergedIds } : {}),
+    ...(states.length || scene ? { states } : {}),
     ...(p['transient'] === true ? { transient: true } : {}),
     pHash: hex(p['pHash']),
     ...(pHashes.length ? { pHashes } : {}),
@@ -551,6 +572,35 @@ function parsePage(id: string, v: unknown): RawPage {
     firstSeenAt: iso(p['firstSeenAt']),
     lastSeenAt: iso(p['lastSeenAt']),
     ...(selfOps.length ? { selfOps } : {}),
+  };
+}
+
+const SHOT_RE = /^(?:page|state)_[a-f0-9]{8,32}$/;
+const STATE_KINDS = new Set(['loading', 'popup', 'result', 'tutorial']);
+
+/** 場景上的一個狀態(彈窗 / 中獎結算 / 教學 / 載入);格式不對回 null。 */
+function parseState(v: unknown, hex: (x: unknown) => string) {
+  const s = (v ?? {}) as Record<string, unknown>;
+  const id = typeof s['id'] === 'string' && /^state_[a-f0-9]{8,32}$/.test(s['id']) ? s['id'] : '';
+  const kind = str(s['kind'], 12);
+  const name = str(s['name'], 120);
+  if (!id || !STATE_KINDS.has(kind) || !name) return null;
+  const aliases: Record<string, number> = {};
+  if (s['aliases'] && typeof s['aliases'] === 'object') {
+    for (const [n, c] of Object.entries(s['aliases'] as Record<string, unknown>).slice(0, 30)) { const k = str(n, 120); if (k) aliases[k] = count(c); }
+  }
+  const ops = Array.isArray(s['ops'])
+    ? (s['ops'] as unknown[]).slice(0, 6).map((o0) => {
+      const o = (o0 ?? {}) as Record<string, unknown>;
+      const op = cleanOpOrUndef(o['op']);
+      return { kind: str(o['kind'], 12).toLowerCase(), target: str(o['target'], 40), hitCount: count(o['hitCount']), missCount: count(o['missCount']), ...(op ? { op } : {}) };
+    }).filter((o) => /^[a-z]{2,8}$/.test(o.kind) && o.target)
+    : [];
+  const shotId = typeof s['shotId'] === 'string' && SHOT_RE.test(s['shotId']) ? s['shotId'] : '';
+  return {
+    id, kind, name, key: str(s['key'], 120) || name.toLowerCase(), count: Math.max(1, count(s['count'])), aliases,
+    pHashes: Array.isArray(s['pHashes']) ? (s['pHashes'] as unknown[]).map(hex).filter(Boolean).slice(0, 4) : [],
+    ops, ...(shotId ? { shotId } : {}), firstSeenAt: iso(s['firstSeenAt']), lastSeenAt: iso(s['lastSeenAt']),
   };
 }
 
@@ -950,6 +1000,15 @@ export function planMemoryImport(target: ImportTarget, bundle: ImportBundle, opt
     uploads.push({ from: id, to: f });
     filled.add(f);
   }
+  // 場景上狀態的截圖:檔名就是狀態引用的 shotId,原樣放(不跟場景 id 走)。
+  for (const p of Object.values(merged.pages)) {
+    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }> };
+    for (const sid of [q.shotId, ...(q.states ?? []).map((s) => s.shotId)]) {
+      if (!sid || filled.has(sid) || target.screenshotPages.has(sid) || !opts.screenshotsInBundle.has(sid)) continue;
+      uploads.push({ from: sid, to: sid });
+      filled.add(sid);
+    }
+  }
   if (incoming && opts.screenshotsInBundle.size === 0 && Object.keys(incoming.pages).length) warnings.push('noScreenshots');
 
   return {
@@ -1038,6 +1097,6 @@ export async function writeImport(
 
 /** 截圖上傳位置(瀏覽器以 presigned PUT 直傳)。 */
 export function importScreenshotKey(tenantId: string, app: string, pageId: string): string {
-  if (!PAGE_RE.test(pageId)) throw new MemoryTransferError('pageId 格式不正確');
+  if (!SHOT_RE.test(pageId)) throw new MemoryTransferError('pageId 格式不正確');
   return `${memPrefix(tenantId, app)}/screenshots/${pageId}.png`;
 }

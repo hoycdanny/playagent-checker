@@ -240,7 +240,7 @@ export default function MemoryTransfer({ appId, lang, onImported }: { appId: str
         if (!e || !info?.sha256 || (await sha256Hex(await extract(file, e))) !== info.sha256) throw new Error(t('errHash', { file: name }));
       }
       const shotIds = [...map.keys()]
-        .map((k) => /^screenshots\/(page_[a-f0-9]{8,32})\.png$/.exec(k)?.[1])
+        .map((k) => /^screenshots\/((?:page|state)_[a-f0-9]{8,32})\.png$/.exec(k)?.[1])
         .filter((x): x is string => Boolean(x));
       const hintsDoc = (await json('data/hints.json')) as { hints?: unknown[] } | null;
       const body = {

@@ -3,6 +3,7 @@ import { apiPost } from '../../api/client.ts';
 import type { RLang } from '../report/reportText.ts';
 import { PageInfo, deleteEdgeOp, type EditPage, type HintsApi } from './MemoryEditor.tsx';
 import { OpStage, type StageMarker } from './OpStage.tsx';
+import { SceneStates, type SceneState } from './SceneStates.tsx';
 import {
   EDITABLE_KINDS,
   MIN_HITS,
@@ -40,6 +41,8 @@ export interface StudioPage extends ScriptPage {
   visitCount: number;
   renamed?: boolean;
   autoName?: string;
+  /** 這個場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入)。 */
+  states?: SceneState[];
 }
 
 const T = {
@@ -51,6 +54,7 @@ const T = {
   summary: ['{ops} 個操作 · {ready} 個會直接執行 · 腳本 {steps} 步', '{ops} actions · {ready} replayed directly · script {steps} steps', '{ops} 个操作 · {ready} 个会直接运行 · 脚本 {steps} 步', '{ops} 件の操作 · {ready} 件は直接実行 · スクリプト {steps} ステップ', '동작 {ops}개 · {ready}개는 바로 실행 · 스크립트 {steps}단계'],
   summaryNoPath: ['{ops} 個操作 · {ready} 個會直接執行 · 還沒有完整腳本', '{ops} actions · {ready} replayed directly · no full script yet', '{ops} 个操作 · {ready} 个会直接运行 · 还没有完整脚本', '{ops} 件の操作 · {ready} 件は直接実行 · 完全なスクリプトはまだありません', '동작 {ops}개 · {ready}개는 바로 실행 · 아직 전체 스크립트 없음'],
   tabScript: ['腳本與操作', 'Script & actions', '脚本与操作', 'スクリプトと操作', '스크립트 및 동작'],
+  tabStates: ['彈窗 / 狀態', 'Popups / states', '弹窗 / 状态', 'ポップアップ / 状態', '팝업 / 상태'],
   tabInfo: ['畫面說明', 'Screen details', '画面说明', '画面の説明', '화면 설명'],
   tabCode: ['Appium 程式碼', 'Appium code', 'Appium 代码', 'Appium コード', 'Appium 코드'],
   howTitle: ['這裡的修改會用在哪裡', 'Where these edits are used', '这里的修改会用在哪里', 'ここでの編集の使われ方', '여기서 한 수정이 쓰이는 곳'],
@@ -147,7 +151,7 @@ const omit = <V,>(d: Record<string, V>, key: string): Record<string, V> => {
   return next;
 };
 
-type Tab = 'script' | 'info' | 'code';
+type Tab = 'script' | 'states' | 'info' | 'code';
 
 export function ScreenStudio({
   lang,
@@ -333,7 +337,7 @@ export function ScreenStudio({
       </header>
 
       <div className="studio__tabs" role="tablist" aria-label={page.name}>
-        {(['script', 'info', 'code'] as const).map((k) => (
+        {(['script', 'states', 'info', 'code'] as const).map((k) => (
           <button
             key={k}
             type="button"
@@ -344,14 +348,20 @@ export function ScreenStudio({
             className={`studio__tab${tab === k ? ' is-active' : ''}`}
             onClick={() => setTab(k)}
           >
-            {tx(k === 'script' ? 'tabScript' : k === 'info' ? 'tabInfo' : 'tabCode', lang)}
+            {k === 'states'
+              ? `${tx('tabStates', lang)}${(page.states ?? []).length ? ` (${(page.states ?? []).length})` : ''}`
+              : tx(k === 'script' ? 'tabScript' : k === 'info' ? 'tabInfo' : 'tabCode', lang)}
           </button>
         ))}
         {toast && <span className="studio__toast" role="status">{toast}</span>}
       </div>
       {error && <p className="studio__error" role="alert">{error}</p>}
 
-      {tab === 'code' ? (
+      {tab === 'states' ? (
+        <div id="studio-panel-states" role="tabpanel" aria-labelledby="studio-tab-states">
+          <SceneStates appId={appId} states={page.states ?? []} lang={lang} />
+        </div>
+      ) : tab === 'code' ? (
         <div id="studio-panel-code" role="tabpanel" aria-labelledby="studio-tab-code">
           <CodeView lang={lang} appId={appId} {...(appName ? { appName } : {})} pageId={pageId} pages={pages} edges={edges} opEdits={opEdits} path={path} />
         </div>

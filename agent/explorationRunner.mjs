@@ -71,8 +71,8 @@ import { uitarsEnabled, decideUitars } from './uitarsClient.mjs';
 import { loadAppCredentials, substituteText } from './secretsResolver.mjs';
 import { evidencePromptSection, evidenceFields } from './evidenceProtocol.mjs';
 import { languageDirective, runnerText } from './localeText.mjs';
-import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure, identifyPage, forgetHash } from './memoryGraph.mjs';
-import { REFLEX_MAX_CHAIN, chooseReflex, chooseSpinOp, cmdFromOp, coolSpinOp, createReflexState, isPaidSpinTarget, opFromCmd, parseSpinCount, rtpSummary, spinCooledDown } from './reflex.mjs';
+import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure, identifyPage, forgetHash, resolveEditIds, resolveHintIds } from './memoryGraph.mjs';
+import { REFLEX_MAX_CHAIN, chooseReflex, chooseStateReflex, chooseSpinOp, cmdFromOp, coolSpinOp, createReflexState, isPaidSpinTarget, opFromCmd, parseSpinCount, rtpSummary, spinCooledDown } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { PerfMonitor } from './perfMonitor.mjs';
 import { conditionRecord, parseNetworkCondition } from './networkConditions.mjs';
@@ -1182,7 +1182,10 @@ async function main() {
   const takeoverScript = [];
   // 載入時先收斂舊格式的雜亂資料(重複節點/自環/wait 邊),之後以新規則增量更新;
   // 使用者在記憶地圖刪掉的畫面/路徑先移除(只套刪除,改名留在讀取端)。
-  const struct = applyEdits(compactStructure(await loadStructure()), appMemory.edits, { renames: false, addedEdges: false });
+  const struct = applyEdits(compactStructure(await loadStructure(), appMemory.edits), appMemory.edits, { renames: false, addedEdges: false });
+  // 記憶地圖收斂成「場景 + 狀態」後,路線 / 操作修正 / 教學裡的舊畫面 id 改指到現在的場景。
+  appMemory.edits = resolveEditIds(appMemory.edits, struct);
+  appMemory.hints = resolveHintIds(appMemory.hints, struct);
   // 路線裡的畫面名:優先用測試人員改的名字(路線是他們畫的);畫面已不存在回空字串。
   const routePageName = (id) => appMemory.edits?.renames?.[id] ?? struct.pages?.[id]?.name ?? '';
   // 【記憶腳本 / 反射層】認得的畫面直接照記憶操作,不問 AI(見 reflex.mjs)。PA_REFLEX=0 關閉。
@@ -1227,6 +1230,7 @@ async function main() {
   let reflexPending = null; // 上一步反射操作的預期結果 { key, from, to, cross, waits }
   let reflexNotes = []; // 這串反射做了什麼(AI 下一次看畫面時告訴它)
   let navOp = null; // 上一步實際執行的操作細節(0~1 座標),寫進記憶地圖供下次重播
+  let prevStateId = null; // 上一步畫面若是場景上的狀態(彈窗 / 中獎 / 教學),它的 id:那一步的操作記成「怎麼處理這個狀態」
   // 【SPIN 迴圈】RTP 任務且畫面有可信的 SPIN 操作 → runner 自己按 SPIN、等盤面停、只讀數字。
   const rtpLoop = {
     target: isRtpTask(TASK) ? parseSpinCount(TASK) : 0,
@@ -1808,7 +1812,7 @@ async function main() {
       : deviceCmd?.action === 'type' ? (act.secret ? null : { ...deviceCmd, text: act.text }) : deviceCmd;
     if (ok && shot && MAGICK && memCmd) {
       const ph = pHashHex(shot);
-      const { pageId } = upsertPage(struct, { name: screenName, pHash: ph ?? '' });
+      const { pageId } = upsertPage(struct, { name: screenName, pHash: ph ?? '', hostPageId: prevPageId });
       if (pageId) {
         recordSelfOp(struct, pageId, {
           action: memCmd.action,
@@ -2109,7 +2113,9 @@ async function main() {
     // 而且是以「照做,不要重複撞牆」的高優先語氣貼 —— 客戶回報的「記憶指正被套用到錯誤的地方」
     // 就是這個。認不出畫面時只有兩種安全選擇:畫面確實沒變(pHash 判定)就沿用上一步的畫面名,
     // 否則這一回合不注入任何畫面限定的記憶(system prompt 裡的完整清單照舊存在,不會遺失教學)。
-    const hereName = herePage && !herePage.transient ? (struct.pages?.[herePage.pageId]?.name ?? '') : '';
+    // 認到的是場景上的狀態(彈窗 / 中獎 / 教學):教學提醒用那個狀態的名字,但所在場景照舊(pageId)。
+    const hereState = herePage?.overlay ? (struct.pages?.[herePage.pageId]?.states ?? []).find((s) => s.id === herePage.stateId) : null;
+    const hereName = herePage && !herePage.transient ? (hereState?.name ?? struct.pages?.[herePage.pageId]?.name ?? '') : '';
     const hintCtx = herePage && !herePage.transient
       ? { screen: hereName, pageId: herePage.pageId }
       : (i > 0 && !screenChanged ? { screen: prevScreen, pageId: prevPageId } : {});
@@ -2134,7 +2140,8 @@ async function main() {
       // 1) 確認上一步反射的結果:到了預期畫面才繼續;載入中就等;沒反應記失敗並交回 AI。
       if (!confirming && reflexPending) {
         const p = reflexPending;
-        if (here?.pageId === p.to) {
+        // 處理彈窗(狀態)的反射:回到同一個場景、而且那個彈窗不在了才算成功。
+        if (here?.pageId === p.to && (!p.fromState || here.stateId !== p.fromState)) {
           reflexPending = null;
           reflexState.recent = [...reflexState.recent, p.to].slice(-6);
         } else if (here?.transient && p.waits < 6) {
@@ -2159,7 +2166,8 @@ async function main() {
         }
       }
       // 2) SPIN 迴圈:RTP 任務、還沒轉完、目前在有可信 SPIN 操作的畫面。
-      if (!reflexCmd && !reflexPending && rtpLoop.target > 0 && !rtpLoop.done && !rtpLoop.handBack && here && !here.transient) {
+      // 彈窗 / 中獎動畫上不按 SPIN(那是場景的操作),交給 AI 先處理掉。
+      if (!reflexCmd && !reflexPending && rtpLoop.target > 0 && !rtpLoop.done && !rtpLoop.handBack && here && !here.transient && !here.overlay) {
         const spin = chooseSpinOp({ struct, edits: appMemory.edits, pageId: here.pageId, version: appVersion, state: reflexState, step: i });
         const c = spin ? cmdFromOp(spin.op, cw, ch) : null;
         if (c) {
@@ -2169,7 +2177,7 @@ async function main() {
         }
       }
       // 3) 導航:這個畫面有可信、通往目標的出路 → 直接走。
-      if (!confirming && !reflexCmd && !reflexPending && here && !here.transient && reflexState.chain < REFLEX_MAX_CHAIN) {
+      if (!confirming && !reflexCmd && !reflexPending && here && !here.transient && !here.overlay && reflexState.chain < REFLEX_MAX_CHAIN) {
         const focus = scriptTracker ? (scriptTracker.items()[scriptTracker.current - 1] ?? '') : '';
         const d = chooseReflex({ struct, edits: appMemory.edits, pageId: here.pageId, task: TASK, focus, version: appVersion, state: reflexState });
         const c = d ? cmdFromOp(d.op, cw, ch) : null;
@@ -2199,6 +2207,21 @@ async function main() {
           reflexState.chain++;
           reflexNotes.push(`在「${nameOf(here.pageId)}」${c.action}「${d.target}」`);
           }
+        }
+      }
+      // 4) 場景上的狀態(彈窗 / 中獎結算 / 教學):照這個狀態學到的處理方式關掉,再回到原本的流程。
+      if (!confirming && !reflexCmd && !reflexPending && here?.overlay && !here.transient && reflexState.chain < REFLEX_MAX_CHAIN) {
+        const d = chooseStateReflex({ struct, pageId: here.pageId, stateId: here.stateId, state: reflexState });
+        const c = d ? cmdFromOp(d.op, cw, ch) : null;
+        if (d && c) {
+          const stName = (struct.pages?.[here.pageId]?.states ?? []).find((x) => x.id === here.stateId)?.name ?? '';
+          const trustTxt = `成功 ${d.hits} / 失敗 ${d.misses}`;
+          reflexCmd = { ...c, target: d.target, screen: stName || nameOf(here.pageId),
+            reflex: { kind: 'nav', key: d.key, from: here.pageId, to: d.toPageId, reason: d.reason, trust: d.trust, state: here.stateId },
+            thinking: runnerText(LOCALE, 'memNav', { name: stName || nameOf(here.pageId), action: c.action, target: d.target, to: nameOf(d.toPageId) || '?', how: '關彈窗', trust: trustTxt }) };
+          reflexPending = { key: d.key, from: here.pageId, to: d.toPageId, cross: false, waits: 0, fromState: here.stateId };
+          reflexState.chain++;
+          reflexNotes.push(`在「${stName || nameOf(here.pageId)}」${c.action}「${d.target}」`);
         }
       }
     }
@@ -2936,7 +2959,8 @@ async function main() {
 
     // 增量記憶地圖:建/更新當前畫面節點 + 從上一畫面的轉移邊,即時寫回供前端重繪。
     // 畫面身分用「視覺指紋 + 正規化名稱 + 模組」判斷(見 memoryGraph.mjs),AI 換說法不會長出重複節點。
-    const { pageId: pid, isNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module });
+    // 彈窗 / 中獎 / 教學 / 載入記在目前所在的場景(prevPageId)底下,不長新節點(見 memoryGraph.mjs)。
+    const { pageId: pid, isNew, stateId, stateIsNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module, hostPageId: prevPageId });
     // 【辨識自我修正】這一幀有兩個獨立判斷:herePage 是「只靠指紋認」的結果(迴圈前段,用來決定
     // 記憶腳本與記憶提醒),pid 是「AI 看了畫面說它是什麼」之後歸到的節點。兩者指向不同節點,
     // 就代表 herePage 裡有一個樣本長得像這一幀、但其實是別的畫面 —— 把那個樣本拿掉,不然每次
@@ -2949,6 +2973,7 @@ async function main() {
       if (dropped) console.log(`[記憶地圖] 第 ${i} 步:指紋把這個畫面認成「${wrongName}」,AI 看到的是「${screenName}」—— 已移除「${wrongName}」裡誤判的 ${dropped} 個指紋樣本`);
     }
     if (isNew) s3putBg(`${MEM_PREFIX}/screenshots/${pid}.png`, Buffer.from(shot, 'base64'), 'image/png');
+    if (stateIsNew) s3putBg(`${MEM_PREFIX}/screenshots/${stateId}.png`, Buffer.from(shot, 'base64'), 'image/png');
     // 記憶命中(必須在 recordTransition 之前:那之後本步的轉場已算進次數,分不出是不是舊記憶)。
     const memHit = memTrace.onStep({
       pageId: pid, screenName, prevPageId, navAction, prevTarget, screenChanged,
@@ -2961,9 +2986,9 @@ async function main() {
       // 畫面真的換了才建邊(觸發 = 上一步實際執行的動作 + 目標元件);同畫面且無變化 = 該操作失效一次。
       // navOp = 上一步實際執行的操作細節(相對座標),一起記下來,下次就能照記憶重播。
       if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp });
-      else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget });
+      else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId });
       // 同一畫面、畫面有變(例如按 SPIN 轉輪):記成這個畫面上的操作(SPIN 迴圈靠它)。
-      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp });
+      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId });
     }
     // 記憶地圖:只有真的變了才上傳(原本每步整份重傳 48KB,21 步共約 1MB 全是白做的)。
     struct.lastUpdatedAt = new Date().toISOString();
@@ -3604,7 +3629,7 @@ async function main() {
     prevAction = cmd.action; // 給 prompt 用:上一步實際執行的動作
     if (cmd.screen) prevScreen = screenName;
     if (pid) {
-      prevPageId = pid; navAction = cmd.action;
+      prevPageId = pid; prevStateId = stateId ?? null; navAction = cmd.action;
       // runner 覆寫了動作時,AI 的 target 不代表實際操作的元件。
       prevTarget = cmd.override ? '' : (typeof cmd.target === 'string' ? cmd.target : '');
       // 可重播的操作細節(runner 自己的脫困 / 改寫不算;記憶腳本自己的操作照樣記,累積成功次數)。

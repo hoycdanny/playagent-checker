@@ -6,6 +6,8 @@
  * - 記憶:`memory/<app>/hints.json` = 使用者教過 AI 的經驗;`edits.json` = 記憶地圖手動編修。
  */
 
+import { resolveEditIds } from './memoryGraph.mjs';
+
 /** 路徑識別鍵(from>to>kind>target)。 */
 export function edgeKey(e) {
   return `${e.fromPageId}>${e.toPageId}>${e.trigger?.kind ?? ''}>${String(e.trigger?.target ?? '').trim()}`;
@@ -54,6 +56,12 @@ function applyMerges(struct, merges) {
       }
       t.selfOps = list.sort((a, b) => (b.hitCount ?? 0) - (a.hitCount ?? 0)).slice(0, 12);
     }
+    // 場景上的狀態(彈窗等)一併帶過去;同一種狀態可能兩邊都有,顯示時依名稱去重即可。
+    if (Array.isArray(s.states) && s.states.length) {
+      const have = new Set((t.states ?? []).map((x) => `${x.kind}|${x.key}`));
+      t.states = [...(t.states ?? []), ...s.states.filter((x) => !have.has(`${x.kind}|${x.key}`))];
+    }
+    t.mergedIds = [...new Set([...(t.mergedIds ?? []), from, ...(s.mergedIds ?? [])])];
     if (s.firstSeenAt && (!t.firstSeenAt || s.firstSeenAt < t.firstSeenAt)) t.firstSeenAt = s.firstSeenAt;
     if (s.lastSeenAt && (!t.lastSeenAt || s.lastSeenAt > t.lastSeenAt)) t.lastSeenAt = s.lastSeenAt;
     delete struct.pages[from];
@@ -85,10 +93,12 @@ function applyMerges(struct, merges) {
  * 改名只套在讀取端(API 顯示/摘要);runner 載入時傳 { renames: false } 只套刪除,
  * 避免把自訂名寫回 structure.json(之後取消改名才不會殘留)。
  */
-export function applyEdits(struct, edits, opts = {}) {
+export function applyEdits(struct, editsIn, opts = {}) {
   const withRenames = opts.renames !== false;
   const withAdded = opts.addedEdges !== false;
-  if (!struct || !edits) return struct;
+  if (!struct || !editsIn) return struct;
+  // 記憶地圖收斂成場景後,edits.json 裡還指著舊畫面 id 的編修要先改指到現在的場景。
+  const edits = resolveEditIds(editsIn, struct);
   applyMerges(struct, edits.merges);
   const delPages = new Set(edits.deletedPages ?? []);
   const delEdges = new Set(edits.deletedEdges ?? []);

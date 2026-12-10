@@ -54,6 +54,12 @@ export declare function chooseReflex(c: {
   version?: string;
   state: ReflexState;
 }): ReflexDecision | null;
+export declare function chooseStateReflex(c: {
+  struct: GraphStructure;
+  pageId: string;
+  stateId: string | undefined;
+  state: ReflexState;
+}): (ReflexDecision & { fromState: string }) | null;
 export declare function pageSelfOps(
   page: { selfOps?: Array<{ kind: string; target: string; hitCount: number; missCount: number; op?: unknown }> } | null | undefined,
   pageId: string,

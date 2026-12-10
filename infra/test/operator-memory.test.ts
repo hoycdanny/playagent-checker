@@ -37,7 +37,7 @@ import {
   sameScreen,
   screenHintsFor,
 } from '../../agent/operatorMemory.mjs';
-import { compactStructure, emptyStructure, recordTransition, summarizeForAgent, upsertPage } from '../../agent/memoryGraph.mjs';
+import { compactStructure, emptyStructure, identifyPage, recordSelfOp, resolveEditIds, summarizeForAgent, upsertPage } from '../../agent/memoryGraph.mjs';
 const runnerMod = { createOperatorChannel, loadAppMemory };
 
 /** 最小 S3 假物件:Put(If-Match / If-None-Match + ETag)、Get、List。 */
@@ -473,7 +473,7 @@ describe('operatorMemory pure helpers', () => {
   });
 });
 
-describe('memoryGraph: loading screens are separate nodes', () => {
+describe('memoryGraph: loading screens are states of the scene they appear on (schema 3)', () => {
   // 1024-bit pHash(256 hex);兩張圖差很多 = 每個字元都不同。
   const hashA = 'a'.repeat(256);
   const hashB = '5'.repeat(256);
@@ -482,29 +482,119 @@ describe('memoryGraph: loading screens are separate nodes', () => {
   test('different loading screens stay apart; same one (visually) merges; names keep what is loading', () => {
     const s = emptyStructure('app');
     const lobby = upsertPage(s, { name: '大廳', pHash: '0'.repeat(256) }).pageId!;
-    const ad = upsertPage(s, { name: 'Ocean King 2 廣告載入', pHash: hashA }).pageId!;
-    const ad2 = upsertPage(s, { name: '載入中', pHash: hashA2 }).pageId!; // 泛稱,但畫面相同 → 同一個
-    const mission = upsertPage(s, { name: "載入中(Newbie's Mission) LOADING 100% (3/3)", pHash: hashB }).pageId!;
-    const generic = upsertPage(s, { name: '載入中', pHash: 'f'.repeat(256) }).pageId!; // 泛稱 + 畫面不同 → 不合併
-    expect(ad2).toBe(ad);
-    expect(new Set([ad, mission, generic]).size).toBe(3);
-    expect(s.pages[ad]!).toMatchObject({ transient: true, name: 'Ocean King 2 廣告載入' });
-    expect(s.pages[mission]!.name).toBe("載入中(Newbie's Mission)");
+    const ad = upsertPage(s, { name: 'Ocean King 2 廣告載入', pHash: hashA, hostPageId: lobby });
+    const ad2 = upsertPage(s, { name: '載入中', pHash: hashA2, hostPageId: lobby }); // 泛稱,但畫面相同 → 同一個
+    const mission = upsertPage(s, { name: "載入中(Newbie's Mission) LOADING 100% (3/3)", pHash: hashB, hostPageId: lobby });
+    // 不長新節點:都記在大廳底下。
+    expect([ad.pageId, ad2.pageId, mission.pageId]).toEqual([lobby, lobby, lobby]);
+    expect(Object.keys(s.pages)).toEqual([lobby]);
+    expect(ad2.stateId).toBe(ad.stateId);
+    expect(mission.stateId).not.toBe(ad.stateId);
+    const states = s.pages[lobby]!.states!;
+    expect(states.find((x) => x.id === ad.stateId)).toMatchObject({ kind: 'loading', name: 'Ocean King 2 廣告載入', count: 2 });
+    expect(states.find((x) => x.id === mission.stateId)!.name).toBe("載入中(Newbie's Mission)");
     expect(s.rootPageId).toBe(lobby);
-
-    // 收斂(讀取時套用)不會再把它們併回一個「載入中」。
-    recordTransition(s, lobby, ad, { action: 'tap', target: 'Ocean King 2' });
-    recordTransition(s, ad, lobby, { action: 'wait' });
+    // 收斂(讀取時套用)是冪等的。
     const c = compactStructure(s);
-    expect(Object.values(c.pages).filter((p) => p.transient)).toHaveLength(3);
-    expect(c.edges).toHaveLength(2);
+    expect(Object.keys(c.pages)).toEqual([lobby]);
+    expect(c.pages[lobby]!.states).toHaveLength(2);
   });
 
-  test('a loading screen never merges with a normal screen that looks the same', () => {
+  test('a loading screen never becomes (or merges into) a scene, even when it looks the same', () => {
     const s = emptyStructure('app');
-    const a = upsertPage(s, { name: '大廳', pHash: hashA }).pageId;
-    const b = upsertPage(s, { name: '大廳載入中', pHash: hashA }).pageId;
-    expect(a).not.toBe(b);
-    expect(s.pages[b!]!.transient).toBe(true);
+    const a = upsertPage(s, { name: '大廳', pHash: hashA }).pageId!;
+    const b = upsertPage(s, { name: '大廳載入中', pHash: hashA, hostPageId: a });
+    expect(b.pageId).toBe(a);
+    expect(b.stateKind).toBe('loading');
+    expect(s.pages[a]!.visitCount).toBe(1);
+  });
+
+  test('before any scene, loading / popups go under a "啟動" scene', () => {
+    const s = emptyStructure('app');
+    const r = upsertPage(s, { name: '載入中', pHash: hashA });
+    expect(s.pages[r.pageId!]).toMatchObject({ scene: 'launch', name: '啟動' });
+    const lobby = upsertPage(s, { name: '大廳', pHash: hashB, module: 'lobby' }).pageId!;
+    expect(lobby).not.toBe(r.pageId);
+  });
+});
+
+describe('memoryGraph: game scenes (schema 3)', () => {
+  const h = (c: string) => c.repeat(256);
+
+  test('same module = same scene even when the screen and the AI wording differ', () => {
+    const s = emptyStructure('app');
+    const a = upsertPage(s, { name: '轉軸畫面', pHash: h('1'), module: 'reels' }).pageId!;
+    const b = upsertPage(s, { name: '主轉軸畫面-Extra Bet', pHash: h('e'), module: 'reels' }).pageId!;
+    const c = upsertPage(s, { name: 'AutoSpin 進行中', pHash: h('7'), module: 'autospin' }).pageId!;
+    expect(new Set([a, b, c]).size).toBe(1);
+    expect(s.pages[a]!.visitCount).toBe(3);
+    expect(s.pages[a]!.pHashes!.length).toBe(3);
+  });
+
+  test('popups / wins / tutorials are states of the current scene; their handling op is learned', () => {
+    const s = emptyStructure('app');
+    const reels = upsertPage(s, { name: '轉軸畫面', pHash: h('1'), module: 'reels' }).pageId!;
+    const win = upsertPage(s, { name: 'BIG WIN 派彩', pHash: h('9'), module: 'reels', hostPageId: reels });
+    const pop = upsertPage(s, { name: '每日任務彈窗', pHash: h('3'), module: 'popup', hostPageId: reels });
+    expect([win.pageId, pop.pageId]).toEqual([reels, reels]);
+    expect(win.stateKind).toBe('result');
+    expect(pop.stateKind).toBe('popup');
+    recordSelfOp(s, reels, { action: 'tap', target: 'X 關閉', stateId: pop.stateId!, op: { a: 'tap', x: 0.9, y: 0.1 } });
+    const st = s.pages[reels]!.states!.find((x) => x.id === pop.stateId)!;
+    expect(st.ops[0]).toMatchObject({ kind: 'tap', target: 'X 關閉', hitCount: 1 });
+    // 場景自己的操作(SPIN 等)不被彈窗的操作污染。
+    expect(s.pages[reels]!.selfOps ?? []).toHaveLength(0);
+    // 指紋認到彈窗 → 回所在場景 + overlay(呼叫端不會在彈窗上照場景的記憶操作)。
+    expect(identifyPage(s, h('3'))).toMatchObject({ pageId: reels, overlay: true, stateId: pop.stateId });
+    expect(summarizeForAgent(s)).toContain('每日任務彈窗(tap X 關閉 可處理)');
+  });
+
+  test('a popup named after a scene goes to that scene ("大廳-每日登入彈窗" → 大廳)', () => {
+    const s = emptyStructure('app');
+    const lobby = upsertPage(s, { name: '大廳', pHash: h('1'), module: 'lobby' }).pageId!;
+    const login = upsertPage(s, { name: '登入', pHash: h('2'), module: 'login' }).pageId!;
+    const r = upsertPage(s, { name: '大廳-每日登入彈窗', pHash: h('3'), module: 'popup', hostPageId: login });
+    expect(r.pageId).toBe(lobby);
+  });
+
+  test('old maps: popup / loading nodes become states, edits keep working', () => {
+    const page = (id: string, name: string, module: string | undefined, visits: number, hash: string) => ({
+      id, name, ...(module ? { module } : {}), pHash: hash, pHashes: [hash], aliases: { [name]: visits }, screenshotRef: '', knownControlLabels: [], visitCount: visits, hitCount: 0, firstSeenAt: '', lastSeenAt: '',
+    });
+    const raw = {
+      schemaVersion: 2, appName: 'x', rootPageId: 'page_00000001', lastUpdatedAt: null,
+      pages: {
+        page_00000001: page('page_00000001', '大廳', 'lobby', 10, h('1')),
+        page_00000002: page('page_00000002', '遊戲大廳', 'lobby', 3, h('2')),
+        page_00000003: page('page_00000003', '活動彈窗', 'popup', 5, h('3')),
+        page_00000004: page('page_00000004', '轉軸畫面', 'reels', 8, h('4')),
+      },
+      edges: [
+        { fromPageId: 'page_00000001', toPageId: 'page_00000003', trigger: { kind: 'auto', label: 'auto' }, hitCount: 5, missCount: 0 },
+        { fromPageId: 'page_00000003', toPageId: 'page_00000001', trigger: { kind: 'tap', label: 'tap X', target: 'X' }, hitCount: 4, missCount: 0 },
+        { fromPageId: 'page_00000002', toPageId: 'page_00000004', trigger: { kind: 'tap', label: 'tap PLAY', target: 'PLAY' }, hitCount: 2, missCount: 0 },
+      ],
+    };
+    const c = compactStructure(raw);
+    expect(Object.keys(c.pages).sort()).toEqual(['page_00000001', 'page_00000004']);
+    const lobby = c.pages.page_00000001!;
+    expect(lobby.mergedIds).toContain('page_00000002');
+    expect(lobby.states![0]).toMatchObject({ kind: 'popup', name: '活動彈窗', shotId: 'page_00000003', fromIds: ['page_00000003'] });
+    expect(lobby.states![0]!.ops[0]).toMatchObject({ kind: 'tap', target: 'X', hitCount: 4 });
+    expect(c.edges).toEqual([expect.objectContaining({ fromPageId: 'page_00000001', toPageId: 'page_00000004' })]);
+    // 測試人員在舊節點上的編修:路線跟到場景;刪除 / 改名不套到整個場景上。
+    const edits = {
+      routes: [{ id: 'r1', name: '主線', enabled: true, steps: [{ id: 's1', pageId: 'page_00000002', action: '' }, { id: 's2', pageId: 'page_00000003', action: '關掉' }], branches: [] }],
+      deletedPages: ['page_00000003'],
+      renames: { page_00000002: '大廳(舊)' },
+    };
+    const r = resolveEditIds(edits, c);
+    expect(r.routes[0]!.steps.map((x) => x.pageId)).toEqual(['page_00000001', 'page_00000001']);
+    expect(r.deletedPages).toEqual([]);
+    expect(r.renames).toEqual({ page_00000001: '大廳(舊)' });
+    // 刪掉的舊節點在收斂前就拿掉,不會因為併進場景而刪到整個場景。
+    const c2 = compactStructure(raw, { deletedPages: ['page_00000002'] });
+    expect(Object.keys(c2.pages).sort()).toEqual(['page_00000001', 'page_00000004']);
+    expect(compactStructure(c)).toEqual(c);
   });
 });

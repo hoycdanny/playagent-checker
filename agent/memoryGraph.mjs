@@ -18,7 +18,19 @@
  *  6. summarizeForAgent() 把圖轉成精簡文字注入 agent(已知畫面與可靠路徑),正確引導測試引擎。
  */
 
-export const GRAPH_SCHEMA_VERSION = 2;
+/**
+ * 3 = 「場景 + 狀態」兩層(2026-12)。
+ *
+ * 遊戲每次玩畫面都不一樣(中獎特效、活動彈窗、金額、角色位置),以畫面長相/AI 命名當節點,
+ * 一款拉霸遊戲就長出 171 個節點(實測 app-mva95wxf-camd57):46 個彈窗、32 個載入、29 個 Bonus 階段。
+ * 改成以遊戲的角度記:
+ *  - 節點 = 場景(玩家「在哪裡」:登入、大廳、機台選擇、轉軸、Bonus、商店…),以 AI 標的模組為主鍵;
+ *    沒有模組時才退回名稱 + 指紋比對(非遊戲網站、舊資料)。
+ *  - 彈窗、中獎/結算動畫、教學、載入 = 場景上的「狀態」(page.states),記在當時所在的場景底下,
+ *    不再各自長成節點;狀態也記「怎麼關掉」(state.ops)。
+ *  - 場景之間的轉場才是邊。
+ */
+export const GRAPH_SCHEMA_VERSION = 3;
 
 /** 視覺「幾乎相同」門檻(1024-bit pHash 漢明距離;同畫面通常 < 40)。 */
 const STRONG_MATCH = 48;
@@ -193,6 +205,188 @@ function refreshName(page) {
   if (top) page.name = displayName(top[0]) || top[0];
 }
 
+// ───────────── 場景 / 狀態(schema 3) ─────────────
+
+/** 場景的指紋樣本上限(同一場景每次長得不同,需要多一點樣本)。 */
+const MAX_SCENE_HASHES = 12;
+/** 每個狀態保留的指紋樣本數。 */
+const MAX_STATE_HASHES = 4;
+/** 每個場景最多記幾種狀態(依出現次數保留)。 */
+const MAX_STATES = 40;
+/** 每個狀態最多記幾種「怎麼關掉 / 怎麼處理」的操作。 */
+const MAX_STATE_OPS = 6;
+/** AI 標成這些模組的畫面是「疊在場景上的狀態」,不是場景。 */
+const OVERLAY_MODULES = new Set(['popup', 'result', 'payout', 'tutorial', 'dialog', 'toast', 'ad', 'ads', 'notice', 'loading', 'reward']);
+/** 同一個場景的不同模式(自動旋轉仍是轉軸場景)。 */
+const SCENE_ALIAS = { autospin: 'reels', auto_spin: 'reels', spin: 'reels' };
+const TUTORIAL_RE = /教學|教学|新手引導|新手引导|tutorial/i;
+const RESULT_RE = /中獎|中奖|派彩|大獎|大奖|big\s*win|mega\s*win|super\s*win|epic\s*win|max\s*win|jackpot\s*winners?|level\s*up|升級|升级|結算|结算|獲勝|获胜|勝利|胜利|victory|defeat/i;
+const POPUP_RE = /彈窗|弹窗|視窗|对话框|對話框|提示|公告|popup|pop-up|dialog|modal|toast/i;
+/** 還沒有任何場景時(剛開遊戲)出現的載入 / 彈窗,記在這個場景底下。 */
+export const LAUNCH_SCENE_NAME = '啟動';
+
+/** 這一幀是不是疊在場景上的狀態;是 → 'loading' | 'tutorial' | 'result' | 'popup',否 → null。 */
+export function overlayKind(name, module) {
+  const n = String(name ?? '');
+  const m = String(module ?? '').trim().toLowerCase();
+  if (isTransientName(n) || m === 'loading') return 'loading';
+  if (m === 'tutorial' || TUTORIAL_RE.test(n)) return 'tutorial';
+  if (m === 'result' || m === 'payout' || RESULT_RE.test(n)) return 'result';
+  if (OVERLAY_MODULES.has(m) || POPUP_RE.test(n)) return 'popup';
+  return null;
+}
+
+/** 場景主鍵(AI 標的模組);沒有模組或模組是狀態類 → null(改用名稱比對)。 */
+export function sceneKeyOf(module) {
+  const m = String(module ?? '').trim().toLowerCase();
+  if (!m || OVERLAY_MODULES.has(m) || !/^[a-z0-9_]{1,40}$/.test(m)) return null;
+  return SCENE_ALIAS[m] ?? m;
+}
+
+function addHash(list, h, max) {
+  if (!h) return list;
+  if (list.some((x) => hamming(x, h) <= 16)) return list;
+  return [...list, h].slice(-max);
+}
+
+/** 場景(沒有就建):回 { id, isNew }。 */
+function ensureLaunchScene(struct, now) {
+  const hit = Object.values(struct.pages).find((p) => p.scene === 'launch');
+  if (hit) return { id: hit.id, isNew: false };
+  const id = stableId('scene|launch');
+  struct.pages[id] = newScenePage(id, { name: LAUNCH_SCENE_NAME, scene: 'launch', module: 'launch', now });
+  struct.pages[id].visitCount = 0;
+  return { id, isNew: true };
+}
+
+function newScenePage(id, { name, scene, module, pHash, now }) {
+  return {
+    id,
+    name: String(name ?? '').trim() || '未命名畫面',
+    canonical: canonicalName(name),
+    ...(scene ? { scene } : {}),
+    ...(module ? { module } : {}),
+    pHash: pHash ?? '',
+    pHashes: pHash ? [pHash] : [],
+    aliases: {},
+    states: [],
+    screenshotRef: `screenshots/${id}.png`,
+    knownControlLabels: [],
+    visitCount: 1,
+    hitCount: 1,
+    firstSeenAt: now,
+    lastSeenAt: now,
+  };
+}
+
+function stateDisplayName(state) {
+  const ranked = Object.entries(state.aliases ?? {}).sort((a, b) => b[1] - a[1]);
+  if (state.kind === 'loading') {
+    const specific = ranked.find(([n]) => !isGenericTransient(canonicalName(n)));
+    return transientDisplayName((specific ?? ranked[0])?.[0] ?? TRANSIENT_NAME);
+  }
+  const top = ranked[0]?.[0] ?? state.name ?? '';
+  return displayName(top) || top;
+}
+
+function stateKeyOf(name, kind) {
+  const canon = canonicalName(name);
+  // 只寫「載入中」的泛稱:同一個場景底下的泛稱載入都是同一個狀態。
+  if (kind === 'loading' && isGenericTransient(canon)) return 'loading';
+  return canon;
+}
+
+/**
+ * 在場景上記一次狀態(沒有就新增)。回 { state, isNew }。
+ * frame: { name, kind, pHash?, at?, count?, aliases?, pHashes?, shotId?, fromIds?, ops? }(後面幾個是收斂舊資料用)
+ */
+function upsertState(page, frame) {
+  const now = frame.at ?? new Date().toISOString();
+  const key = stateKeyOf(frame.name, frame.kind);
+  const hashes = frame.pHashes ?? (frame.pHash ? [frame.pHash] : []);
+  page.states = Array.isArray(page.states) ? page.states : [];
+  let s = page.states.find((x) => x.key === key || (x.kind === frame.kind && namesEquivalent(x.key, key)));
+  if (!s && hashes.length) {
+    s = page.states.find((x) => x.kind === frame.kind && (x.pHashes ?? []).some((h) => hashes.some((y) => hamming(h, y) <= STRONG_MATCH)));
+  }
+  let isNew = false;
+  if (!s) {
+    isNew = true;
+    s = { id: stableId(`${page.id}|state|${key}|${frame.kind}`).replace('page_', 'state_'), key, kind: frame.kind, name: '', count: 0, aliases: {}, pHashes: [], ops: [], firstSeenAt: now, lastSeenAt: now };
+    page.states.push(s);
+  }
+  s.count = (s.count ?? 0) + (frame.count ?? 1);
+  if (now > (s.lastSeenAt ?? '')) s.lastSeenAt = now;
+  if (now < (s.firstSeenAt ?? now)) s.firstSeenAt = now;
+  const aliases = frame.aliases ?? { [String(frame.name ?? '').trim()]: frame.count ?? 1 };
+  for (const [n, c] of Object.entries(aliases)) if (n && !isPlaceholderName(n)) s.aliases[n] = (s.aliases[n] ?? 0) + (Number(c) || 1);
+  for (const h of hashes) s.pHashes = addHash(s.pHashes, h, MAX_STATE_HASHES);
+  if (frame.shotId && !s.shotId) s.shotId = frame.shotId;
+  if (frame.fromIds?.length) s.fromIds = [...new Set([...(s.fromIds ?? []), ...frame.fromIds])].slice(-20);
+  for (const o of frame.ops ?? []) addStateOp(s, o);
+  s.name = stateDisplayName(s);
+  // 依次數保留;剛加的這個不會被擠掉(它就是現在看到的畫面)。
+  if (page.states.length > MAX_STATES) {
+    const keep = [...page.states].sort((a, b) => b.count - a.count).slice(0, MAX_STATES);
+    if (!keep.includes(s)) keep[keep.length - 1] = s;
+    page.states = keep;
+  }
+  return { state: s, isNew };
+}
+
+function addStateOp(s, o) {
+  if (!o || !REPLAYABLE.has(o.kind)) return;
+  const tgt = normTarget(o.target);
+  if (!tgt) return;
+  s.ops = Array.isArray(s.ops) ? s.ops : [];
+  let x = s.ops.find((y) => y.kind === o.kind && sameTarget(y.target, tgt));
+  if (!x) { x = { kind: o.kind, target: tgt, hitCount: 0, missCount: 0 }; s.ops.push(x); }
+  x.hitCount += o.hitCount ?? 1;
+  x.missCount += o.missCount ?? 0;
+  const clean = sanitizeOp(o.op);
+  if (clean && clean.a === o.kind && (!x.op || String(clean.at ?? '') >= String(x.op.at ?? ''))) x.op = clean;
+  s.ops = s.ops.sort((a, b) => b.hitCount - a.hitCount).slice(0, MAX_STATE_OPS);
+}
+
+function mergeStates(target, list) {
+  for (const s of Array.isArray(list) ? list : []) {
+    if (!s || !s.kind) continue;
+    upsertState(target, {
+      name: Object.keys(s.aliases ?? {})[0] ?? s.name, kind: s.kind, at: s.lastSeenAt, count: s.count ?? 1,
+      aliases: s.aliases, pHashes: s.pHashes, shotId: s.shotId, fromIds: s.fromIds, ops: s.ops,
+    });
+  }
+}
+
+/**
+ * 狀態名稱本身就說了它在哪個場景上(「大廳-每日登入彈窗」→ 大廳;「轉軸畫面-說明彈窗」→ 轉軸畫面):
+ * 名稱去掉描述後,與某個場景用過的名字相同 → 就是那個場景。找不到回 null。
+ */
+function hostByName(struct, name) {
+  const canon = canonicalName(name);
+  if (!canon || canon.length < 2 || overlayKind(displayName(name), '')) return null;
+  let best = null;
+  for (const p of Object.values(struct.pages)) {
+    if (p.transient) continue;
+    const names = [p.name, ...Object.keys(p.aliases ?? {})];
+    const hit = names.reduce((n, a) => n + (canonicalName(a) === canon ? (p.aliases?.[a] ?? 1) : 0), 0);
+    if (hit && (!best || hit > best.hit)) best = { id: p.id, hit };
+  }
+  return best?.id ?? null;
+}
+
+/** 場景比對:先看模組主鍵,再退回名稱 / 指紋(只比場景)。回 { id, dist }。 */
+function findScene(struct, { key, canon, pHash, module }) {
+  if (key) {
+    const hit = Object.values(struct.pages).find((p) => p.scene === key);
+    if (hit) return { id: hit.id, dist: pHash ? Math.min(Infinity, ...pageHashes(hit).map((h) => hamming(pHash, h))) : Infinity, byKey: true };
+  }
+  // 沒有模組主鍵(或這個主鍵還沒有場景):用名稱 / 指紋找,只找還沒有主鍵的場景(有主鍵的已由上面處理)。
+  const pool = { pages: Object.fromEntries(Object.entries(struct.pages).filter(([, p]) => !p.transient && (!key || !p.scene))) };
+  const { id, dist } = findMatch(pool, { canon, pHash, module, transient: false });
+  return { id, dist, byKey: false };
+}
+
 /**
  * 找最佳匹配頁;回 { id, dist } —— id 為 null 代表沒有匹配。
  * dist = 與該頁現有樣本的最小視覺距離(Infinity = 純粹靠名稱匹配到的,視覺上完全不像)。
@@ -245,48 +439,48 @@ export function upsertPage(struct, frame) {
   if (isPlaceholderName(frame.name)) return { pageId: null, isNew: false };
   const now = frame.at ?? new Date().toISOString();
   const canon = canonicalName(frame.name);
-  const transient = isTransientName(frame.name);
-  const { id, dist } = findMatch(struct, { canon, pHash: frame.pHash, module: frame.module, transient });
+
+  // 【狀態】彈窗 / 中獎結算 / 教學 / 載入:記在玩家當下所在的場景底下,不長新節點。
+  const kind = overlayKind(frame.name, frame.module);
+  if (kind) {
+    const named = hostByName(struct, frame.name);
+    const host = named
+      ? { id: named, isNew: false }
+      : frame.hostPageId && struct.pages[frame.hostPageId] && !struct.pages[frame.hostPageId].transient
+        ? { id: frame.hostPageId, isNew: false }
+        : ensureLaunchScene(struct, now);
+    const page = struct.pages[host.id];
+    page.lastSeenAt = now;
+    const { state, isNew } = upsertState(page, { name: frame.name, kind, pHash: frame.pHash, at: now });
+    if (isNew && !state.shotId) state.shotId = state.id;
+    if (!struct.rootPageId) struct.rootPageId = host.id;
+    return { pageId: host.id, isNew: host.isNew, stateId: state.id, stateIsNew: isNew, stateKind: kind };
+  }
+
+  // 【場景】
+  const key = sceneKeyOf(frame.module);
+  const { id, dist, byKey } = findScene(struct, { key, canon, pHash: frame.pHash, module: frame.module });
   if (id) {
     const p = struct.pages[id];
+    if (key && !p.scene) p.scene = key;
     p.visitCount = (p.visitCount ?? 0) + 1;
     p.lastSeenAt = now;
     if (frame.module && !p.module) p.module = frame.module;
-    // 指紋樣本是 identifyPage(不靠 AI 命名、直接認畫面)唯一的依據,所以只收「視覺上真的
-    // 像這一頁」的樣本。
-    //
-    // 2026-11-06:原本不看匹配原因一律收,而 findMatch 允許「同名同模組」靠名稱匹配(動態畫面
-    // 需要),於是 AI 只要有一次把戰鬥畫面叫成「主畫面」,那一幀的指紋就被收進主畫面,而且因為
-    // 它與既有樣本差異大,恰好通過「只收有明顯差異的新樣本」這個條件 —— 從此主畫面會認得戰鬥
-    // 畫面。一次命名漂移永久污染辨識,這就是客戶回報的「把主畫面認成戰鬥畫面」。
-    // 名稱匹配照樣累計造訪次數與別名(導覽圖需要),只是不給它投票辨識的權利。
-    if (frame.pHash && dist <= WEAK_MATCH) {
-      const hs = pageHashes(p);
-      // 只收「與既有樣本有明顯差異」的新樣本,保留代表性。
-      if (!hs.some((h) => hamming(h, frame.pHash) <= 16)) p.pHashes = [...hs, frame.pHash].slice(-MAX_HASH_SAMPLES);
-    }
+    // 指紋樣本是 identifyPage(不靠 AI 命名、直接認畫面)唯一的依據。
+    //  - 模組主鍵比對到的:AI 說這是同一個場景,畫面長得不同也收(同一場景每次本來就不一樣);
+    //    認錯時由 forgetHash 修正。
+    //  - 名稱比對到的:只收「視覺上真的像」的樣本。2026-11-06 客戶回報「把主畫面認成戰鬥畫面」:
+    //    AI 一次把戰鬥畫面叫成「主畫面」,那一幀的指紋就被永久收進主畫面。
+    if (frame.pHash && (byKey || dist <= WEAK_MATCH)) p.pHashes = addHash(pageHashes(p), frame.pHash, MAX_SCENE_HASHES);
     bumpAlias(p, frame.name);
     return { pageId: id, isNew: false };
   }
-  const newId = stableId(`${canon}|${frame.module ?? ''}|${frame.pHash?.slice(0, 32) ?? ''}|${Object.keys(struct.pages).length}`);
-  struct.pages[newId] = {
-    id: newId,
-    name: transient ? transientDisplayName(frame.name) : String(frame.name ?? '').trim() || '未命名畫面',
-    canonical: canon,
-    ...(frame.module ? { module: frame.module } : {}),
-    ...(transient ? { transient: true } : {}),
-    pHash: frame.pHash ?? '',
-    pHashes: frame.pHash ? [frame.pHash] : [],
-    aliases: {},
-    screenshotRef: `screenshots/${newId}.png`,
-    knownControlLabels: [],
-    visitCount: 1,
-    hitCount: 1,
-    firstSeenAt: now,
-    lastSeenAt: now,
-  };
+  const newId = key
+    ? stableId(`scene|${key}|${Object.keys(struct.pages).length}`)
+    : stableId(`${canon}|${frame.module ?? ''}|${frame.pHash?.slice(0, 32) ?? ''}|${Object.keys(struct.pages).length}`);
+  struct.pages[newId] = newScenePage(newId, { name: frame.name, scene: key, module: frame.module, pHash: frame.pHash, now });
   bumpAlias(struct.pages[newId], frame.name);
-  if (!struct.rootPageId && !transient) struct.rootPageId = newId;
+  if (!struct.rootPageId) struct.rootPageId = newId;
   return { pageId: newId, isNew: true };
 }
 
@@ -400,9 +594,15 @@ export function recordTransition(struct, fromId, toId, { action, target, op } = 
 }
 
 /** 互動動作後畫面沒變:對同畫面、同動作+目標的既有出邊記一次 miss(路徑可靠度)。 */
-export function recordMiss(struct, pageId, { action, target } = {}) {
+export function recordMiss(struct, pageId, { action, target, stateId } = {}) {
   if (!INTERACTIVE.has(action) || !struct.pages[pageId]) return;
   const tgt = normTarget(target);
+  // 在某個狀態(彈窗等)上做的操作沒效果:記在那個狀態的操作上。
+  const st = stateId ? (struct.pages[pageId].states ?? []).find((s) => s.id === stateId) : null;
+  if (st) {
+    for (const s of st.ops ?? []) if (s.kind === action && sameTarget(s.target, tgt)) s.missCount = (s.missCount ?? 0) + 1;
+    return;
+  }
   for (const e of struct.edges) {
     if (e.fromPageId === pageId && e.trigger?.kind === action && sameTarget(e.trigger?.target, tgt)) e.missCount += 1;
   }
@@ -415,11 +615,14 @@ export function recordMiss(struct, pageId, { action, target } = {}) {
  * 同一畫面上「畫面有變、但還是同一個畫面」的操作(例如拉霸機按 SPIN 轉輪、切換分頁)。
  * 記在 page.selfOps(以動作 + 目標去重,最多 12 種),SPIN 迴圈靠它知道要點哪裡。
  */
-export function recordSelfOp(struct, pageId, { action, target, op } = {}) {
+export function recordSelfOp(struct, pageId, { action, target, op, stateId } = {}) {
   const page = struct.pages?.[pageId];
   if (!page || !REPLAYABLE.has(action)) return;
   const tgt = normTarget(target);
   if (!tgt) return; // 沒有目標名稱的點擊無法辨識是哪個按鈕
+  // 在狀態(彈窗 / 中獎 / 教學)上的操作 = 「怎麼處理這個狀態」,記在狀態上,不混進場景的操作(SPIN 等)。
+  const st = stateId ? (page.states ?? []).find((s) => s.id === stateId) : null;
+  if (st) { addStateOp(st, { kind: action, target: tgt, op }); return; }
   const clean = sanitizeOp(op);
   const list = Array.isArray(page.selfOps) ? page.selfOps : [];
   let s = list.find((x) => x.kind === action && sameTarget(x.target, tgt));
@@ -439,18 +642,29 @@ export function recordSelfOp(struct, pageId, { action, target, op } = {}) {
  */
 export function identifyPage(struct, pHash, { maxDist = 40, margin = 12 } = {}) {
   if (!pHash || !struct?.pages) return null;
+  // 候選 = 每個場景本身 + 場景上的每個狀態(彈窗、載入…)。比對到狀態時回傳所在場景 + overlay,
+  // 呼叫端不會在彈窗上照場景的記憶操作(例如在中獎動畫上按 SPIN 位置)。
+  const cands = [];
+  for (const p of Object.values(struct.pages)) {
+    cands.push({ pageId: p.id, hashes: pageHashes(p), transient: Boolean(p.transient), key: p.id });
+    for (const s of p.states ?? []) cands.push({ pageId: p.id, hashes: s.pHashes ?? [], transient: s.kind === 'loading', overlay: true, stateId: s.id, key: `${p.id}|${s.id}` });
+  }
   let best = null;
   let second = Infinity;
-  for (const p of Object.values(struct.pages)) {
-    const d = Math.min(Infinity, ...pageHashes(p).map((h) => hamming(pHash, h)));
+  for (const c of cands) {
+    const d = Math.min(Infinity, ...c.hashes.map((h) => hamming(pHash, h)));
     if (!best || d < best.dist) {
-      if (best) second = Math.min(second, best.dist);
-      best = { pageId: p.id, dist: d, transient: Boolean(p.transient) };
-    } else if (d < second) second = d;
+      // 同一個場景的另一個候選(場景 vs 它自己的狀態)不算「第二近的別的畫面」。
+      if (best && best.pageId !== c.pageId) second = Math.min(second, best.dist);
+      best = { ...c, dist: d };
+    } else if (d < second && c.pageId !== best.pageId) second = d;
   }
   if (!best || best.dist > maxDist) return null;
   if (second - best.dist < margin) return null;
-  return best;
+  return {
+    pageId: best.pageId, dist: best.dist, transient: best.transient,
+    ...(best.overlay ? { overlay: true, stateId: best.stateId } : {}),
+  };
 }
 
 /**
@@ -465,83 +679,154 @@ export function identifyPage(struct, pHash, { maxDist = 40, margin = 12 } = {}) 
 export function forgetHash(struct, pageId, pHash, { tol = 24 } = {}) {
   const p = struct?.pages?.[pageId];
   if (!p || !pHash) return 0;
+  let dropped = 0;
+  // 狀態(彈窗等)的樣本也可能是兇手。
+  for (const s of p.states ?? []) {
+    const k = (s.pHashes ?? []).filter((h) => hamming(h, pHash) > tol);
+    dropped += (s.pHashes ?? []).length - k.length;
+    s.pHashes = k;
+  }
   const before = pageHashes(p);
   const keep = before.filter((h) => hamming(h, pHash) > tol);
-  if (keep.length === before.length) return 0;
-  p.pHashes = keep.slice(-MAX_HASH_SAMPLES);
+  if (keep.length === before.length) return dropped;
+  p.pHashes = keep.slice(-MAX_SCENE_HASHES);
   // pHash(主樣本)也可能就是兇手:換成還留著的第一個,沒有就清空(之後靠名稱匹配重新長)。
   if (hamming(p.pHash ?? '', pHash) <= tol) p.pHash = keep[0] ?? '';
-  return before.length - keep.length;
+  return dropped + before.length - keep.length;
 }
 
 /**
  * 把舊格式/雜亂的結構就地收斂:依新規則重新歸併頁面、重導邊、合併重複邊、去自環與懸空邊。
  * 回新的結構物件(不修改輸入)。可重複套用(冪等)。
  */
-export function compactStructure(input) {
-  return compactStructureWithMap(input).structure;
+export function compactStructure(input, edits) {
+  return compactStructureWithMap(input, edits).structure;
 }
 
 /**
  * 同 compactStructure,另外回傳「原 pageId → 收斂後 pageId」的對照。
  * 被丟掉的佔位畫面不在對照裡。匯入記憶時用它把路線、應用記憶與操作修正重新指到合併後的畫面。
+ *
+ * 收斂成「場景 + 狀態」(schema 3):
+ *  1. 場景(非彈窗 / 結算 / 教學 / 載入)依造訪次數由多到少歸併:同模組 = 同一個場景;沒有模組的用名稱 / 指紋比對。
+ *     被併掉的 id 記在代表場景的 mergedIds(測試人員的路線、操作修正等還指著舊 id,讀取時靠它找到新場景)。
+ *  2. 舊資料裡獨立成節點的彈窗 / 載入 / 結算 / 教學 → 變成「最常從哪個場景進來」的那個場景的狀態;
+ *     從彈窗回到該場景的那條邊 = 「怎麼關掉這個彈窗」,記成狀態的操作;從彈窗去別的場景的邊改由場景出發。
+ *  3. 邊重導到場景、合併重複邊、去自環。
+ * edits(選填):測試人員刪掉的畫面先拿掉再歸併 —— 否則被刪的重複畫面併進主場景後,刪除會刪到主場景。
  */
-export function compactStructureWithMap(input) {
+export function compactStructureWithMap(input, edits) {
   const src = input && typeof input === 'object' ? input : emptyStructure();
   const out = emptyStructure(src.appName);
   out.lastUpdatedAt = src.lastUpdatedAt ?? null;
   const remap = new Map();
-  // 依訪問次數由多到少歸併,讓主要畫面成為代表節點。
+  const deleted = new Set(Array.isArray(edits?.deletedPages) ? edits.deletedPages : []);
   // 佔位名(「畫面 27」= AI 當步沒給畫面名)不是真畫面:整個丟掉,連到它的邊也不留。
-  const pages = Object.values(src.pages ?? {})
+  const all = Object.values(src.pages ?? {})
+    .filter((p) => p && p.id && !deleted.has(p.id))
     .filter((p) => !isPlaceholderName(p.name) || Object.keys(p.aliases ?? {}).some((n) => !isPlaceholderName(n)))
     .sort((a, b) => (b.visitCount ?? 0) - (a.visitCount ?? 0));
-  for (const p of pages) {
-    // 一律以目前規則重算(舊資料的 canonical 可能是舊版演算法算的)。
-    const topAlias = Object.entries(p.aliases ?? {}).filter(([n]) => !isPlaceholderName(n)).sort((a, b) => b[1] - a[1])[0]?.[0];
-    const canon = canonicalName(topAlias ?? p.name);
+  const topAliasOf = (p) => Object.entries(p.aliases ?? {}).filter(([n]) => !isPlaceholderName(n)).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const aliasesOf = (p) => Object.fromEntries(
+    Object.entries(p.aliases && Object.keys(p.aliases).length ? p.aliases : { [p.name]: p.visitCount ?? 1 }).filter(([n]) => !isPlaceholderName(n)),
+  );
+  // 已經是場景(schema 3,有 scene 或 states)的不重新判成狀態。
+  const kindOf = (p) => (p.scene || Array.isArray(p.states) ? null : (p.transient ? 'loading' : overlayKind(topAliasOf(p) ?? p.name, p.module)));
+  const scenes = all.filter((p) => !kindOf(p));
+  const overlays = all.filter((p) => kindOf(p));
+
+  // ── 1. 場景 ──
+  for (const p of scenes) {
+    const top = topAliasOf(p);
+    const canon = canonicalName(top ?? p.name);
     const hashes = pageHashes(p);
-    const transient = Boolean(p.transient) || isTransientName(topAlias ?? p.name);
-    const { id: match, dist } = findMatch(out, { canon, pHash: hashes[0], module: p.module, transient });
+    const key = p.scene ?? sceneKeyOf(p.module);
+    const { id: match, dist, byKey } = findScene(out, { key, canon, pHash: hashes[0], module: p.module });
     if (match) {
       const t = out.pages[match];
+      if (key && !t.scene) t.scene = key;
       t.visitCount += p.visitCount ?? 1;
       t.hitCount = (t.hitCount ?? 0) + (p.hitCount ?? 0);
       t.firstSeenAt = [t.firstSeenAt, p.firstSeenAt].filter(Boolean).sort()[0];
       t.lastSeenAt = [t.lastSeenAt, p.lastSeenAt].filter(Boolean).sort().slice(-1)[0];
-      // 同 upsertPage:靠名稱併進來的頁(視覺上不像)不把指紋帶過去,否則一次合併就讓目標頁
-      // 認得另一個畫面。導覽圖的邊、別名、次數照常合併。
-      if (dist <= WEAK_MATCH) {
-        for (const h of hashes) if (!t.pHashes.some((x) => hamming(x, h) <= 16)) t.pHashes = [...t.pHashes, h].slice(-MAX_HASH_SAMPLES);
-      }
-      const aliases = p.aliases && Object.keys(p.aliases).length ? p.aliases : { [p.name]: p.visitCount ?? 1 };
-      for (const [n, c] of Object.entries(aliases)) if (!isPlaceholderName(n)) t.aliases[n] = (t.aliases[n] ?? 0) + c;
+      // 同 upsertPage:同模組(同場景)的樣本照收;靠名稱併進來的頁(視覺上不像)不把指紋帶過去。
+      if (byKey || dist <= WEAK_MATCH) for (const h of hashes) t.pHashes = addHash(t.pHashes, h, MAX_SCENE_HASHES);
+      for (const [n, c] of Object.entries(aliasesOf(p))) t.aliases[n] = (t.aliases[n] ?? 0) + c;
       refreshName(t);
       t.knownControlLabels = [...new Set([...(t.knownControlLabels ?? []), ...(p.knownControlLabels ?? [])])].slice(-30);
       if (Array.isArray(p.selfOps) && p.selfOps.length) t.selfOps = mergeSelfOps(t.selfOps, p.selfOps);
+      if (Array.isArray(p.states) && p.states.length) mergeStates(t, p.states);
+      t.mergedIds = [...new Set([...(t.mergedIds ?? []), p.id, ...(p.mergedIds ?? [])])].slice(-200);
       remap.set(p.id, match);
+      for (const m of p.mergedIds ?? []) remap.set(m, match);
       continue;
     }
-    const aliases = Object.fromEntries(
-      Object.entries(p.aliases && Object.keys(p.aliases).length ? p.aliases : { [p.name]: p.visitCount ?? 1 }).filter(([n]) => !isPlaceholderName(n)),
-    );
     const { transient: _old, ...rest } = p;
     out.pages[p.id] = {
       ...rest,
+      ...(key ? { scene: key } : {}),
       canonical: canon,
-      ...(transient ? { transient: true } : {}),
       pHash: hashes[0] ?? '',
-      pHashes: hashes.slice(0, MAX_HASH_SAMPLES),
-      aliases,
+      pHashes: hashes.slice(0, MAX_SCENE_HASHES),
+      aliases: aliasesOf(p),
+      states: [],
       knownControlLabels: [...(p.knownControlLabels ?? [])],
       visitCount: p.visitCount ?? 1,
     };
+    if (Array.isArray(p.states) && p.states.length) mergeStates(out.pages[p.id], p.states);
     refreshName(out.pages[p.id]);
     remap.set(p.id, p.id);
+    for (const m of p.mergedIds ?? []) remap.set(m, p.id);
   }
+
+  // ── 2. 舊資料的彈窗 / 載入 / 結算 / 教學節點 → 場景的狀態 ──
+  const srcEdges = Array.isArray(src.edges) ? src.edges : [];
+  const hostOf = new Map(); // 舊 overlay id → 場景 id
+  const sceneOf = (id) => remap.get(id) ?? hostOf.get(id);
+  const pending = new Set(overlays.map((p) => p.id));
+  // 依「進來的邊」決定在哪個場景出現(次數最多的);沒有進來的才看出去的。彈窗接彈窗(載入 → 公告)一層層往回找。
+  for (const p of overlays) {
+    const named = hostByName(out, topAliasOf(p) ?? p.name);
+    if (named) { hostOf.set(p.id, named); pending.delete(p.id); }
+  }
+  for (let pass = 0; pass < 6 && pending.size; pass++) {
+    for (const id of [...pending]) {
+      const score = new Map();
+      for (const e of srcEdges) {
+        if (e.toPageId === id && sceneOf(e.fromPageId)) score.set(sceneOf(e.fromPageId), (score.get(sceneOf(e.fromPageId)) ?? 0) + (e.hitCount ?? 1) * 2);
+        if (e.fromPageId === id && sceneOf(e.toPageId)) score.set(sceneOf(e.toPageId), (score.get(sceneOf(e.toPageId)) ?? 0) + (e.hitCount ?? 1));
+      }
+      if (!score.size) continue;
+      hostOf.set(id, [...score].sort((a, b) => b[1] - a[1])[0][0]);
+      pending.delete(id);
+    }
+  }
+  const now = out.lastUpdatedAt ?? new Date().toISOString();
+  for (const p of overlays) {
+    let host = hostOf.get(p.id);
+    if (!host) { host = ensureLaunchScene(out, p.firstSeenAt ?? now).id; hostOf.set(p.id, host); }
+    const page = out.pages[host];
+    const kind = kindOf(p);
+    // 從這個彈窗回到同一個場景的邊 = 怎麼關掉它;加上舊節點上的同畫面操作。
+    const ops = [
+      ...srcEdges.filter((e) => e.fromPageId === p.id && sceneOf(e.toPageId) === host && INTERACTIVE.has(e.trigger?.kind))
+        .map((e) => ({ kind: e.trigger.kind, target: e.trigger.target, hitCount: e.hitCount ?? 1, missCount: e.missCount ?? 0, op: e.op })),
+      ...(p.selfOps ?? []),
+    ];
+    upsertState(page, {
+      name: topAliasOf(p) ?? p.name, kind, at: p.lastSeenAt, count: p.visitCount ?? 1,
+      aliases: aliasesOf(p), pHashes: pageHashes(p), shotId: p.id, fromIds: [p.id], ops,
+    });
+    if (p.firstSeenAt && (!page.firstSeenAt || p.firstSeenAt < page.firstSeenAt) && page.scene === 'launch') page.firstSeenAt = p.firstSeenAt;
+    if (page.scene === 'launch' && !page.shotId) page.shotId = p.id;
+    remap.set(p.id, host);
+  }
+
   const root = src.rootPageId ? remap.get(src.rootPageId) : null;
-  out.rootPageId = root && !out.pages[root]?.transient ? root : (Object.values(out.pages).find((p) => !p.transient)?.id ?? null);
-  for (const e of src.edges ?? []) {
+  out.rootPageId = root && out.pages[root] ? root : (Object.values(out.pages).find((p) => p.scene === 'launch')?.id ?? Object.values(out.pages)[0]?.id ?? null);
+
+  // ── 3. 邊 ──
+  for (const e of srcEdges) {
     const from = remap.get(e.fromPageId);
     const to = remap.get(e.toPageId);
     if (!from || !to || from === to) continue;
@@ -567,6 +852,83 @@ export function compactStructureWithMap(input) {
     if (e.manual) edge.manual = true;
   }
   return { structure: out, remap };
+}
+
+/**
+ * 舊畫面 id → 現在的場景 id。
+ *  - full:場景本身與併進來的場景(mergedIds)—— 改名、位置、刪除都跟著走。
+ *  - soft:變成狀態的舊彈窗節點(state.fromIds)—— 只有路線、手動路徑、操作修正、教學要跟到所在場景;
+ *    改名 / 刪除 / 位置是針對那張彈窗,不能套到整個場景上。
+ */
+export function pageIdResolver(struct) {
+  const full = new Map();
+  const soft = new Map();
+  for (const p of Object.values(struct?.pages ?? {})) {
+    full.set(p.id, p.id);
+    for (const m of p.mergedIds ?? []) if (!full.has(m)) full.set(m, p.id);
+    for (const s of p.states ?? []) for (const f of s.fromIds ?? []) if (!soft.has(f)) soft.set(f, p.id);
+  }
+  return {
+    any: (id) => full.get(id) ?? soft.get(id) ?? id,
+    full: (id) => full.get(id),
+    isCurrent: (id) => full.get(id) === id,
+  };
+}
+
+/** edits.json 裡的舊畫面 id 改指到收斂後的場景(不修改輸入)。見 pageIdResolver。 */
+export function resolveEditIds(edits, struct) {
+  if (!edits || typeof edits !== 'object') return edits;
+  const r = pageIdResolver(struct);
+  const keyMap = (key) => {
+    const [from = '', to = '', ...rest] = String(key).split('>');
+    return [r.any(from), r.any(to), ...rest].join('>');
+  };
+  const out = { ...edits };
+  if (edits.renames) {
+    const m = {};
+    // 代表場景自己的改名優先;併進來的場景的改名只在代表沒有改名時採用。
+    for (const [id, n] of Object.entries(edits.renames)) if (r.isCurrent(id)) m[id] = n;
+    for (const [id, n] of Object.entries(edits.renames)) { const to = r.full(id); if (to && !(to in m)) m[to] = n; }
+    out.renames = m;
+  }
+  if (Array.isArray(edits.deletedPages)) out.deletedPages = edits.deletedPages.filter((id) => r.isCurrent(id) || !r.full(id) && id === r.any(id));
+  if (Array.isArray(edits.deletedEdges)) out.deletedEdges = [...new Set(edits.deletedEdges.map(keyMap))];
+  if (edits.positions) {
+    const m = {};
+    for (const [id, v] of Object.entries(edits.positions)) if (r.isCurrent(id)) m[id] = v;
+    for (const [id, v] of Object.entries(edits.positions)) { const to = r.full(id); if (to && !(to in m)) m[to] = v; }
+    out.positions = m;
+  }
+  if (Array.isArray(edits.addedEdges)) {
+    out.addedEdges = edits.addedEdges
+      .map((e) => ({ ...e, fromPageId: r.any(e.fromPageId), toPageId: r.any(e.toPageId) }))
+      .filter((e) => e.fromPageId !== e.toPageId);
+  }
+  if (edits.merges) {
+    const m = {};
+    for (const [a, b] of Object.entries(edits.merges)) { const x = r.any(a); const y = r.any(b); if (x !== y) m[x] = y; }
+    out.merges = m;
+  }
+  if (Array.isArray(edits.routes)) {
+    out.routes = edits.routes.map((rt) => ({
+      ...rt,
+      steps: (rt.steps ?? []).map((s) => ({ ...s, pageId: r.any(s.pageId) })),
+      branches: (rt.branches ?? []).map((b) => ({ ...b, pageId: r.any(b.pageId) })),
+    }));
+  }
+  if (edits.opEdits) {
+    const m = {};
+    for (const [k, v] of Object.entries(edits.opEdits)) { const nk = keyMap(k); if (!(nk in m)) m[nk] = v; }
+    out.opEdits = m;
+  }
+  return out;
+}
+
+/** 教學(hints)的 pageId 改指到收斂後的場景(不修改輸入)。 */
+export function resolveHintIds(hints, struct) {
+  if (!Array.isArray(hints)) return hints;
+  const r = pageIdResolver(struct);
+  return hints.map((h) => (h && h.pageId ? { ...h, pageId: r.any(h.pageId) } : h));
 }
 
 /** 合併兩份同畫面操作清單(次數相加、操作細節取較新)。 */
@@ -616,6 +978,21 @@ export function summarizeForAgent(struct, maxChars = 1800) {
   if (unreliable.length) {
     lines.push('常失敗的操作(避免重複嘗試):');
     for (const e of unreliable) lines.push(`- 在「${nameOf(e.fromPageId)}」${e.trigger.label}(成功 ${e.hitCount} / 失敗 ${e.missCount})`);
+  }
+  // 各場景常出現的狀態(彈窗 / 中獎 / 教學)與處理方式:遊戲每次畫面不同,但會出現哪些彈窗、怎麼關,是可以學的。
+  const stateLines = [];
+  for (const p of pages.slice().sort((a, b) => b.visitCount - a.visitCount)) {
+    const st = (p.states ?? []).filter((x) => x.kind !== 'loading').sort((a, b) => b.count - a.count).slice(0, 4);
+    if (!st.length) continue;
+    stateLines.push(`- 「${p.name}」:` + st.map((x) => {
+      const how = (x.ops ?? []).find((o) => o.hitCount > (o.missCount ?? 0));
+      return how ? `${x.name}(${how.kind} ${how.target} 可處理)` : x.name;
+    }).join('、'));
+    if (stateLines.length >= 12) break;
+  }
+  if (stateLines.length) {
+    lines.push('各場景常出現的彈窗 / 中獎 / 教學(出現時先處理掉,再回到原本要做的事):');
+    lines.push(...stateLines);
   }
   let text = lines.join('\n');
   if (text.length > maxChars) text = text.slice(0, maxChars) + '\n…';

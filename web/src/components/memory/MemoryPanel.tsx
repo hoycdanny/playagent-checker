@@ -15,6 +15,7 @@ import {
 } from './MemoryEditor.tsx';
 import { ScreenStudio } from './ScreenStudio.tsx';
 import MemoryTransfer from './MemoryTransfer.tsx';
+import type { SceneState } from './SceneStates.tsx';
 import type { MemOp, OpEdit, SelfOp } from './memoryScript.ts';
 import { listSep, pick5 } from '../../i18n/locale5.ts';
 import './ScreenStudio.css';
@@ -44,6 +45,12 @@ export interface MemPage {
   pHashes?: string[];
   /** 同一畫面上的操作(例如 SPIN)。 */
   selfOps?: SelfOp[];
+  /** 場景主鍵(schema 3)。 */
+  scene?: string;
+  /** 這個場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入)。 */
+  states?: SceneState[];
+  /** 截圖改用這個檔名。 */
+  shotId?: string;
 }
 export interface MemEdge {
   fromPageId: string;
@@ -64,7 +71,7 @@ export interface MemOverview {
     appName?: string;
     lastUpdatedAt: string | null;
   };
-  stats: { pages: number; edges: number; controls: number; totalRuns: number };
+  stats: { pages: number; edges: number; controls: number; totalRuns: number; states?: number };
   edits?: {
     renames?: Record<string, string>;
     deletedPages?: string[];
@@ -95,6 +102,8 @@ const L = {
   mapTitle: ['畫面關係圖', 'Screen map', '画面关系图', '画面関係図', '화면 관계도'],
   pickHint: ['👆 點上面任一個畫面,這裡會打開它的腳本、操作位置與說明。', '👆 Click any screen above to open its script, action positions and details here.', '👆 点上面任一个画面,这里会打开它的脚本、操作位置与说明。', '👆 上のいずれかの画面をクリックすると、ここにそのスクリプト、操作位置、説明が開きます。', '👆 위의 화면을 아무거나 클릭하면 여기에 해당 스크립트, 동작 위치, 설명이 열립니다.'],
   more: ['其他記憶設定(應用記憶、場景範本、已刪除)', 'More memory settings (app memory, scenario templates, deleted)', '其他记忆设置(应用记忆、场景范本、已删除)', 'その他のメモリ設定(アプリメモリ、シナリオテンプレート、削除済み)', '기타 기억 설정(앱 메모리, 시나리오 템플릿, 삭제됨)'],
+  statStates: ['種彈窗/狀態', 'popups/states', '种弹窗/状态', '種のポップアップ/状態', '종 팝업/상태'],
+  sceneHint: ['圖上每張卡片是一個遊戲場景(玩家所在的地方);彈窗、中獎動畫、教學、載入記在場景底下,點卡片後在「彈窗 / 狀態」分頁查看。', 'Each card is a game scene (where the player is); popups, win animations, tutorials and loading are kept under the scene — open a card and see the "Popups / states" tab.', '图上每张卡片是一个游戏场景(玩家所在的地方);弹窗、中奖动画、教学、加载记在场景底下,点卡片后在「弹窗 / 状态」分页查看。', '各カードはゲームのシーン(プレイヤーのいる場所)です。ポップアップ・当選演出・チュートリアル・読み込みはシーンの下に記録され、カードを開いて「ポップアップ / 状態」タブで確認できます。', '각 카드는 게임 장면(플레이어가 있는 곳)입니다. 팝업, 당첨 연출, 튜토리얼, 로딩은 장면 아래에 기록되며 카드를 열어 "팝업 / 상태" 탭에서 볼 수 있습니다.'],
 } as const;
 const lt = (k: keyof typeof L, lang: RLang) => pick5(L[k], lang);
 
@@ -162,7 +171,7 @@ export default function MemoryPanel({
           pages.map(async (p) => {
             try {
               const { url } = await apiGet<{ url: string }>(
-                `/memory/screenshot?app=${encodeURIComponent(appId)}&page=${encodeURIComponent(p.id)}`,
+                `/memory/screenshot?app=${encodeURIComponent(appId)}&page=${encodeURIComponent(p.shotId ?? p.id)}`,
               );
               return [p.id, url] as const;
             } catch {
@@ -271,6 +280,7 @@ export default function MemoryPanel({
                   <span><b>{stats.edges}</b> {t('memory.statEdges')}</span>
                   <span><b>{stats.controls}</b> {t('memory.statControls')}</span>
                   <span><b>{stats.totalRuns}</b> {t('memory.statRuns')}</span>
+                  {typeof stats.states === 'number' && <span><b>{stats.states}</b> {lt('statStates', lang)}</span>}
                 </span>
               )}
               <span className="memmap__spacer" />
@@ -293,6 +303,7 @@ export default function MemoryPanel({
               </button>
             </div>
 
+            {pages.some((p) => p.scene || p.states) && <p className="memmap__pick">{lt('sceneHint', lang)}</p>}
             {view === 'graph' ? (
               <Suspense fallback={<div className="listpage__skeleton" aria-hidden="true"><div className="listpage__skeleton-row" /></div>}>
                 <ScreenGraph
@@ -337,6 +348,7 @@ export default function MemoryPanel({
                             </span>
                           )}
                           {nHints > 0 && <span className="memory__card-tag">💡 {nHints} · {mt('pageNotes', lang)}</span>}
+                          {(p.states ?? []).length > 0 && <span className="memory__card-meta">◧ {(p.states ?? []).length} {lt('statStates', lang)}</span>}
                         </figcaption>
                       </button>
                     </figure>

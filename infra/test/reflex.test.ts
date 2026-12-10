@@ -13,6 +13,7 @@ import {
 import {
   chooseReflex,
   chooseSpinOp,
+  chooseStateReflex,
   cmdFromOp,
   coolSpinOp,
   createReflexState,
@@ -154,12 +155,17 @@ describe('chooseReflex (navigation only, trusted ops)', () => {
     expect(chooseReflex({ struct: s, edits: null, pageId: slot, task: 'x', state: state() })).toBeNull();
   });
 
-  test('popups are closed from memory even when not the dominant habit', () => {
+  test('popups (states of a scene) are closed from memory; purchase buttons never', () => {
     const s = learnedGame(2);
-    const popup = upsertPage(s, { name: '每日登入彈窗', pHash: H('5') }).pageId;
     const lobby = idOf(s, '機台大廳');
-    for (let k = 0; k < 2; k++) recordTransition(s, popup, lobby, { action: 'tap', target: 'X', op: opFromCmd(tap(950, 30, 'X'), 1000, 500) });
-    expect(chooseReflex({ struct: s, edits: null, pageId: popup, task: 'x', state: state() })).toMatchObject({ target: 'X', reason: 'popup' });
+    const popup = upsertPage(s, { name: '每日登入彈窗', pHash: H('5'), hostPageId: lobby });
+    expect(popup.pageId).toBe(lobby);
+    expect(chooseStateReflex({ struct: s, pageId: lobby, stateId: popup.stateId, state: state() })).toBeNull(); // 還沒學過
+    recordSelfOp(s, lobby, { action: 'tap', target: 'X', stateId: popup.stateId, op: opFromCmd(tap(950, 30, 'X'), 1000, 500) });
+    expect(chooseStateReflex({ struct: s, pageId: lobby, stateId: popup.stateId, state: state() })).toMatchObject({ target: 'X', reason: 'popup', toPageId: lobby, fromState: popup.stateId });
+    const promo = upsertPage(s, { name: '首儲促銷彈窗', pHash: H('c'), hostPageId: lobby });
+    for (let k = 0; k < 3; k++) recordSelfOp(s, lobby, { action: 'tap', target: 'USD 0.99', stateId: promo.stateId, op: opFromCmd(tap(500, 300, 'USD 0.99'), 1000, 500) });
+    expect(chooseStateReflex({ struct: s, pageId: lobby, stateId: promo.stateId, state: state() })).toBeNull();
   });
 
   test('a failed op is demoted for the run; a failed cross-version op disables all cross-version ops', () => {

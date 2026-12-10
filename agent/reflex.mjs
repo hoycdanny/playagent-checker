@@ -259,6 +259,30 @@ export function chooseReflex({ struct, edits, pageId, task = '', focus = '', ver
 }
 
 /**
+ * 場景上的狀態(彈窗 / 中獎結算 / 教學)照記憶處理掉:用這個狀態學到的處理操作(state.ops)。
+ * 與關彈窗同一套放寬門檻(成功 ≥ REFLEX_MIN_HITS_POPUP 且 0 失敗);付費按鈕永遠不按。
+ * 回 null(交給 AI)或 { key, op, toPageId, target, trust, reason: 'popup', fromState, hits, misses }。
+ */
+export function chooseStateReflex({ struct, pageId, stateId, state }) {
+  const page = struct?.pages?.[pageId];
+  const st = (page?.states ?? []).find((x) => x.id === stateId);
+  if (!st || st.kind === 'loading') return null;
+  const cands = [];
+  for (const o of st.ops ?? []) {
+    const key = `${pageId}>${pageId}>${o.kind}>${String(o.target ?? '').trim()}#${stateId}`;
+    if (state?.demoted?.has(key)) continue;
+    const trust = opTrust({ hitCount: o.hitCount, missCount: o.missCount });
+    if (trust !== 'auto' && !((o.hitCount ?? 0) >= REFLEX_MIN_HITS_POPUP && (o.missCount ?? 0) === 0)) continue;
+    const op = sanitizeOp(o.op);
+    if (!op || op.a !== o.kind) continue;
+    if (PURCHASE_RE.test(String(o.target ?? ''))) continue;
+    cands.push({ key, op, trust, target: String(o.target ?? ''), hits: o.hitCount ?? 0, misses: o.missCount ?? 0 });
+  }
+  const best = cands.sort((a, b) => b.hits - a.hits)[0];
+  return best ? { ...best, toPageId: pageId, reason: 'popup', fromState: stateId, cross: false } : null;
+}
+
+/**
  * 同一畫面的操作:AI 錄到的(page.selfOps)+ 測試人員在記憶地圖手動加的(只存在 opEdits,
  * 識別鍵 pid>pid>kind>target 且有操作內容)。手動加的視為 manual(有操作內容即為已確認)。
  */

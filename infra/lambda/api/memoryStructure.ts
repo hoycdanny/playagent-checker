@@ -1,6 +1,6 @@
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
-import { compactStructure, summarizeForAgent, type GraphOp, type GraphSelfOp } from '../../../agent/memoryGraph.mjs';
+import { compactStructure, summarizeForAgent, type GraphOp, type GraphSelfOp, type GraphState } from '../../../agent/memoryGraph.mjs';
 import { applyEdits, edgeKey, type EditsLike } from '../../../agent/operatorMemory.mjs';
 
 /** 讀某 App 的導覽圖並轉成給 agent 的精簡文字(已知畫面 + 可靠路徑)。無資料回空字串。 */
@@ -16,7 +16,7 @@ export async function readNavigationSummary(
   ]);
   if (!raw) return '';
   // 使用者在記憶地圖刪掉/改名的畫面與路徑,摘要給 AI 時也要反映(刪掉的錯誤路徑不再當成「已驗證」)。
-  return summarizeForAgent(applyEdits(compactStructure(raw), edits));
+  return summarizeForAgent(applyEdits(compactStructure(raw, edits), edits));
 }
 
 /**
@@ -45,6 +45,12 @@ export interface MemPage {
   lastSeenAt: string;
   /** 同一畫面上的操作(例如 SPIN),SPIN 迴圈與記憶腳本用。 */
   selfOps?: GraphSelfOp[];
+  /** 場景主鍵(AI 標的模組);schema 3。 */
+  scene?: string;
+  /** 這個場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入)。 */
+  states?: GraphState[];
+  /** 截圖改用別的檔名(舊資料收斂後的「啟動」場景借用載入畫面的截圖)。 */
+  shotId?: string;
 }
 export interface MemEdge {
   fromPageId: string;
@@ -93,7 +99,7 @@ export async function readMemoryOverview(
   app: string,
 ): Promise<{
   structure: MemStructure;
-  stats: { pages: number; edges: number; controls: number; totalRuns: number };
+  stats: { pages: number; edges: number; controls: number; totalRuns: number; states: number };
   edits: EditsLike;
   /** 被使用者刪掉的畫面/路徑(帶顯示名稱,供記憶地圖「已刪除」清單還原)。 */
   deleted: {
@@ -119,7 +125,7 @@ export async function readMemoryOverview(
   // 讀取時以新規則收斂(合併 AI 不同命名的同一畫面、去自環/wait 邊、合併重複邊),
   // 舊資料也能直接顯示成乾淨的畫面流程圖;runner 下次執行會把收斂結果寫回。
   // 再套上使用者在記憶地圖的手動編修(改名/刪畫面/刪路徑)。
-  const compact = raw ? (compactStructure(raw) as unknown as MemStructure) : null;
+  const compact = raw ? (compactStructure(raw, edits) as unknown as MemStructure) : null;
   const structure: MemStructure = compact
     ? (applyEdits(compact, edits) as unknown as MemStructure)
     : { schemaVersion: 2, appName: app, rootPageId: null, pages: {}, edges: [], lastUpdatedAt: null };
@@ -150,6 +156,7 @@ export async function readMemoryOverview(
       edges: structure.edges.length,
       controls: controlSet.size,
       totalRuns: meta.totalRuns ?? 0,
+      states: pages.reduce((n, p) => n + (p.states?.length ?? 0), 0),
     },
     edits,
     deleted: { pages: deletedPages, edges: deletedEdges },
@@ -157,6 +164,11 @@ export async function readMemoryOverview(
 }
 
 /** 某 Page 截圖的 S3 key(供 presigned GET)。 */
+/** 截圖 id(場景 page_… 或狀態 state_…);只收這兩種,擋掉路徑字元。 */
+export function isMemShotId(id: string): boolean {
+  return /^(page|state)_[a-f0-9]{8,32}$/.test(id);
+}
+
 export function memScreenshotKey(tenantId: string, app: string, pageId: string): string {
   return `${memPrefix(tenantId, app)}/screenshots/${pageId}.png`;
 }

@@ -15,6 +15,31 @@ export interface GraphPage {
   firstSeenAt: string;
   lastSeenAt: string;
   selfOps?: GraphSelfOp[];
+  /** schema 3:場景主鍵(AI 標的模組)。 */
+  scene?: string;
+  /** 這個場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入)。 */
+  states?: GraphState[];
+  /** 收斂時併進來的舊畫面 id(edits 還指著它們)。 */
+  mergedIds?: string[];
+  /** 截圖改用這個檔名(screenshots/<shotId>.png)。 */
+  shotId?: string;
+}
+/** 場景上的一個狀態。 */
+export interface GraphState {
+  id: string;
+  key: string;
+  kind: 'loading' | 'popup' | 'result' | 'tutorial' | string;
+  name: string;
+  count: number;
+  aliases: Record<string, number>;
+  pHashes: string[];
+  /** 怎麼處理這個狀態(關掉彈窗等)。 */
+  ops: GraphSelfOp[];
+  shotId?: string;
+  /** 舊資料裡獨立成節點時的 id。 */
+  fromIds?: string[];
+  firstSeenAt?: string;
+  lastSeenAt?: string;
 }
 export interface GraphEdge {
   fromPageId: string;
@@ -65,23 +90,29 @@ export declare function isPlaceholderName(name: string | undefined | null): bool
 export declare function emptyStructure(appName?: string): GraphStructure;
 export declare function upsertPage(
   struct: GraphStructure,
-  frame: { name?: string; pHash?: string | null; module?: string; at?: string },
-): { pageId: string; isNew: boolean };
+  frame: { name?: string; pHash?: string | null; module?: string; at?: string; hostPageId?: string | null },
+): { pageId: string; isNew: boolean; stateId?: string; stateIsNew?: boolean; stateKind?: string };
 export declare function recordTransition(
   struct: GraphStructure,
   fromId: string | null,
   toId: string | null,
   opts?: { action?: string; target?: string; op?: unknown },
 ): void;
-export declare function recordMiss(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string }): void;
-export declare function recordSelfOp(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; op?: unknown }): void;
+export declare function recordMiss(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; stateId?: string | null }): void;
+export declare function recordSelfOp(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; op?: unknown; stateId?: string | null }): void;
 export declare function sanitizeOp(raw: unknown): GraphOp | null;
 export declare function identifyPage(
   struct: GraphStructure,
   pHash: string | null | undefined,
   opts?: { maxDist?: number; margin?: number },
-): { pageId: string; dist: number; transient: boolean } | null;
+): { pageId: string; dist: number; transient: boolean; overlay?: boolean; stateId?: string } | null;
+export declare function overlayKind(name: string | undefined | null, module?: string | null): 'loading' | 'popup' | 'result' | 'tutorial' | null;
+export declare function sceneKeyOf(module: string | undefined | null): string | null;
+export declare function pageIdResolver(struct: unknown): { any: (id: string) => string; full: (id: string) => string | undefined; isCurrent: (id: string) => boolean };
+export declare function resolveEditIds<T>(edits: T, struct: unknown): T;
+export declare function resolveHintIds<T>(hints: T, struct: unknown): T;
+export declare const LAUNCH_SCENE_NAME: string;
 export declare function normTarget(t: unknown): string;
-export declare function compactStructure(input: unknown): GraphStructure;
-export declare function compactStructureWithMap(input: unknown): { structure: GraphStructure; remap: Map<string, string> };
+export declare function compactStructure(input: unknown, edits?: unknown): GraphStructure;
+export declare function compactStructureWithMap(input: unknown, edits?: unknown): { structure: GraphStructure; remap: Map<string, string> };
 export declare function summarizeForAgent(struct: unknown, maxChars?: number): string;
