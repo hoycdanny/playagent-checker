@@ -34,6 +34,16 @@ export interface SelfOp {
   missCount: number;
   op?: MemOp;
 }
+/** 場景疊裡的一張畫面:它的截圖、它被點了哪裡(見 agent/memoryGraph.mjs 的 variants)。 */
+export interface MemVariant {
+  id: string;
+  shotId: string;
+  name?: string;
+  count: number;
+  pHashes?: string[];
+  ops?: Array<SelfOp & { toPageId: string | null }>;
+  lastSeenAt?: string;
+}
 export interface ScriptPage {
   id: string;
   name: string;
@@ -42,6 +52,41 @@ export interface ScriptPage {
   pHashes?: string[];
   aliases?: Record<string, number>;
   selfOps?: SelfOp[];
+  variants?: MemVariant[];
+}
+
+/** 只套用在某一張畫面上的操作識別鍵(後端 OP_KEY_RE 的 @var_… 尾綴)。 */
+export const variantKey = (key: string, variantId: string) => `${key}@${variantId}`;
+
+/**
+ * 某一張畫面上的操作:在這張圖上錄到的點擊(它被點了哪裡、去了哪裡)+ 測試人員在這張圖上加的。
+ * 識別鍵 = 場景操作鍵 + @variantId;編修只影響這一張,AI 認到這一張時照它操作。
+ */
+export function variantOps(pageId: string, v: MemVariant, opEdits: Record<string, OpEdit>): PageOpItem[] {
+  const out: PageOpItem[] = [];
+  const seen = new Set<string>();
+  for (const o of v.ops ?? []) {
+    const to = o.toPageId && o.toPageId !== pageId ? o.toPageId : null;
+    const key = variantKey(opKey(pageId, to ?? pageId, o.kind, o.target), v.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const edit = opEdits[key];
+    const op = effectiveOp(o.op, edit);
+    out.push({
+      key, kind: o.kind, target: o.target, toPageId: to, hitCount: o.hitCount, missCount: o.missCount, manual: false,
+      ...(o.op ? { recorded: o.op } : {}), ...(edit ? { edit } : {}), ...(op ? { op } : {}),
+      trust: opTrust({ hitCount: o.hitCount, missCount: o.missCount }, edit),
+    });
+  }
+  const suffix = `@${v.id}`;
+  for (const [key, edit] of Object.entries(opEdits)) {
+    if (!key.endsWith(suffix) || seen.has(key) || !edit.op) continue;
+    const k = parseOpKey(key.slice(0, -suffix.length));
+    if (!k || k.from !== pageId) continue;
+    seen.add(key);
+    out.push({ key, kind: k.kind, target: k.target, toPageId: k.to === pageId ? null : k.to, hitCount: 0, missCount: 0, manual: true, edit, op: edit.op, trust: opTrust({ manual: true }, edit) });
+  }
+  return out;
 }
 export interface ScriptEdge {
   fromPageId: string;

@@ -1,6 +1,6 @@
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
-import { compactStructure, resolveEditIds, summarizeForAgent, type GraphOp, type GraphSelfOp, type GraphState } from '../../../agent/memoryGraph.mjs';
+import { compactStructure, resolveEditIds, summarizeForAgent, type GraphOp, type GraphSelfOp, type GraphState, type GraphVariant } from '../../../agent/memoryGraph.mjs';
 import { applyEdits, edgeKey, type EditsLike } from '../../../agent/operatorMemory.mjs';
 
 /** 讀某 App 的導覽圖並轉成給 agent 的精簡文字(已知畫面 + 可靠路徑)。無資料回空字串。 */
@@ -50,6 +50,8 @@ export interface MemPage {
   /** 這個場景上出現過的狀態(彈窗 / 中獎結算 / 教學 / 載入)。 */
   states?: GraphState[];
   /** 截圖改用別的檔名(舊資料收斂後的「啟動」場景借用載入畫面的截圖)。 */
+  /** 場景裡每一種明顯不同的樣子(疊放;各自的截圖與點擊位置)。 */
+  variants?: GraphVariant[];
   shotId?: string;
 }
 export interface MemEdge {
@@ -169,7 +171,7 @@ export async function readMemoryOverview(
 /** 某 Page 截圖的 S3 key(供 presigned GET)。 */
 /** 截圖 id(場景 page_… 或狀態 state_…);只收這兩種,擋掉路徑字元。 */
 export function isMemShotId(id: string): boolean {
-  return /^(page|state)_[a-f0-9]{8,32}$/.test(id);
+  return /^(page|state|var)_[a-f0-9]{8,32}$/.test(id);
 }
 
 export function memScreenshotKey(tenantId: string, app: string, pageId: string): string {

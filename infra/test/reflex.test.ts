@@ -168,6 +168,33 @@ describe('chooseReflex (navigation only, trusted ops)', () => {
     expect(chooseStateReflex({ struct: s, pageId: lobby, stateId: promo.stateId, state: state() })).toBeNull();
   });
 
+  test('each stacked image keeps where it was clicked; the AI uses the recognized image, else the shared op', () => {
+    const s = emptyStructure('slot-app');
+    const op = (x: number, y: number, t: string) => opFromCmd(tap(x, y, t), 1000, 500);
+    const a = upsertPage(s, { name: '大廳', pHash: H('1'), module: 'lobby' });
+    const slot = upsertPage(s, { name: '轉軸', pHash: H('3'), module: 'reels' }).pageId;
+    const b = upsertPage(s, { name: '大廳(活動版)', pHash: H('e'), module: 'lobby' }); // 同場景、長得很不一樣
+    expect(b.pageId).toBe(a.pageId);
+    expect(b.variantId).not.toBe(a.variantId);
+    expect(b.variantIsNew).toBe(true);
+    // 第一張:PLAY 在下面;第二張(活動版):PLAY 被擠到右邊。
+    for (let k = 0; k < 2; k++) recordTransition(s, a.pageId, slot, { action: 'tap', target: 'PLAY', op: op(500, 450, 'PLAY'), variantId: a.variantId });
+    recordTransition(s, a.pageId, slot, { action: 'tap', target: 'PLAY', op: op(900, 250, 'PLAY'), variantId: b.variantId });
+    const lobby = s.pages[a.pageId!]!;
+    expect(lobby.variants!.find((v) => v.id === a.variantId)!.ops[0]).toMatchObject({ target: 'PLAY', toPageId: slot, hitCount: 2, op: { x: 0.5, y: 0.9 } });
+    expect(identifyPage(s, H('e'))).toMatchObject({ pageId: a.pageId, variantId: b.variantId });
+    const pick = (variantId?: string, edits = null as null | { opEdits: Record<string, unknown> }) =>
+      chooseReflex({ struct: s, edits: edits as never, pageId: a.pageId!, task: 'x', state: state(), ...(variantId ? { variantId } : {}) })!;
+    expect(cmdFromOp(pick(b.variantId).op, 1000, 500)).toMatchObject({ x: 900, y: 250 }); // 認到活動版 → 用活動版的位置
+    // 沒認出是哪一張 → 場景共用(最近一次錄到的)。
+    expect(pick()).toMatchObject({ target: 'PLAY' });
+    // 測試人員在活動版那張上重新標了位置 → 只影響那一張。
+    const key = `${edgeKey(s.edges[0]!)}@${b.variantId}`;
+    const marked = { opEdits: { [key]: { verified: true, op: { a: 'tap', x: 0.8, y: 0.4 } } } };
+    expect(cmdFromOp(pick(b.variantId, marked).op, 1000, 500)).toMatchObject({ x: 800, y: 200 });
+    expect(cmdFromOp(pick(a.variantId, marked).op, 1000, 500)).toMatchObject({ x: 500, y: 450 });
+  });
+
   test('a failed op is demoted for the run; a failed cross-version op disables all cross-version ops', () => {
     const s = learnedGame(2);
     const start = idOf(s, '啟動畫面');

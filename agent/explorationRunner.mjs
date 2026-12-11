@@ -1231,6 +1231,7 @@ async function main() {
   let reflexNotes = []; // 這串反射做了什麼(AI 下一次看畫面時告訴它)
   let navOp = null; // 上一步實際執行的操作細節(0~1 座標),寫進記憶地圖供下次重播
   let prevStateId = null; // 上一步畫面若是場景上的狀態(彈窗 / 中獎 / 教學),它的 id:那一步的操作記成「怎麼處理這個狀態」
+  let prevVariantId = null; // 上一步是場景裡的哪一張畫面:那一步的點擊記在那一張上
   // 【SPIN 迴圈】RTP 任務且畫面有可信的 SPIN 操作 → runner 自己按 SPIN、等盤面停、只讀數字。
   const rtpLoop = {
     target: isRtpTask(TASK) ? parseSpinCount(TASK) : 0,
@@ -2168,7 +2169,7 @@ async function main() {
       // 2) SPIN 迴圈:RTP 任務、還沒轉完、目前在有可信 SPIN 操作的畫面。
       // 彈窗 / 中獎動畫上不按 SPIN(那是場景的操作),交給 AI 先處理掉。
       if (!reflexCmd && !reflexPending && rtpLoop.target > 0 && !rtpLoop.done && !rtpLoop.handBack && here && !here.transient && !here.overlay) {
-        const spin = chooseSpinOp({ struct, edits: appMemory.edits, pageId: here.pageId, version: appVersion, state: reflexState, step: i });
+        const spin = chooseSpinOp({ struct, edits: appMemory.edits, pageId: here.pageId, version: appVersion, state: reflexState, step: i, variantId: here.variantId });
         const c = spin ? cmdFromOp(spin.op, cw, ch) : null;
         if (c) {
           reflexCmd = { ...c, target: spin.target, screen: nameOf(here.pageId),
@@ -2179,7 +2180,7 @@ async function main() {
       // 3) 導航:這個畫面有可信、通往目標的出路 → 直接走。
       if (!confirming && !reflexCmd && !reflexPending && here && !here.transient && !here.overlay && reflexState.chain < REFLEX_MAX_CHAIN) {
         const focus = scriptTracker ? (scriptTracker.items()[scriptTracker.current - 1] ?? '') : '';
-        const d = chooseReflex({ struct, edits: appMemory.edits, pageId: here.pageId, task: TASK, focus, version: appVersion, state: reflexState });
+        const d = chooseReflex({ struct, edits: appMemory.edits, pageId: here.pageId, task: TASK, focus, version: appVersion, state: reflexState, variantId: here.variantId });
         const c = d ? cmdFromOp(d.op, cw, ch) : null;
         if (d && c) {
           // 導航腳本挑到的剛好是付費 SPIN 按鈕:這一下按下去機台就會轉一局,所以要走 SPIN 迴圈
@@ -2960,7 +2961,7 @@ async function main() {
     // 增量記憶地圖:建/更新當前畫面節點 + 從上一畫面的轉移邊,即時寫回供前端重繪。
     // 畫面身分用「視覺指紋 + 正規化名稱 + 模組」判斷(見 memoryGraph.mjs),AI 換說法不會長出重複節點。
     // 彈窗 / 中獎 / 教學 / 載入記在目前所在的場景(prevPageId)底下,不長新節點(見 memoryGraph.mjs)。
-    const { pageId: pid, isNew, stateId, stateIsNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module, hostPageId: prevPageId });
+    const { pageId: pid, isNew, stateId, stateIsNew, variantId, variantIsNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module, hostPageId: prevPageId });
     // 【辨識自我修正】這一幀有兩個獨立判斷:herePage 是「只靠指紋認」的結果(迴圈前段,用來決定
     // 記憶腳本與記憶提醒),pid 是「AI 看了畫面說它是什麼」之後歸到的節點。兩者指向不同節點,
     // 就代表 herePage 裡有一個樣本長得像這一幀、但其實是別的畫面 —— 把那個樣本拿掉,不然每次
@@ -2974,6 +2975,8 @@ async function main() {
     }
     if (isNew) s3putBg(`${MEM_PREFIX}/screenshots/${pid}.png`, Buffer.from(shot, 'base64'), 'image/png');
     if (stateIsNew) s3putBg(`${MEM_PREFIX}/screenshots/${stateId}.png`, Buffer.from(shot, 'base64'), 'image/png');
+    // 場景裡明顯不同的新樣子:存一張,記憶地圖上疊在場景底下,點開可逐張看 / 標點擊位置。
+    if (variantIsNew) s3putBg(`${MEM_PREFIX}/screenshots/${variantId}.png`, Buffer.from(shot, 'base64'), 'image/png');
     // 記憶命中(必須在 recordTransition 之前:那之後本步的轉場已算進次數,分不出是不是舊記憶)。
     const memHit = memTrace.onStep({
       pageId: pid, screenName, prevPageId, navAction, prevTarget, screenChanged,
@@ -2985,10 +2988,10 @@ async function main() {
     if (prevPageId && pid) {
       // 畫面真的換了才建邊(觸發 = 上一步實際執行的動作 + 目標元件);同畫面且無變化 = 該操作失效一次。
       // navOp = 上一步實際執行的操作細節(相對座標),一起記下來,下次就能照記憶重播。
-      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp });
-      else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId });
+      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
+      else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
       // 同一畫面、畫面有變(例如按 SPIN 轉輪):記成這個畫面上的操作(SPIN 迴圈靠它)。
-      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId });
+      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId, variantId: prevVariantId });
     }
     // 記憶地圖:只有真的變了才上傳(原本每步整份重傳 48KB,21 步共約 1MB 全是白做的)。
     struct.lastUpdatedAt = new Date().toISOString();
@@ -3629,7 +3632,7 @@ async function main() {
     prevAction = cmd.action; // 給 prompt 用:上一步實際執行的動作
     if (cmd.screen) prevScreen = screenName;
     if (pid) {
-      prevPageId = pid; prevStateId = stateId ?? null; navAction = cmd.action;
+      prevPageId = pid; prevStateId = stateId ?? null; prevVariantId = variantId ?? null; navAction = cmd.action;
       // runner 覆寫了動作時,AI 的 target 不代表實際操作的元件。
       prevTarget = cmd.override ? '' : (typeof cmd.target === 'string' ? cmd.target : '');
       // 可重播的操作細節(runner 自己的脫困 / 改寫不算;記憶腳本自己的操作照樣記,累積成功次數)。

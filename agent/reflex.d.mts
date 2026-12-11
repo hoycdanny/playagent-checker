@@ -53,6 +53,8 @@ export declare function chooseReflex(c: {
   focus?: string;
   version?: string;
   state: ReflexState;
+  /** 認到的是場景裡的哪一張畫面(照那一張標的位置操作)。 */
+  variantId?: string;
 }): ReflexDecision | null;
 export declare function chooseStateReflex(c: {
   struct: GraphStructure;
@@ -73,6 +75,7 @@ export declare function chooseSpinOp(c: {
   state: ReflexState;
   /** 目前步數(用來判斷冷卻是否已過期)。 */
   step?: number;
+  variantId?: string;
 }): { key: string; op: GraphOp; target: string; trust: string } | null;
 export declare function rtpSummary(
   rounds: Array<{ bet?: number; win?: number }>,

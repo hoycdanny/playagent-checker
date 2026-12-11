@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { tenantPrefix } from './tenantCredentials.js';
-import { compactStructure, compactStructureWithMap, sanitizeOp, type GraphOp, type GraphState } from '../../../agent/memoryGraph.mjs';
+import { compactStructure, compactStructureWithMap, sanitizeOp, type GraphOp, type GraphState, type GraphVariant } from '../../../agent/memoryGraph.mjs';
 import { applyEdits, type EditsLike } from '../../../agent/operatorMemory.mjs';
 import {
   EDGE_KINDS,
@@ -78,6 +78,7 @@ interface RawPage {
   states?: GraphState[];
   mergedIds?: string[];
   shotId?: string;
+  variants?: GraphVariant[];
 }
 interface RawEdge {
   fromPageId: string;
@@ -128,7 +129,7 @@ export async function listScreenshotPages(s3: S3Client, bucket: string, tenantId
     for (const o of r.Contents ?? []) {
       const name = (o.Key ?? '').slice(prefix.length);
       // 場景截圖 page_…;場景上狀態(彈窗 / 中獎…)的截圖 state_…(或舊資料收斂前的 page_…)。
-      const m = /^((?:page|state)_[a-f0-9]{8,32})\.png$/.exec(name);
+      const m = /^((?:page|state|var)_[a-f0-9]{8,32})\.png$/.exec(name);
       if (m) out.push(m[1]!);
     }
     token = r.IsTruncated ? r.NextContinuationToken : undefined;
@@ -224,10 +225,11 @@ export async function buildMemoryExport(
   // 只附「畫面還在」的截圖(被刪除 / 合併掉的畫面截圖對匯入方沒有用);場景上的狀態引用的截圖也要帶。
   const referenced = new Set<string>(Object.keys(structure?.pages ?? {}));
   for (const p of Object.values(view?.pages ?? {})) {
-    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }> };
+    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }>; variants?: Array<{ shotId?: string }> };
     referenced.add(q.id);
     if (q.shotId) referenced.add(q.shotId);
     for (const st of q.states ?? []) if (st.shotId) referenced.add(st.shotId);
+    for (const v of q.variants ?? []) if (v.shotId) referenced.add(v.shotId);
   }
   const keep = shotIds.filter((id) => referenced.has(id));
   const screenshots = await Promise.all(keep.map(async (pageId) => ({
@@ -553,6 +555,7 @@ function parsePage(id: string, v: unknown): RawPage {
   const shotId = typeof p['shotId'] === 'string' && SHOT_RE.test(p['shotId']) ? p['shotId'] : '';
   const mergedIds = Array.isArray(p['mergedIds']) ? (p['mergedIds'] as unknown[]).filter((x): x is string => typeof x === 'string' && PAGE_RE.test(x)).slice(0, 200) : [];
   const states = Array.isArray(p['states']) ? (p['states'] as unknown[]).slice(0, 40).map((s) => parseState(s, hex)).filter((s): s is NonNullable<typeof s> => !!s) : [];
+  const variants = Array.isArray(p['variants']) ? (p['variants'] as unknown[]).slice(0, 12).map((s) => parseVariant(s, hex)).filter((s): s is NonNullable<typeof s> => !!s) : [];
   return {
     id,
     name,
@@ -562,6 +565,7 @@ function parsePage(id: string, v: unknown): RawPage {
     ...(shotId ? { shotId } : {}),
     ...(mergedIds.length ? { mergedIds } : {}),
     ...(states.length || scene ? { states } : {}),
+    ...(variants.length ? { variants } : {}),
     ...(p['transient'] === true ? { transient: true } : {}),
     pHash: hex(p['pHash']),
     ...(pHashes.length ? { pHashes } : {}),
@@ -575,7 +579,7 @@ function parsePage(id: string, v: unknown): RawPage {
   };
 }
 
-const SHOT_RE = /^(?:page|state)_[a-f0-9]{8,32}$/;
+const SHOT_RE = /^(?:page|state|var)_[a-f0-9]{8,32}$/;
 const STATE_KINDS = new Set(['loading', 'popup', 'result', 'tutorial']);
 
 /** 場景上的一個狀態(彈窗 / 中獎結算 / 教學 / 載入);格式不對回 null。 */
@@ -601,6 +605,27 @@ function parseState(v: unknown, hex: (x: unknown) => string) {
     id, kind, name, key: str(s['key'], 120) || name.toLowerCase(), count: Math.max(1, count(s['count'])), aliases,
     pHashes: Array.isArray(s['pHashes']) ? (s['pHashes'] as unknown[]).map(hex).filter(Boolean).slice(0, 4) : [],
     ops, ...(shotId ? { shotId } : {}), firstSeenAt: iso(s['firstSeenAt']), lastSeenAt: iso(s['lastSeenAt']),
+  };
+}
+
+/** 場景疊裡的一張畫面(截圖、指紋、在它上面的點擊);格式不對回 null。 */
+function parseVariant(v0: unknown, hex: (x: unknown) => string) {
+  const v = (v0 ?? {}) as Record<string, unknown>;
+  const id = typeof v['id'] === 'string' && /^var_[a-f0-9]{8,32}$/.test(v['id']) ? v['id'] : '';
+  const shotId = typeof v['shotId'] === 'string' && SHOT_RE.test(v['shotId']) ? v['shotId'] : '';
+  if (!id || !shotId) return null;
+  const ops = Array.isArray(v['ops'])
+    ? (v['ops'] as unknown[]).slice(0, 8).map((o0) => {
+      const o = (o0 ?? {}) as Record<string, unknown>;
+      const op = cleanOpOrUndef(o['op']);
+      const to = typeof o['toPageId'] === 'string' && PAGE_RE.test(o['toPageId']) ? o['toPageId'] : null;
+      return { kind: str(o['kind'], 12).toLowerCase(), target: str(o['target'], 40), toPageId: to, hitCount: count(o['hitCount']), missCount: count(o['missCount']), ...(op ? { op } : {}) };
+    }).filter((o) => /^[a-z]{2,8}$/.test(o.kind) && o.target)
+    : [];
+  return {
+    id, shotId, name: str(v['name'], 120), count: Math.max(1, count(v['count'])),
+    pHashes: Array.isArray(v['pHashes']) ? (v['pHashes'] as unknown[]).map(hex).filter(Boolean).slice(0, 4) : [],
+    ops, firstSeenAt: iso(v['firstSeenAt']), lastSeenAt: iso(v['lastSeenAt']),
   };
 }
 
@@ -1002,8 +1027,8 @@ export function planMemoryImport(target: ImportTarget, bundle: ImportBundle, opt
   }
   // 場景上狀態的截圖:檔名就是狀態引用的 shotId,原樣放(不跟場景 id 走)。
   for (const p of Object.values(merged.pages)) {
-    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }> };
-    for (const sid of [q.shotId, ...(q.states ?? []).map((s) => s.shotId)]) {
+    const q = p as RawPage & { shotId?: string; states?: Array<{ shotId?: string }>; variants?: Array<{ shotId?: string }> };
+    for (const sid of [q.shotId, ...(q.states ?? []).map((s) => s.shotId), ...(q.variants ?? []).map((v) => v.shotId)]) {
       if (!sid || filled.has(sid) || target.screenshotPages.has(sid) || !opts.screenshotsInBundle.has(sid)) continue;
       uploads.push({ from: sid, to: sid });
       filled.add(sid);

@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { apiPost } from '../../api/client.ts';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { apiGet, apiPost } from '../../api/client.ts';
 import type { RLang } from '../report/reportText.ts';
 import { PageInfo, deleteEdgeOp, type EditPage, type HintsApi } from './MemoryEditor.tsx';
 import { OpStage, type StageMarker } from './OpStage.tsx';
@@ -16,6 +16,9 @@ import {
   opKey,
   pageOps,
   popupHandlers,
+  variantKey,
+  variantOps,
+  type MemVariant,
   spinOpOf,
   type MemOp,
   type OpEdit,
@@ -55,6 +58,11 @@ const T = {
   summaryNoPath: ['{ops} 個操作 · {ready} 個會直接執行 · 還沒有完整腳本', '{ops} actions · {ready} replayed directly · no full script yet', '{ops} 个操作 · {ready} 个会直接运行 · 还没有完整脚本', '{ops} 件の操作 · {ready} 件は直接実行 · 完全なスクリプトはまだありません', '동작 {ops}개 · {ready}개는 바로 실행 · 아직 전체 스크립트 없음'],
   tabScript: ['腳本與操作', 'Script & actions', '脚本与操作', 'スクリプトと操作', '스크립트 및 동작'],
   tabStates: ['彈窗 / 狀態', 'Popups / states', '弹窗 / 状态', 'ポップアップ / 状態', '팝업 / 상태'],
+  stackTitle: ['這個場景疊了 {n} 張畫面', '{n} screens stacked in this scene', '这个场景叠了 {n} 张画面', 'このシーンには {n} 枚の画面が重なっています', '이 장면에 화면 {n}장이 겹쳐 있습니다'],
+  stackClicks: ['點過 {n} 處', '{n} clicks', '点过 {n} 处', '{n} か所クリック', '{n}곳 클릭'],
+  stackShared: ['全部共用', 'Shared by all', '全部共用', 'すべて共通', '전체 공통'],
+  stackSharedTip: ['「全部共用」= 整個場景的操作位置;某一張沒有自己的位置時,AI 用這裡的。', '"Shared by all" = the scene-wide positions; the AI uses them when an image has no position of its own.', '「全部共用」= 整个场景的操作位置;某一张没有自己的位置时,AI 用这里的。', '「すべて共通」= シーン全体の操作位置。画像に独自の位置がないとき AI はこれを使います。', '"전체 공통" = 장면 전체의 동작 위치. 이미지에 자체 위치가 없으면 AI가 이것을 씁니다.'],
+  stackOneHint: ['這張圖上只顯示「這張圖被點了哪裡」;拖曳或重新指定位置只會改這一張。AI 認出是這一張時照這裡的位置操作。', 'Only where this image was clicked is shown; dragging or re-picking changes this image only. When the AI recognizes this image, it uses these positions.', '这张图上只显示「这张图被点了哪里」;拖曳或重新指定位置只会改这一张。AI 认出是这一张时照这里的位置操作。', 'この画像でクリックされた位置だけを表示します。ドラッグや再指定はこの画像だけに適用されます。AI がこの画像だと認識したらこの位置で操作します。', '이 이미지에서 클릭된 위치만 표시합니다. 드래그나 다시 지정은 이 이미지에만 적용됩니다. AI가 이 이미지로 인식하면 이 위치로 조작합니다.'],
   tabInfo: ['畫面說明', 'Screen details', '画面说明', '画面の説明', '화면 설명'],
   tabCode: ['Appium 程式碼', 'Appium code', 'Appium 代码', 'Appium コード', 'Appium 코드'],
   howTitle: ['這裡的修改會用在哪裡', 'Where these edits are used', '这里的修改会用在哪里', 'ここでの編集の使われ方', '여기서 한 수정이 쓰이는 곳'],
@@ -197,7 +205,15 @@ export function ScreenStudio({
   const [toast, setToast] = useState<string | null>(null);
 
   const path = useMemo(() => findScriptPath(pages, edges, opEdits, pageId, rootPageId), [pages, edges, opEdits, pageId, rootPageId]);
-  const here = useMemo(() => pageOps(pageId, pages, edges, opEdits), [pageId, pages, edges, opEdits]);
+  // 場景疊裡的每一張畫面(依出現次數);選了一張 = 舞台只顯示「這張圖被點了哪裡」,改的也只套用這一張。
+  const variants = useMemo(() => [...(page?.variants ?? [])].sort((a, b) => b.count - a.count), [page]);
+  const [variantId, setVariantId] = useState<string | null>(() => (page?.variants?.length ?? 0) > 1 ? [...page!.variants!].sort((a, b) => b.count - a.count)[0]!.id : null);
+  const variant = variants.find((v) => v.id === variantId) ?? null;
+  const variantShots = useVariantShots(appId, variants);
+  const here = useMemo(
+    () => (variant ? variantOps(pageId, variant, opEdits) : pageOps(pageId, pages, edges, opEdits)),
+    [variant, pageId, pages, edges, opEdits],
+  );
   const stageOps = useMemo(() => (stageId === pageId ? here : pageOps(stageId, pages, edges, opEdits)), [stageId, pageId, here, pages, edges, opEdits]);
   const itemOf = (key: string, fromId: string): PageOpItem | undefined =>
     (fromId === pageId ? here : pageOps(fromId, pages, edges, opEdits)).find((x) => x.key === key);
@@ -232,6 +248,12 @@ export function ScreenStudio({
   };
   const removeOp = (it: PageOpItem) => {
     if (!window.confirm(tx('removeConfirm', lang))) return;
+    // 某一張畫面上的操作:有修正就清掉修正;AI 錄到的就停用(錄到的紀錄保留,只是不再照它做)。
+    if (it.key.includes('@var_')) {
+      if (focus === it.key) setFocus(null);
+      void send([it.edit ? { op: 'clearOp', key: it.key } : { op: 'setOp', key: it.key, disabled: true }], tx('saved', lang));
+      return;
+    }
     const k = it.key.split('>');
     const edge = edges.find((e) => e.fromPageId === k[0] && e.toPageId === k[1] && e.trigger?.kind === it.kind && (e.trigger?.target ?? '').trim() === it.target);
     const ops: Array<Record<string, unknown>> = [];
@@ -248,7 +270,7 @@ export function ScreenStudio({
     const op = adding.op ?? (needsPoint(adding.kind) ? undefined : defaultOp(adding.kind, 0.5, 0.5));
     if (!target || !op) return;
     const to = adding.to === 'self' ? pageId : adding.to;
-    const key = opKey(pageId, to, adding.kind, target);
+    const key = variant ? variantKey(opKey(pageId, to, adding.kind, target), variant.id) : opKey(pageId, to, adding.kind, target);
     const bodies: Array<Record<string, unknown>> = [];
     if (to !== pageId) bodies.push({ op: 'addEdge', fromPageId: pageId, toPageId: to, kind: adding.kind, target });
     bodies.push({ op: 'setOp', key, opData: op, verified: true });
@@ -374,9 +396,43 @@ export function ScreenStudio({
               </button>
             )}
             <p className="studio__stage-name">{stagePage?.name ?? stageId}</p>
+            {stageId === pageId && variants.length > 1 && (
+              <div className="studio__stack" role="group" aria-label={tx('stackTitle', lang, { n: variants.length })}>
+                <span className="studio__stack-title">{tx('stackTitle', lang, { n: variants.length })}</span>
+                <div className="studio__stack-strip">
+                  {variants.map((v, i) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`studio__stack-item${variantId === v.id ? ' is-active' : ''}`}
+                      onClick={() => { setVariantId(v.id); setFocus(null); setRepick(null); setAdding(null); }}
+                      aria-pressed={variantId === v.id}
+                      title={`${v.name || page.name} · ${tx('visits', lang, { n: v.count })}`}
+                    >
+                      {variantShots[v.shotId] ? <img src={variantShots[v.shotId]} alt="" loading="lazy" /> : <span className="studio__stack-noimg" />}
+                      <span className="studio__stack-n">{i + 1}</span>
+                      <span className="studio__stack-meta">{tx('visits', lang, { n: v.count })} · {tx('stackClicks', lang, { n: (v.ops ?? []).length })}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`studio__stack-item studio__stack-item--all${variantId === null ? ' is-active' : ''}`}
+                    onClick={() => { setVariantId(null); setFocus(null); setRepick(null); setAdding(null); }}
+                    aria-pressed={variantId === null}
+                    title={tx('stackSharedTip', lang)}
+                  >
+                    <span className="studio__stack-allicon" aria-hidden="true">▦</span>
+                    <span className="studio__stack-meta">{tx('stackShared', lang)}</span>
+                  </button>
+                </div>
+                <p className="studio__muted">{variant ? tx('stackOneHint', lang) : tx('stackSharedTip', lang)}</p>
+              </div>
+            )}
             <OpStage
               lang={lang}
-              {...(shots[stageId] ? { shotUrl: shots[stageId] } : {})}
+              {...(stageId === pageId && variant && variantShots[variant.shotId]
+                ? { shotUrl: variantShots[variant.shotId] }
+                : shots[stageId] ? { shotUrl: shots[stageId] } : {})}
               alt={stagePage?.name ?? stageId}
               markers={markers}
               pickLabel={pickLabel}
@@ -769,4 +825,24 @@ function CodeView({ lang, appId, appName, pageId, pages, edges, opEdits, path }:
       </pre>
     </div>
   );
+}
+
+/** 場景疊裡每一張畫面的截圖網址(依 shotId 取 presigned URL)。 */
+function useVariantShots(appId: string, variants: MemVariant[]): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const ids = variants.map((v) => v.shotId).join(',');
+  useEffect(() => {
+    let stop = false;
+    const list = [...new Set(ids.split(',').filter(Boolean))];
+    void Promise.all(list.map(async (id) => {
+      try {
+        const { url } = await apiGet<{ url: string }>(`/memory/screenshot?app=${encodeURIComponent(appId)}&page=${encodeURIComponent(id)}`);
+        return [id, url] as const;
+      } catch {
+        return [id, ''] as const;
+      }
+    })).then((r) => { if (!stop) setUrls(Object.fromEntries(r.filter(([, u]) => u))); });
+    return () => { stop = true; };
+  }, [appId, ids]);
+  return urls;
 }

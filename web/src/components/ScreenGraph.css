@@ -433,3 +433,7 @@
   outline-offset: 3px;
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand, #ff2d95) 25%, transparent);
 }
+/* 場景疊:卡片後面多畫兩層,看起來像一疊畫面(點開可以一張一張看、一張一張標)。 */
+.sg-node--stack {
+  box-shadow: 5px 5px 0 -1px var(--surface-2, #2a3346), 5px 5px 0 0 var(--border, #445), 10px 10px 0 -1px var(--surface-2, #2a3346), 10px 10px 0 0 var(--border, #445);
+}

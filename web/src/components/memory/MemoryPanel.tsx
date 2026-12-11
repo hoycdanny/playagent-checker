@@ -16,7 +16,7 @@ import {
 import { ScreenStudio } from './ScreenStudio.tsx';
 import MemoryTransfer from './MemoryTransfer.tsx';
 import type { SceneState } from './SceneStates.tsx';
-import type { MemOp, OpEdit, SelfOp } from './memoryScript.ts';
+import type { MemOp, MemVariant, OpEdit, SelfOp } from './memoryScript.ts';
 import { listSep, pick5 } from '../../i18n/locale5.ts';
 import './ScreenStudio.css';
 import './MemoryTransfer.css';
@@ -51,6 +51,8 @@ export interface MemPage {
   states?: SceneState[];
   /** 截圖改用這個檔名。 */
   shotId?: string;
+  /** 場景疊裡的每一張畫面(各自的截圖與點擊位置)。 */
+  variants?: MemVariant[];
 }
 export interface MemEdge {
   fromPageId: string;

@@ -430,6 +430,7 @@ async function main() {
   let prevPageId = null, prevAction = null, navAction = null, prevTarget = '';
   let navOp = null; // 上一步實際執行的操作細節(0~1 座標),記進記憶地圖供記憶腳本重播 / 匯出
   let prevStateId = null; // 上一步畫面若是場景上的狀態(彈窗 / 中獎 / 教學),它的 id:那一步的操作記成「怎麼處理這個狀態」
+  let prevVariantId = null; // 上一步是場景裡的哪一張畫面:那一步的點擊記在那一張上
   let prevScreen = '';
   let pendingCmds = []; // 尚未得到有效回應的測試人員指令
   let consecFail = 0;
@@ -929,9 +930,11 @@ async function main() {
 
     // 記憶地圖:建/更新畫面節點 + 轉移邊。
     // 彈窗 / 中獎 / 教學 / 載入記在目前所在的場景(prevPageId)底下,不長新節點(見 memoryGraph.mjs)。
-    const { pageId: pid, isNew, stateId, stateIsNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module, hostPageId: prevPageId });
+    const { pageId: pid, isNew, stateId, stateIsNew, variantId, variantIsNew } = upsertPage(struct, { name: screenName, pHash: curPhash, module: cmd.module, hostPageId: prevPageId });
     if (isNew) await s3put(`${MEM_PREFIX}/screenshots/${pid}.png`, Buffer.from(shot, 'base64'), 'image/png').catch(() => {});
     if (stateIsNew) await s3put(`${MEM_PREFIX}/screenshots/${stateId}.png`, Buffer.from(shot, 'base64'), 'image/png').catch(() => {});
+    // 場景裡明顯不同的新樣子:存一張,記憶地圖上疊在場景底下,點開可逐張看 / 標點擊位置。
+    if (variantIsNew) await s3put(`${MEM_PREFIX}/screenshots/${variantId}.png`, Buffer.from(shot, 'base64'), 'image/png').catch(() => {});
     // 記憶命中(在 recordTransition 之前判斷,才分得出是不是舊記憶)。
     const memHit = memTrace.onStep({
       pageId: pid, screenName, prevPageId, navAction, prevTarget, screenChanged: effectiveChanged,
@@ -941,9 +944,9 @@ async function main() {
     console.log(memTrace.formatLog(i, memHit));
     await s3put(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json').catch(() => {});
     if (prevPageId && pid) {
-      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp });
-      else if (!effectiveChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId });
-      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId });
+      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
+      else if (!effectiveChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
+      else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId, variantId: prevVariantId });
     }
     struct.lastUpdatedAt = new Date().toISOString();
     await s3put(`${MEM_PREFIX}/structure.json`, JSON.stringify(struct), 'application/json').catch(() => {});
@@ -1122,7 +1125,7 @@ async function main() {
     prevAction = cmd.action; // 給 prompt 用
     if (cmd.screen) prevScreen = screenName;
     if (pid) {
-      prevPageId = pid; prevStateId = stateId ?? null; navAction = cmd.action; prevTarget = typeof cmd.target === 'string' ? cmd.target : '';
+      prevPageId = pid; prevStateId = stateId ?? null; prevVariantId = variantId ?? null; navAction = cmd.action; prevTarget = typeof cmd.target === 'string' ? cmd.target : '';
       navOp = actOk && !cmd.override ? opFromCmd(cmd, cw, ch) : null;
     }
     else if (cmd.action !== 'wait') { navAction = cmd.action; prevTarget = ''; navOp = null; }

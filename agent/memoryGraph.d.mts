@@ -23,6 +23,19 @@ export interface GraphPage {
   mergedIds?: string[];
   /** 截圖改用這個檔名(screenshots/<shotId>.png)。 */
   shotId?: string;
+  /** 場景裡每一種明顯不同的樣子(疊放;各自一張截圖與點擊位置)。 */
+  variants?: GraphVariant[];
+}
+/** 場景裡的一張畫面:它的截圖、指紋,以及在它上面被點了哪裡。 */
+export interface GraphVariant {
+  id: string;
+  shotId: string;
+  pHashes: string[];
+  count: number;
+  name: string;
+  ops: Array<GraphSelfOp & { toPageId: string | null }>;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
 }
 /** 場景上的一個狀態。 */
 export interface GraphState {
@@ -91,21 +104,22 @@ export declare function emptyStructure(appName?: string): GraphStructure;
 export declare function upsertPage(
   struct: GraphStructure,
   frame: { name?: string; pHash?: string | null; module?: string; at?: string; hostPageId?: string | null },
-): { pageId: string; isNew: boolean; stateId?: string; stateIsNew?: boolean; stateKind?: string };
+): { pageId: string; isNew: boolean; stateId?: string; stateIsNew?: boolean; stateKind?: string; variantId?: string; variantIsNew?: boolean };
+export declare function nearestVariant(page: GraphPage | null | undefined, pHash: string | null | undefined, maxDist?: number): GraphVariant | null;
 export declare function recordTransition(
   struct: GraphStructure,
   fromId: string | null,
   toId: string | null,
-  opts?: { action?: string; target?: string; op?: unknown },
+  opts?: { action?: string; target?: string; op?: unknown; variantId?: string | null },
 ): void;
-export declare function recordMiss(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; stateId?: string | null }): void;
-export declare function recordSelfOp(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; op?: unknown; stateId?: string | null }): void;
+export declare function recordMiss(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; stateId?: string | null; variantId?: string | null }): void;
+export declare function recordSelfOp(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; op?: unknown; stateId?: string | null; variantId?: string | null }): void;
 export declare function sanitizeOp(raw: unknown): GraphOp | null;
 export declare function identifyPage(
   struct: GraphStructure,
   pHash: string | null | undefined,
   opts?: { maxDist?: number; margin?: number },
-): { pageId: string; dist: number; transient: boolean; overlay?: boolean; stateId?: string } | null;
+): { pageId: string; dist: number; transient: boolean; overlay?: boolean; stateId?: string; variantId?: string } | null;
 export declare function overlayKind(name: string | undefined | null, module?: string | null): 'loading' | 'popup' | 'result' | 'tutorial' | null;
 export declare function sceneKeyOf(module: string | undefined | null): string | null;
 export declare function pageIdResolver(struct: unknown): { any: (id: string) => string; full: (id: string) => string | undefined; isCurrent: (id: string) => boolean };

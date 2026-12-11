@@ -11,7 +11,7 @@
  *
  * 純函式 + 一個小狀態物件(runner 每次測試建一個);不碰 S3 / 裝置,方便測試。
  */
-import { canonicalName, normTarget, sanitizeOp } from './memoryGraph.mjs';
+import { canonicalName, normTarget, sameTarget, sanitizeOp } from './memoryGraph.mjs';
 import { edgeKey } from './operatorMemory.mjs';
 
 /** 自動啟用需要的最少成功次數。 */
@@ -174,10 +174,11 @@ function mentions(text, name, min = 2) {
  * @param {string} [c.version] 這次測試的 App 版本
  * @param {object} c.state createReflexState()
  */
-export function chooseReflex({ struct, edits, pageId, task = '', focus = '', version, state }) {
+export function chooseReflex({ struct, edits, pageId, task = '', focus = '', version, state, variantId }) {
   const page = struct?.pages?.[pageId];
   if (!page || page.transient) return null;
   const opEdits = edits?.opEdits ?? {};
+  const forVariant = variantOverride(page, variantId, opEdits);
   const goalText = `${focus} ${task}`;
   const popup = POPUP_RE.test(page.name) || Object.keys(page.aliases ?? {}).some((n) => POPUP_RE.test(n));
   // 到了測試要做事的畫面(目標文字提到這個畫面)→ 停下來交給 AI(彈窗除外)。
@@ -205,7 +206,10 @@ export function chooseReflex({ struct, edits, pageId, task = '', focus = '', ver
     const relaxed = trust === 'learning';
     if (relaxed && !(popup && (e.hitCount ?? 0) >= REFLEX_MIN_HITS_POPUP && (e.missCount ?? 0) === 0)) continue;
     if (state?.demoted?.has(key)) continue;
-    const op = effectiveOp(e.op, edit);
+    // 認得是場景裡的哪一張:照那一張標 / 錄到的位置;那一張沒有才用場景共用的。
+    const v = forVariant(key, e.trigger.kind, e.trigger.target, e.toPageId);
+    if (v.disabled) continue;
+    const op = v.op ?? effectiveOp(e.op, edit);
     if (!op || op.a !== e.trigger.kind) continue;
     const target = String(e.trigger?.target ?? '');
     if (PURCHASE_RE.test(target)) continue;
@@ -256,6 +260,27 @@ export function chooseReflex({ struct, edits, pageId, task = '', focus = '', ver
   const dominant = strict.filter((x) => totalHits > 0 && (x.e.hitCount ?? 0) / totalHits >= DOMINANT_SHARE);
   if (dominant.length) return pick(dominant, 'dominant');
   return null;
+}
+
+/**
+ * 場景裡某一張畫面的操作位置(疊放的「每一張」,見 memoryGraph.mjs 的 variants)。
+ * 回一個查詢函式 (key, kind, target, toPageId) → { op?, disabled? }:
+ *   測試人員在這一張上標的(opEdits[`${key}@${variantId}`])> 在這一張上錄到的 > 沒有(呼叫端用場景共用的)。
+ * toPageId = null 代表留在同一場景的操作。
+ */
+export function variantOverride(page, variantId, opEdits = {}) {
+  const v = variantId ? (page?.variants ?? []).find((x) => x.id === variantId) : null;
+  return (key, kind, target, toPageId) => {
+    if (!v) return {};
+    const edit = opEdits?.[`${key}@${v.id}`];
+    if (edit?.disabled) return { disabled: true };
+    const mine = sanitizeOp(edit?.op);
+    if (mine && mine.a === kind) return { op: mine };
+    const self = !toPageId || toPageId === page.id;
+    const rec = (v.ops ?? []).find((o) => o.kind === kind && (self ? !o.toPageId || o.toPageId === page.id : o.toPageId === toPageId) && sameTarget(o.target, target));
+    const op = sanitizeOp(rec?.op);
+    return op && op.a === kind ? { op } : {};
+  };
 }
 
 /**
@@ -335,10 +360,11 @@ export function spinOpReliable({ hitCount = 0, missCount = 0 } = {}) {
  * 「出邊」而不是 selfOp。結果 55 次點 SPIN 只有 3 次走到迴圈,其餘 52 次每局多問一次 AI
  * (每次約 7.6 秒);日誌裡那條 tap SPIN(成功 9 / 失敗 0)就擺在旁邊卻用不到。
  */
-export function chooseSpinOp({ struct, edits, pageId, version, state, step = 0 }) {
+export function chooseSpinOp({ struct, edits, pageId, version, state, step = 0, variantId }) {
   const page = struct?.pages?.[pageId];
   if (!page || page.transient) return null;
   const opEdits = edits?.opEdits ?? {};
+  const forVariant = variantOverride(page, variantId, opEdits);
 
   const cands = [];
   for (const s of pageSelfOps(page, pageId, opEdits)) {
@@ -367,7 +393,8 @@ export function chooseSpinOp({ struct, edits, pageId, version, state, step = 0 }
   const list = cands
     .map((c) => {
       const edit = opEdits[c.key];
-      return { ...c, edit, trust: opTrust(c.counts, edit), op: effectiveOp(c.recorded, edit) };
+      const v = forVariant(c.key, c.kind, c.target, c.self ? null : c.key.split('>')[1]);
+      return { ...c, edit, trust: v.disabled ? 'disabled' : opTrust(c.counts, edit), op: v.op ?? effectiveOp(c.recorded, edit) };
     })
     // 測試人員停用的不碰;其餘看成功率(見 spinOpReliable 的註解)。
     .filter((x) => x.op && x.op.a === x.kind && x.trust !== 'disabled' && !state?.demoted?.has(x.key)
