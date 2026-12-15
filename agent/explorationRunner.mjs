@@ -1244,6 +1244,8 @@ async function main() {
   let spinDoneRejects = 0;
   // 畫面全黑時的「完成」宣告:先攔幾次讓過場結束,仍全黑就判失敗(黑畫面不是完成的證據)。
   const BLANK_DONE_REJECT_CAP = 3;
+  // 測項全部完成的宣告:核對者看最後截圖駁回 1 次 → 退回那一項再做;第 2 次 → 判受阻(不判通過)。
+  const ITEM_VERIFY_CAP = 2;
   let blankDoneRejects = 0;
   // 停輪判定要盯的區域(每步依截圖方向更新;影片判定與截圖退路共用同一組)。
   let spinRois = SPIN_CROPS_PORTRAIT;
@@ -1443,6 +1445,7 @@ async function main() {
   let teamPending = null; // 進行中的輔助 Agent 核對(在動作後等待畫面穩定時跑)
   let teamDoneRejects = 0;
   let agentDoneOverrides = 0; // 決策 Agent 下 done、但視覺 Agent 判斷要繼續 → 被駁回的次數
+  let itemVerifyRejects = 0;  // 測項全部完成的宣告被核對者(看最後截圖)駁回的次數
   const stepPlans = new Map(); // 步驟 index → 決策 Agent 這一步的決定
   // 步驟 index → 這一步看到的畫面記下的轉場(上一步的動作造成的)。輔助 Agent 事後判「到了不是預期的畫面」
   // 時,用它把那一次成功收回(recordWrongTransition),錯誤路徑才不會被記成已驗證。
@@ -3232,7 +3235,44 @@ async function main() {
         const vd = team && !operatorDirected && !authoritativeDone && teamDoneRejects < vetoCap
           ? await team.verifyDone({ index: i, observation: { screen: cmd.screen, thinking: cmd.thinking, obs: cmd.obs } }).catch(() => null)
           : null;
-        if (vd && vd.ok === false) {
+        // 【測項完成要有畫面證據】權威完成不讓輔助 Agent 用知識庫延伸項目否決,但「視覺 Agent 自己宣告、
+        // 自己確認」看錯畫面時兩次都會錯(客戶回報:停在帳密登入頁卻判「已進入大廳」,報告通過)。
+        // 所以另請核對者看最後一張截圖、只核對腳本列的測項。沒證據 → 退回那一項再給一次機會;
+        // 第二次還是沒證據 → 判受阻(Blocked),不判通過。核對不了(沒有 Agent / 呼叫失敗)→ 照原本規則。
+        const iv = team && !operatorDirected && authoritativeDone && itemVerifyRejects < ITEM_VERIFY_CAP
+          ? await team.verifyItems({
+            index: i,
+            items: scriptTracker ? scriptTracker.items() : undefined,
+            observation: { screen: cmd.screen, thinking: cmd.thinking, evidence: scriptTracker?.evidence ?? '' },
+            image: { b64: ds.b64, format: visionFmt },
+          }).catch(() => null)
+          : null;
+        if (iv) step.itemCheck = iv;
+        if (iv && iv.ok === false) {
+          itemVerifyRejects++;
+          const list = scriptTracker ? scriptTracker.items() : team?.scriptItems ?? [];
+          const n = iv.firstUnmet || list.length || 1;
+          const itemText = String(list[n - 1] ?? '').slice(0, 120);
+          console.log(`[測項核對] 第 ${i} 步:宣告全部完成,但第 ${n} 項沒有畫面證據(第 ${itemVerifyRejects} 次):${iv.missing || '—'}`);
+          if (itemVerifyRejects >= ITEM_VERIFY_CAP) {
+            finalState = 'fail';
+            finalMsg = `測項完成未經證實(Blocked):第 ${n}/${list.length || n} 項「${itemText}」沒有畫面證據(${iv.missing || '核對者在最後畫面看不到'})。` +
+              `AI 宣告全部完成 ${itemVerifyRejects} 次都沒通過核對,不判通過。最後畫面「${screenName}」。`;
+            console.log(`[測項核對] ${finalMsg}`);
+            break;
+          }
+          scriptTracker?.reopen(n);
+          team?.setScriptStep(n);
+          if (scriptProgress) scriptProgress = { ...scriptProgress, current: n, done: Math.min(scriptProgress.done, n - 1) };
+          cmd.action = 'wait'; cmd.duration = 2;
+          cmd.x = undefined; cmd.y = undefined; cmd.x2 = undefined; cmd.y2 = undefined;
+          cmd.thinking = `[拒絕假完成] 核對者看最後畫面,第 ${n} 項「${itemText}」沒有證據:${iv.missing || '—'}。` + String(cmd.thinking || '');
+          cmd.override = 'reject_done';
+          step.action = 'wait'; step.override = 'reject_done'; step.thinking = cmd.thinking; delete step.expect;
+          controlNote = `【測項核對|測項為主】你宣告全部完成,但核對者看這張畫面,第 ${n} 項「${itemText}」還沒有證據:${iv.missing || '畫面與測項不符'}。` +
+            '請重新確認目前實際在哪個畫面(不要沿用之前的判斷),把這一項真的做到;做不到就說明被什麼擋住。';
+          stuckCount = 0;
+        } else if (vd && vd.ok === false) {
           teamDoneRejects++;
           cmd.action = 'wait'; cmd.duration = 2;
           cmd.x = undefined; cmd.y = undefined; cmd.x2 = undefined; cmd.y2 = undefined;

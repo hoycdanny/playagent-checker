@@ -23,6 +23,8 @@ export interface ScriptTracker {
   items(): string[];
   observe(raw: unknown, evidence?: string): ScriptEvent;
   tick(): ScriptBlocked | null;
+  /** 獨立核對發現第 n 項沒有證據:退回到那一項。 */
+  reopen(n: number): void;
   promptSection(): string;
   turnNote(): string;
 }

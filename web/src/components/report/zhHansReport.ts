@@ -8,6 +8,8 @@
  * A test keeps the table in step with the backend literals and rejects Traditional-only characters in the values.
  */
 export const ZH_HANS_REPORT: ReadonlyArray<readonly [string, string]> = [
+  ["AI 宣告測項全部完成,但{0}在最後畫面沒有證據,不判通過(Blocked),需人工判讀", "AI 宣告测项全部完成,但{0}在最后画面没有证据,不判通过(Blocked),需人工判读"],
+  ["測項完成未經證實:{0}", "测项完成未经证实:{0}"],
   ["以腳本點擊這個元件(不是玩家操作,元件可以是隱藏的)", "以脚本点击这个元件(不是玩家操作,元件可以是隐藏的)"],
   ["把文字填進這個欄位(看得見的欄位照輸入方式填,隱藏欄位用腳本設定值)", "把文字填进这个字段(看得见的字段照输入方式填,隐藏字段用脚本设置值)"],
   ["元件存在且在畫面上看得見", "元件存在且在画面上看得见"],

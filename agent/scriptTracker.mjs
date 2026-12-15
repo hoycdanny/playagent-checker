@@ -86,6 +86,18 @@ export function createScriptTracker({ items, itemBudget = DEFAULT_ITEM_BUDGET })
       return res;
     },
 
+    /**
+     * 獨立核對發現第 n 項其實沒有證據:退回到那一項(前面的維持已完成),重新計步。
+     * 「只增不減」只防模型亂報;這是核對者看了截圖的結論,要能退回。
+     */
+    reopen(n) {
+      if (total === 0) return;
+      const k = Math.max(1, Math.min(total, Math.floor(Number(n)) || total));
+      pendingFinal = false;
+      done = k - 1;
+      itemSteps = 0;
+    },
+
     /** 每執行一步呼叫一次;超過這一項的時間盒回傳 blocked 資訊。 */
     tick() {
       if (total === 0 || pendingFinal) return null;

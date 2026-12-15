@@ -419,6 +419,9 @@ async function main() {
   teamForCost = team;
   if (team) console.log(`[team] 決策 Agent=${AGENT_MODEL || '(未啟用)'} 輔助 Agent=${SUBAGENT_MODEL || '(未啟用)'}`);
   const stepPlans = new Map(); // 步驟 index → 決策 Agent 這一步的決定
+  // 測項全部完成的宣告:核對者看最後截圖駁回 1 次 → 退回那一項再做;第 2 次 → 判受阻(不判通過)。
+  const ITEM_VERIFY_CAP = 2;
+  let itemVerifyRejects = 0;
   const stepTransitions = new Map(); // 步驟 index → 這一步記下的轉場(輔助 Agent 判 unexpected 時收回,見 recordWrongTransition)
   let teamPending = null;      // 輔助 Agent 對上一步的背景核對(不擋主迴圈)
 
@@ -1063,6 +1066,37 @@ async function main() {
       const vd = team?.enabled.subagent && !operatorDirected && !authoritativeDone && teamDoneRejects < vetoCap
         ? await team.verifyDone({ index: i, observation: { screen: screenName, thinking: cmd.thinking, ...(cmd.obs ? { obs: cmd.obs } : {}) } }).catch(() => null)
         : null;
+      // 【測項完成要有畫面證據】權威完成時另請核對者看最後一張截圖、只核對腳本列的測項(見 Device Farm runner)。
+      // 沒證據 → 退回那一項再給一次機會;第二次還是沒證據 → 判受阻(Blocked),不判通過。
+      const iv = team && !operatorDirected && authoritativeDone && itemVerifyRejects < ITEM_VERIFY_CAP
+        ? await team.verifyItems({
+          index: i,
+          observation: { screen: screenName, thinking: cmd.thinking, evidence: typeof cmd.scriptEvidence === 'string' ? cmd.scriptEvidence : '' },
+          image: { b64: ds.b64, format: visionFmt },
+        }).catch(() => null)
+        : null;
+      if (iv) step.itemCheck = iv;
+      if (iv && iv.ok === false) {
+        itemVerifyRejects++;
+        const list = team.scriptItems ?? [];
+        const n = iv.firstUnmet || list.length || 1;
+        const itemText = String(list[n - 1] ?? '').slice(0, 120);
+        console.log(`[測項核對] 第 ${i} 步:宣告全部完成,但第 ${n} 項沒有畫面證據(第 ${itemVerifyRejects} 次):${iv.missing || '—'}`);
+        if (itemVerifyRejects >= ITEM_VERIFY_CAP) {
+          finalState = 'fail';
+          finalMsg = `測項完成未經證實(Blocked):第 ${n}/${list.length || n} 項「${itemText}」沒有畫面證據(${iv.missing || '核對者在最後畫面看不到'})。` +
+            `AI 宣告全部完成 ${itemVerifyRejects} 次都沒通過核對,不判通過。最後畫面「${screenName}」。`;
+          console.log(`[測項核對] ${finalMsg}`);
+          await s3put(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json').catch(() => {});
+          break;
+        }
+        team.setScriptStep(n);
+        step.action = 'wait'; step.override = 'reject_done'; delete step.expect;
+        await s3put(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json').catch(() => {});
+        controlNote = `\n【測項核對|測項為主】你宣告全部完成,但核對者看這張畫面,第 ${n} 項「${itemText}」還沒有證據:${iv.missing || '畫面與測項不符'}。` +
+          '請重新確認目前實際在哪個頁面(不要沿用之前的判斷),把這一項真的做到;做不到就說明被什麼擋住。';
+        continue;
+      }
       if (vd && vd.ok === false) {
         teamDoneRejects++;
         // 這一步改記成等待:它沒有對頁面做任何事,報告不該把它當成一次有效操作。

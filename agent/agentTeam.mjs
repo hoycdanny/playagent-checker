@@ -340,6 +340,16 @@ const DONE_SYSTEM = `你是遊戲自動化測試的「輔助 Agent」,負責核�
 載入中、過場、只完成一部分、只是「看起來差不多」都不算完成。
 只輸出 JSON:{"ok":true|false,"missing":"還缺什麼(沒有就空字串,40 字內)"}`;
 
+const ITEMS_SYSTEM = `你是遊戲自動化測試的「獨立核對者」。看得到畫面的視覺 Agent 宣告測試腳本的測項全部完成;你要獨立確認它有沒有看錯。
+規則:
+1. 只核對測試腳本列出的測項。腳本沒寫的事(知識庫、遊戲任務、每日獎勵、多轉幾局)不算缺漏。
+2. 有附圖時,畫面現況以附圖為準;其他 Agent 對畫面的描述可能看錯。
+3. 要求「進入 / 到達某個畫面」的測項:附圖或步驟紀錄要看得到那個畫面的特徵(例如大廳要有遊戲清單或餘額)。停在登入選擇、帳號密碼輸入、載入、錯誤畫面都不算到達。
+4. 要求做滿次數的測項(例如 20 局):步驟紀錄只列最近幾步、看不到全部時,以進度摘要與畫面數值為準;沒有反證就不要只因為「看不到全部」判未完成。若紀錄顯示根本沒進到能做這件事的畫面,就是未完成。
+5. 條件式測項(「若出現…就…」):條件沒出現算完成。
+6. 只有在有具體反證(附圖的畫面與測項不符,或紀錄顯示沒做到)時才判 ok=false。
+只輸出 JSON:{"ok":true|false,"firstUnmet":<第一個沒有證據的測項編號,全部有就 0>,"missing":"沒有證據的是什麼、畫面實際是什麼(40 字內)"}`;
+
 const SUMMARY_SYSTEM = `你是遊戲自動化測試的「輔助 Agent」。把以下步驟紀錄整理成 5 行以內的進度摘要(做過什麼、走到哪、遇過哪些阻礙、哪些方法無效),給決策 Agent 參考。只輸出摘要文字。`;
 
 /**
@@ -392,9 +402,13 @@ export function createAgentTeam({
    *   實測 us.openai.gpt-5.6-luna 的自動快取連發三次相同前綴 cacheRead 都是 0(只一直寫),
    *   加上明確 cachePoint 後第二次起 cacheRead 2,953 / cacheWrite 33。
    */
-  async function call(seat, system, user, maxTokens, traceIndex, traceTag) {
+  async function call(seat, system, user, maxTokens, traceIndex, traceTag, images = []) {
     const modelId = seat === 'agent' ? agentModel : subagentModel;
     if (!modelId || failStreak[seat] >= 5) return null;
+    // 附圖(目前只有測項核對會附最後一張截圖)。模型不收圖 → 呼叫端退回純文字。
+    const imgBlocks = (Array.isArray(images) ? images : [])
+      .filter((im) => im && typeof im.b64 === 'string' && im.b64)
+      .map((im) => ({ image: { format: im.format === 'jpeg' ? 'jpeg' : 'png', source: { bytes: Buffer.from(im.b64, 'base64') } } }));
     const t0 = Date.now();
     const staticText = typeof user === 'string' ? '' : String(user?.staticText ?? '');
     const dynamicText = typeof user === 'string' ? user : String(user?.dynamicText ?? '');
@@ -405,9 +419,9 @@ export function createAgentTeam({
     const send = (withSampling, withSystem = true, withCache = false) => {
       // 固定前綴獨立成一個 content block,尾端放 cachePoint;後面接每步會變的部分。
       const head = withSystem ? staticText : `${system}\n\n${staticText}`;
-      const content = withCache && staticText
+      const content = [...imgBlocks, ...(withCache && staticText
         ? [{ text: head }, { cachePoint: { type: 'default' } }, { text: dynamicText }]
-        : [{ text: withSystem ? userText : `${system}\n\n${userText}` }];
+        : [{ text: withSystem ? userText : `${system}\n\n${userText}` }])];
       return bedrock.send(new ConverseCommand({
         modelId,
         ...(withSystem ? { system: [{ text: system }] } : {}),
@@ -471,7 +485,7 @@ export function createAgentTeam({
       modelId,
       channel: 'bedrock-converse',
       ok: !error,
-      request: { turnText: userText.slice(0, 6000), imageCount: 0, messageTurns: 1, systemChars: system.length },
+      request: { turnText: userText.slice(0, 6000), imageCount: imgBlocks.length, messageTurns: 1, systemChars: system.length },
       rawResponse: rawText,
       ...(usage ? { tokens: usage } : {}),
       ...(error ? { error } : {}),
@@ -649,6 +663,44 @@ export function createAgentTeam({
       const r = await call('subagent', DONE_SYSTEM + directive, user, DONE_MAX_TOKENS, index, 'subagent-done');
       if (!r || typeof r.ok !== 'boolean') return null;
       return { ok: r.ok, missing: str(r.missing, 160) };
+    },
+
+    /**
+     * 測項為主的「全部完成」宣告:獨立看最後一張截圖,逐項核對有沒有證據。
+     * 視覺 Agent 自己宣告、自己確認,看錯畫面時兩次都會錯(客戶回報:停在帳密登入頁,
+     * 卻判定「已進入大廳」通過)。這裡只核對腳本列出的測項,不延伸知識庫的項目。
+     * 回 { ok, firstUnmet, missing, withImage } 或 null(無法核對 → runner 照原本規則)。
+     * @param {object} c
+     * @param {number} c.index
+     * @param {string[]} [c.items] 測項(與 runner 的打勾清單同一份編號)
+     * @param {{screen?:string, thinking?:string, evidence?:string}} c.observation
+     * @param {{b64:string, format?:string}|null} [c.image] 最後一張截圖
+     */
+    async verifyItems({ index, items, observation, image }) {
+      const seat = enabled.subagent ? 'subagent' : enabled.agent ? 'agent' : null;
+      if (!seat) return null;
+      const list = Array.isArray(items) && items.length ? items.map((t) => String(t)) : steps;
+      const itemText = list.length ? list.map((s, k) => `${k + 1}. ${s}`).join('\n') : String(task || '').slice(0, 2000);
+      const user = (withImage) => [
+        withImage ? '【附圖】測試結束前的最後一張截圖(畫面現況以這張為準)。' : '【沒有附圖】只能依文字紀錄判斷。',
+        `【測試腳本的測項】\n${itemText}`,
+        summary ? `【進度摘要】\n${summary}` : '',
+        `【最近步驟】\n${historyText()}`,
+        `【畫面數值】${factsText()}`,
+        `【視覺 Agent 宣告全部完成】畫面「${str(observation?.screen, 60) || '?'}」;證據:${str(observation?.evidence, 160) || '—'};說明:${clip(observation?.thinking, 400)}`,
+      ].filter(Boolean).join('\n\n');
+      const parse = (r, withImage) => {
+        if (!r || typeof r.ok !== 'boolean') return null;
+        const n = Math.floor(Number(r.firstUnmet));
+        const firstUnmet = r.ok ? 0 : Number.isFinite(n) && n >= 1 && n <= Math.max(1, list.length) ? n : Math.max(1, list.length);
+        return { ok: r.ok, firstUnmet, missing: str(r.missing, 160), withImage };
+      };
+      if (image?.b64) {
+        const r = parse(await call(seat, ITEMS_SYSTEM + directive, user(true), DONE_MAX_TOKENS, index, `${seat}-items`, [image]), true);
+        if (r) return r;
+      }
+      // 模型不收圖或呼叫失敗:退回純文字再核對一次。
+      return parse(await call(seat, ITEMS_SYSTEM + directive, user(false), DONE_MAX_TOKENS, index, `${seat}-items-text`), false);
     },
   };
 }

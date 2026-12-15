@@ -519,6 +519,21 @@ function classifyTerminal(state: string, message: string | undefined, steps: Evi
       finding: { ...base, title: L(`測項卡住:${where}`, `Blocked: ${whereEn}`), description: descL(msg, msg, locale, `The run stopped as Blocked: ${whereEn} was not completed within its step budget.`), severity: 'medium', category: 'functional', classification: 'NEEDS_TRIAGE', certainty: 'deterministic' },
     };
   }
+  // 測項完成未經證實(runner 測項核對):AI 宣告全部完成,但核對者看最後截圖找不到某一項的證據 → Blocked。
+  // 不判通過(客戶回報:停在帳密登入頁卻判「已進入大廳」通過),也不算遊戲缺陷。
+  if (/測項完成未經證實\(Blocked\)/.test(msg)) {
+    const item = /第 (\d+)\/(\d+) 項「([^」]*)」/.exec(msg);
+    const where = item ? `第 ${item[1]}/${item[2]} 項「${item[3]}」` : '某個測項';
+    const whereEn = item
+      ? isLocalized(locale) ? `item ${item[1]}/${item[2]}` : `item ${item[1]}/${item[2]} "${item[3]}"`
+      : 'a test item';
+    return {
+      blocked: true,
+      classification: 'NEEDS_TRIAGE',
+      reason: L(`AI 宣告測項全部完成,但${where}在最後畫面沒有證據,不判通過(Blocked),需人工判讀`, `The AI declared every test item done, but ${whereEn} has no evidence on the final screen; not passed (Blocked) — needs triage`),
+      finding: { ...base, title: L(`測項完成未經證實:${where}`, `Unverified completion: ${whereEn}`), description: descL(msg, msg, locale, `The AI declared every test item done, but an independent check of the final screenshot found no evidence for ${whereEn}.`), severity: 'medium', category: 'functional', classification: 'NEEDS_TRIAGE', certainty: 'deterministic' },
+    };
+  }
   if (/VLM 連續 \d+ 次回應無法解析/.test(msg) || last?.modelError) {
     return {
       blocked: true,
