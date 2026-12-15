@@ -58,6 +58,8 @@ export function createLiveVideo({ client, put, prefix, size, maxBacklog = 3, pre
   let failures = 0;
   let dropped = 0;
   let gaps = 0;
+  /** 最近拉回的一段(截圖被系統遮黑時,從這裡取畫面給 AI;見 latestSegment)。 */
+  let latest = null;
 
   async function tick() {
     if (busy || !active) return;
@@ -88,6 +90,7 @@ export function createLiveVideo({ client, put, prefix, size, maxBacklog = 3, pre
         const buf = Buffer.from(String(b64 || ''), 'base64');
         if (buf.length > 0) {
           await put(`${prefix}/live/${name}`, buf, 'video/mp4');
+          latest = { name, buf, at: Date.now() };
           if (onSegment) {
             // 證據分析失敗不能中斷即時影片上傳;slot capture 自己會在 manifest 記 analysisFailures。
             // Promise.resolve 包起來:消費端忘了回 Promise 也不能把整條上傳迴圈打掛。
@@ -132,6 +135,14 @@ export function createLiveVideo({ client, put, prefix, size, maxBacklog = 3, pre
     get gapStats() { return { dropped, gaps }; },
     /** circuit breaker 跳掉了(連續失敗太多次)→ 呼叫端不該再期待影片。 */
     get dead() { return dead; },
+    /**
+     * 最近拉回的一段影片({ name, buf, at }),超過 maxAgeMs 回 null。
+     * 用途:Android 15+ 畫面上有密碼欄位時,takeScreenshot 會被系統遮黑,但 screenrecord 錄得到
+     * (客戶回報:即時畫面正常、給 Agent 的截圖是黑的,判斷迴圈一直重啟裝置)。
+     */
+    latestSegment(maxAgeMs = 8000) {
+      return latest && Date.now() - latest.at <= maxAgeMs ? latest : null;
+    },
     /** 最近 8 秒內有成功上傳 → 前端可用影片;否則 runner 應回退截圖輪播。 */
     healthy() { return active && !dead && Date.now() - lastOkAt < 8000; },
     async start() {

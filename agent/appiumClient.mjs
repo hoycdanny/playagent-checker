@@ -10,7 +10,7 @@
  */
 import { attach, remote } from 'webdriverio';
 import { androidKeyCode, circleSequence, pathSequence } from './gestures.mjs';
-import { judgeTypedText } from './inputCheck.mjs';
+import { judgeTypedText, screenUnchanged } from './inputCheck.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -561,9 +561,21 @@ export class AppiumClient {
      * 回 true = 可以收工(確認成功,或無法確認);false = 確定沒進去或管道不可用 → 換下一個。
      * 鍵盤留到最後才收:中途收鍵盤可能讓欄位失焦,下一個管道就白試了。
      */
+    const snap = async () => { try { return await this.#driver.takeScreenshot(); } catch { return null; } };
+    /**
+     * 讀不到欄位(null)時再看畫面:輸入前後截圖完全一樣 = 字沒有進去,當成 false 換下一個管道
+     * (見 inputCheck.screenUnchanged;遊戲自繪輸入框讀回空字串,原本會被當成成功)。
+     */
+    const judge = async (before) => {
+      const verified = await this.#verifyTyped(want);
+      if (verified !== null || !before) return { verified };
+      await sleep(300);
+      return screenUnchanged(before, await snap()) ? { verified: false, visual: 'unchanged' } : { verified };
+    };
     const attempt = async (how, fn) => {
+      const before = await snap();
       try { await fn(); } catch { return false; }
-      last = { how, verified: await this.#verifyTyped(want) };
+      last = { how, ...(await judge(before)) };
       return last.verified !== false;
     };
     // 優先用 UiAutomator2 的 `mobile: type`(底層文字注入,不觸發畫面輸入法互動,避免軟鍵盤遮住按鈕致卡死)。
@@ -577,8 +589,9 @@ export class AppiumClient {
     }
     if (!ok) {
       // 最後一個管道不吞錯:連逐字送鍵都失敗代表裝置連線有問題,要讓上層的連續失敗計數看到。
+      const before = await snap();
       await this.#driver.keys(want.split(''));
-      last = { how: 'keys', verified: await this.#verifyTyped(want) };
+      last = { how: 'keys', ...(await judge(before)) };
     }
     if (!keepKeyboard) await this.#hideKeyboard();
     return last;

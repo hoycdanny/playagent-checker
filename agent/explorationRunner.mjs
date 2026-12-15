@@ -49,7 +49,7 @@ import { createLiveVideo, recordSize } from './liveVideo.mjs';
 import { createWindowsCapture } from './windowsCapture.mjs';
 import { createWindowsRecorder } from './windowsRecorder.mjs';
 import { createWindowsLogs } from './windowsLogs.mjs';
-import { createSlotVideoCapture } from './slotVideoCapture.mjs';
+import { createSlotVideoCapture, extractLastFramePng } from './slotVideoCapture.mjs';
 import { createSpinSettle } from './spinSettle.mjs';
 import { createMediaRecorder } from './mediaAudio.mjs';
 import { SCENE_CROP, isBlocked, normDir, turnDir } from './moveFeedback.mjs';
@@ -1244,6 +1244,8 @@ async function main() {
   let spinDoneRejects = 0;
   // 畫面全黑時的「完成」宣告:先攔幾次讓過場結束,仍全黑就判失敗(黑畫面不是完成的證據)。
   const BLANK_DONE_REJECT_CAP = 3;
+  // 截圖 base64 小於這個長度才檢查是不是全黑(彩色遊戲畫面約 3MB PNG;全黑的只有幾十 KB)。
+  const BLANK_SHOT_B64 = 400_000;
   // 測項全部完成的宣告:核對者看最後截圖駁回 1 次 → 退回那一項再做;第 2 次 → 判受阻(不判通過)。
   const ITEM_VERIFY_CAP = 2;
   let blankDoneRejects = 0;
@@ -1485,6 +1487,32 @@ async function main() {
     }
   }
 
+  /** 上一個動作送完的時間:截圖被遮黑時,只用這之後錄到的影片畫面(見 liveFrameAfter)。 */
+  let lastActDoneAt = 0;
+  /**
+   * 即時影片裡「動作之後」的最後一張畫面(PNG base64,縮放成截圖尺寸),沒有回 null。
+   * 分段在錄完、被拉回後才拿得到,最後一張大約是拉回前 1.4 秒;太舊(還是動作之前的畫面)就等新的一段,
+   * 最多等 4 秒。畫面本身也是全黑就不用(那是真的黑畫面,不是截圖被遮)。
+   */
+  const liveFrameAfter = async (sinceMs, dim) => {
+    if (!liveVideo?.latestSegment) return null;
+    for (let waited = 0; waited <= 4000; waited += 500) {
+      const seg = liveVideo.latestSegment(10_000);
+      if (seg && seg.at - 1500 >= sinceMs) {
+        try {
+          const png = await extractLastFramePng(seg.buf, dim ? { width: dim.w, height: dim.h } : {});
+          const b64 = png.toString('base64');
+          const g = await grayGrid(b64).catch(() => null);
+          return g && frameIsBlank(g) !== true ? b64 : null;
+        } catch (e) {
+          console.warn('[螢幕分享保護] 取即時影片畫面失敗:', String(e?.message || e).slice(0, 160));
+          return null;
+        }
+      }
+      await sleep(500);
+    }
+    return null;
+  };
   let liveBusy = false;
   let liveLastShotAt = 0;
   /** 即時畫面最近一張原圖(PNG base64)—— 接管時當「動作前的畫面」,省一次同步截圖。 */
@@ -1962,6 +1990,21 @@ async function main() {
     const prefetched = Boolean(pendingShot);
     try { shot = pendingShot ?? await timedAsync(tm, 'shot', () => client.takeScreenshot()); pendingShot = null; } catch (e) { consecFail++; if (consecFail >= CONSEC_FAIL_LIMIT) { finalState = 'error'; finalMsg = '連續截圖失敗'; break; } continue; }
     if (prefetched) tm.shotPrefetched = 1;
+    // 【截圖被遮黑 → 改用即時影片的畫面】Android 15+ 畫面上有密碼欄位時,takeScreenshot 會被系統遮黑,
+    // 但 screenrecord(即時影片)錄得到。客戶回報:左邊即時畫面正常、給 Agent 的截圖是黑的,判斷迴圈
+    // 無法操作而一直重啟裝置。全黑的 PNG 很小,先用大小篩掉一般畫面,不多花一次取格子。
+    let shotFromLive = false;
+    if (PLATFORM === 'android' && MAGICK && liveVideo && shot.length < BLANK_SHOT_B64) {
+      const g0 = await grayGrid(shot).catch(() => null);
+      if (g0 && frameIsBlank(g0) === true) {
+        const live = await liveFrameAfter(lastActDoneAt, pngSize(Buffer.from(shot, 'base64')));
+        if (live) {
+          shot = live;
+          shotFromLive = true;
+          console.log(`[螢幕分享保護] 第 ${i} 步:截圖是全黑的,改用即時影片的最後一張畫面給 AI`);
+        }
+      }
+    }
     // 即時推截圖到 S3(只給前端看)→ 背景上傳,不擋決策。
     s3putBg(`${PREFIX}/screenshots/${i}.png`, Buffer.from(shot, 'base64'), 'image/png');
 
@@ -2823,6 +2866,8 @@ async function main() {
     if (!cmd.parseFailed && typeof cmd.memo === 'string' && cmd.memo.trim()) progressMemo = cmd.memo.trim().slice(0, 400);
     const step = { index: i, action: cmd.action, screen: screenName, thinking: cmd.thinking,
       ...(progressMemo ? { memo: progressMemo } : {}),
+      // 截圖被系統遮黑,這一步 AI 看的是即時影片的畫面(畫質較低、約晚 1~2 秒)。
+      ...(shotFromLive ? { shotSource: 'live-video' } : {}),
       // x/y 為「縮圖空間」座標(與標記圖一致);deviceXY 為實際送裝置的截圖像素座標,供除錯比對。
       ...(cmd.x != null ? { x: cmd.x, y: cmd.y, deviceX: toDeviceX(cmd.x), deviceY: toDeviceY(cmd.y) } : {}),
       // move 動作額外記 dir/holdMs(除錯用:之前排查 move 不生效時,step json 完全沒存方向與
@@ -3475,6 +3520,7 @@ async function main() {
       } else
       await timedAsync(tm, 'act', () => client.act(deviceCmd));
       actOk = true;
+      lastActDoneAt = Date.now();
       if (cmd.action === 'type') {
         // 【輸入驗真】裝置端會回報這段字到底有沒有進到欄位裡(見 appiumClient.#typeText):
         // verified=false 是確定性證據(欄位讀回來沒有這段字),null = 無法確認(密碼遮罩、
@@ -3485,10 +3531,11 @@ async function main() {
         if (chk) {
           step.typeCheck = chk;
           s3putBg(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json');
-          console.log(`[輸入驗真] 第 ${i} 步:管道 ${chk.how}、${chk.verified === true ? '已確認字在欄位裡' : chk.verified === false ? '欄位裡沒有這段字' : '無法確認(密碼遮罩或讀不到元件)'}`);
+          console.log(`[輸入驗真] 第 ${i} 步:管道 ${chk.how}、${chk.verified === true ? '已確認字在欄位裡' : chk.verified === false ? (chk.visual === 'unchanged' ? '讀不到欄位,輸入前後畫面完全沒變' : '欄位裡沒有這段字') : '無法確認(密碼遮罩或讀不到元件)'}`);
         }
         if (chk?.verified === false) {
-          controlNote += `【系統|輸入沒有進去】剛才的 type 已經送到裝置,但讀回那個欄位發現文字沒有進去(三種輸入管道都試過了)。`
+          controlNote += `【系統|輸入沒有進去】剛才的 type 已經送到裝置,但${chk.visual === 'unchanged' ? '輸入前後畫面完全沒變(欄位裡沒有出現任何字)' : '讀回那個欄位發現文字沒有進去'}(三種輸入管道都試過了)。`
+            + `不要點「OK / 確定 / 登入」把空白的欄位送出去。`
             + `常見原因與對策:(1) 焦點不在輸入框 → 先 tap 輸入框正中心,看到游標或鍵盤彈出再 type;`
             + `(2) 這是遊戲自繪的輸入框或自製數字鍵盤(不是系統輸入框)→ 系統層的文字注入無效,`
             + `請改用畫面上的按鍵一個字一個字 tap;(3) 欄位有長度或字元限制 → 確認要輸入的內容符合規則。`

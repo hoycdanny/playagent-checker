@@ -33,3 +33,22 @@ export function judgeTypedText(want, got) {
   if (MASK.test(trimmed)) return trimmed.length === w.length ? null : false;
   return false;
 }
+
+/**
+ * 讀不到欄位(judgeTypedText 回 null)時的補充證據:輸入前後兩張截圖「一個位元都沒變」= 畫面上
+ * 什麼都沒出現,字沒有進去(客戶回報:帳號欄輸入後仍是空白,讀回來是空字串 → null → 當成成功)。
+ *
+ * 只在「確定沒變」時回 true,其餘一律 false(不知道):
+ *  - 游標閃爍、鍵盤動畫會讓兩張不同 → 回 false,維持原本行為,不會誤判成失敗。
+ *  - 太小的圖(全黑 / 全白,例如 Android 15 有密碼欄位時整個畫面被遮黑)兩張本來就一樣 → 不比,
+ *    否則已經打進去的密碼會被當成沒進去,再打一次變成重複。
+ * @param {string|null|undefined} before 輸入前的截圖(base64 PNG)
+ * @param {string|null|undefined} after  輸入後的截圖
+ * @param {{minB64?: number}} [o] 小於這個長度視為退化畫面,不比較
+ * @returns {boolean}
+ */
+export function screenUnchanged(before, after, { minB64 = 20000 } = {}) {
+  if (typeof before !== 'string' || typeof after !== 'string') return false;
+  if (before.length < minB64 || after.length < minB64) return false;
+  return before === after;
+}

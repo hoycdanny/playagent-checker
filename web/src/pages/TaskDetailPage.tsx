@@ -569,8 +569,11 @@ export default function TaskDetailPage() {
         {!verdict && state === 'fail' && (
           <p className="detail__triage detail__triage--fail">{t('trend.triageFail')}</p>
         )}
+        {/* 附上實際的錯誤訊息:只寫「查環境或基礎設施」時,使用者看不出是哪裡出錯(客戶回報:模擬器環境錯誤)。 */}
         {state === 'error' && (
-          <p className="detail__triage detail__triage--error">{t('trend.triageError')}</p>
+          <p className="detail__triage detail__triage--error">
+            {t('trend.triageError')}{message ? ` — ${stripStepPrefix(message)}` : ''}
+          </p>
         )}
       </header>
       {/* 手動建立快照:測試人員接管畫面操作(例如登入 Google)後按「存成快照」。放在標題下方,任何分頁都看得到。 */}

@@ -102,6 +102,20 @@ export async function extractEvidenceFrame(mp4, offsetMs, { roi = null, format =
   });
 }
 
+/**
+ * MP4 的最後一張畫面 → PNG,縮放到 width×height(截圖的尺寸,點擊座標才對得上)。
+ * 截圖被系統遮黑時,runner 用即時影片的最後一張代替(見 liveVideo.latestSegment)。
+ */
+export async function extractLastFramePng(mp4, { width, height } = {}) {
+  if (!Buffer.isBuffer(mp4) || mp4.length === 0) throw new TypeError('mp4 must be a non-empty Buffer');
+  const scale = width > 0 && height > 0 ? ['-vf', `scale=${Math.round(width)}:${Math.round(height)}`] : [];
+  return withTempMp4(mp4, (file) => runFfmpeg(
+    ['-sseof', '-0.4', '-i', file, '-an', '-frames:v', '1', ...scale, '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+    null,
+    { maxBytes: 24 * 1024 * 1024 },
+  ));
+}
+
 function segmentStart(name) {
   const m = /^s(\d{13})\.mp4$/.exec(String(name));
   return m ? Number(m[1]) : null;
