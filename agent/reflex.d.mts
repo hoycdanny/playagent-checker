@@ -15,7 +15,13 @@ export interface ReflexState {
   recent: string[];
   chain: number;
   crossVersionFailed: boolean;
+  /** 導航記憶的重播步數:key → 最近幾次重播的步數(繞圈偵測)。 */
+  navReplays: Map<string, number[]>;
 }
+export declare const NAV_LOOP_WINDOW: number;
+export declare const NAV_LOOP_TIMES: number;
+/** 記一次導航記憶的重播;回 true = 這條路徑在繞圈。 */
+export declare function noteNavReplay(state: ReflexState | null | undefined, key: string, step: number): boolean;
 /** 這個操作是不是「轉一局付費 SPIN」(AutoSpin / 免費遊戲不算)。 */
 export declare function isPaidSpinTarget(kind: string | undefined, target: string | undefined): boolean;
 /** 這個 SPIN 操作的成功紀錄夠不夠好(成功率門檻,不要求零失敗)。 */

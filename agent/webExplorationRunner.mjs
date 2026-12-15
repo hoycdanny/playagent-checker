@@ -35,7 +35,7 @@ import { createTakeover, takeoverDeviceCmd } from './takeover.mjs';
 import { createDomRunner } from './domChecks.mjs';
 import { evidencePromptSection, evidenceFields } from './evidenceProtocol.mjs';
 import { languageDirective, runnerText } from './localeText.mjs';
-import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure, resolveEditIds, resolveHintIds } from './memoryGraph.mjs';
+import { upsertPage, recordTransition, recordMiss, recordSelfOp, recordWrongTransition, compactStructure, resolveEditIds, resolveHintIds } from './memoryGraph.mjs';
 import { opFromCmd } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { createClipRecorder } from './webClipRecorder.mjs';
@@ -419,6 +419,7 @@ async function main() {
   teamForCost = team;
   if (team) console.log(`[team] 決策 Agent=${AGENT_MODEL || '(未啟用)'} 輔助 Agent=${SUBAGENT_MODEL || '(未啟用)'}`);
   const stepPlans = new Map(); // 步驟 index → 決策 Agent 這一步的決定
+  const stepTransitions = new Map(); // 步驟 index → 這一步記下的轉場(輔助 Agent 判 unexpected 時收回,見 recordWrongTransition)
   let teamPending = null;      // 輔助 Agent 對上一步的背景核對(不擋主迴圈)
 
   // 決策 Agent 要能從「可操作元件清單」裡挑,視覺 Agent 就得每步回報 elements。
@@ -944,8 +945,10 @@ async function main() {
     console.log(memTrace.formatLog(i, memHit));
     await s3put(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json').catch(() => {});
     if (prevPageId && pid) {
-      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
-      else if (!effectiveChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
+      if (prevPageId !== pid) {
+        recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
+        stepTransitions.set(i, { from: prevPageId, to: pid, action: navAction, target: prevTarget, variantId: prevVariantId });
+      } else if (!effectiveChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
       else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId, variantId: prevVariantId });
     }
     struct.lastUpdatedAt = new Date().toISOString();
@@ -980,6 +983,12 @@ async function main() {
           prevStep.review = { effect: rv.effect, ...(rv.note ? { note: rv.note } : {}), ...(rv.issues.length ? { issues: rv.issues } : {}) };
           await s3put(`${PREFIX}/steps/${prevStep.index}.json`, JSON.stringify(prevStep), 'application/json').catch(() => {});
         }
+        // 上一步換了畫面,但輔助 Agent 判斷「到了不是預期的畫面」:那次轉場不算成功(下一步寫回記憶時一起上傳)。
+        const tr = stepTransitions.get(idx);
+        if (rv?.effect === 'unexpected' && tr && recordWrongTransition(struct, tr.from, tr.to, tr)) {
+          console.log(`[記憶地圖] 第 ${idx} 步:輔助 Agent 判斷上一步到了預期外的畫面(${rv.note || '—'}),「${tr.action} ${tr.target}」這次不算成功、記成走錯`);
+        }
+        stepTransitions.delete(idx);
         const cur = steps.find((s) => s.index === idx);
         if (rv && cur && Object.keys(rv.facts).length) {
           cur.facts = rv.facts;

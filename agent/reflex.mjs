@@ -118,7 +118,25 @@ export function effectiveOp(recorded, edit) {
 }
 
 export function createReflexState() {
-  return { demoted: new Set(), spinCooldown: new Map(), recent: [], chain: 0, crossVersionFailed: false };
+  return { demoted: new Set(), spinCooldown: new Map(), recent: [], chain: 0, crossVersionFailed: false, navReplays: new Map() };
+}
+
+/** 同一條導航記憶在幾步之內重播幾次算「繞圈」(見 noteNavReplay)。 */
+export const NAV_LOOP_WINDOW = 10;
+export const NAV_LOOP_TIMES = 3;
+
+/**
+ * 記一次導航記憶的重播,回 true = 這條路徑在繞圈(NAV_LOOP_WINDOW 步內已重播 NAV_LOOP_TIMES 次)。
+ * 照記憶走到了記錄的目的地,卻又回到原處再走同一條 —— 代表那個目的地不是腳本要去的地方
+ * (客戶回報:點到相鄰的「帳號登入」,一直進帳密頁、退回、再照錯誤座標點,累計 67 次)。
+ * 重播不經輔助 Agent 核對,只能靠這個在執行中擋下來。
+ */
+export function noteNavReplay(state, key, step) {
+  if (!state || !key) return false;
+  if (!(state.navReplays instanceof Map)) state.navReplays = new Map();
+  const list = [...(state.navReplays.get(key) ?? []), step].filter((s) => step - s < NAV_LOOP_WINDOW);
+  state.navReplays.set(key, list);
+  return list.length >= NAV_LOOP_TIMES;
 }
 
 /**

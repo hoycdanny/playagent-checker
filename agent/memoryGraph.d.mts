@@ -60,6 +60,8 @@ export interface GraphEdge {
   trigger: { kind: string; label?: string; target?: string };
   hitCount: number;
   missCount: number;
+  /** 走錯次數:點下去到的不是預期的畫面(見 recordWrongTransition)。 */
+  wrongCount?: number;
   /** 最近一次造成這個轉場的操作細節(可重播)。 */
   op?: GraphOp;
 }
@@ -113,6 +115,7 @@ export declare function recordTransition(
   opts?: { action?: string; target?: string; op?: unknown; variantId?: string | null },
 ): void;
 export declare function recordMiss(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; stateId?: string | null; variantId?: string | null }): void;
+export declare function recordWrongTransition(struct: GraphStructure, fromId: string, toId: string, opts?: { action?: string; target?: string; variantId?: string | null }): boolean;
 export declare function recordSelfOp(struct: GraphStructure, pageId: string, opts?: { action?: string; target?: string; op?: unknown; stateId?: string | null; variantId?: string | null }): void;
 export declare function sanitizeOp(raw: unknown): GraphOp | null;
 export declare function identifyPage(

@@ -712,6 +712,35 @@ export function recordMiss(struct, pageId, { action, target, stateId, variantId 
 }
 
 /**
+ * 走錯路:上一步的轉場已經記成一次成功,事後確認它「到了不是要去的畫面」(輔助 Agent 判 unexpected,
+ * 或照記憶重播後一直繞回原處)。把那一次成功收回、記一次失敗,並標 wrongCount。
+ * 有失敗紀錄的路徑不會再被記憶腳本自動重播(opTrust 要求 0 失敗),給 AI 的摘要也改列成「曾走錯」。
+ * 客戶回報:點到相鄰的「帳號登入」卻記成「立即遊玩」的已驗證路徑,累計 67 次後每次都照錯誤座標重播。
+ * 回 true = 有找到並修正那條路徑。
+ */
+export function recordWrongTransition(struct, fromId, toId, { action, target, variantId } = {}) {
+  if (!fromId || !toId || fromId === toId || !INTERACTIVE.has(action)) return false;
+  const tgt = normTarget(target);
+  let hit = false;
+  for (const o of variantById(struct, fromId, variantId)?.ops ?? []) {
+    if (o.kind === action && (o.toPageId ?? null) === toId && sameTarget(o.target, tgt)) {
+      o.hitCount = Math.max(0, (o.hitCount ?? 0) - 1);
+      o.missCount = (o.missCount ?? 0) + 1;
+      hit = true;
+    }
+  }
+  const edge = (struct.edges ?? []).find((e) => e.fromPageId === fromId && e.toPageId === toId
+    && e.trigger?.kind === action && sameTarget(e.trigger?.target, tgt));
+  if (edge) {
+    edge.hitCount = Math.max(0, (edge.hitCount ?? 0) - 1);
+    edge.missCount = (edge.missCount ?? 0) + 1;
+    edge.wrongCount = (edge.wrongCount ?? 0) + 1;
+    hit = true;
+  }
+  return hit;
+}
+
+/**
  * 同一畫面上「畫面有變、但還是同一個畫面」的操作(例如拉霸機按 SPIN 轉輪、切換分頁)。
  * 記在 page.selfOps(以動作 + 目標去重,最多 12 種),SPIN 迴圈靠它知道要點哪裡。
  */
@@ -974,6 +1003,7 @@ export function compactStructureWithMap(input, edits) {
     }
     edge.hitCount += e.hitCount ?? 1;
     edge.missCount += e.missCount ?? 0;
+    if (e.wrongCount) edge.wrongCount = (edge.wrongCount ?? 0) + e.wrongCount;
     // 操作細節:保留最新的一次(合併重複邊時以錄製時間較新者為準)。
     const op = sanitizeOp(e.op);
     if (op && op.a === kind && (!edge.op || String(op.at ?? '') >= String(edge.op.at ?? ''))) edge.op = op;
@@ -1098,7 +1128,7 @@ export function summarizeForAgent(struct, maxChars = 1800) {
     .join('、'));
   // 人工標註的路徑(測試人員在記憶關係圖親手畫的)一律視為可靠並排最前面。
   const edges = s.edges
-    .filter((e) => (e.manual || e.hitCount > e.missCount) && (e.manual || !s.pages[e.fromPageId]?.transient))
+    .filter((e) => (e.manual || (e.hitCount > e.missCount && !e.wrongCount)) && (e.manual || !s.pages[e.fromPageId]?.transient))
     .sort((a, b) => (b.manual ? 1 : 0) - (a.manual ? 1 : 0) || b.hitCount - a.hitCount);
   if (edges.length) {
     lines.push('已驗證的操作路徑(成功次數/失敗次數;標「人工標註」= 測試人員親自確認的正確路徑,優先參考):');
@@ -1111,6 +1141,12 @@ export function summarizeForAgent(struct, maxChars = 1800) {
   if (unreliable.length) {
     lines.push('常失敗的操作(避免重複嘗試):');
     for (const e of unreliable) lines.push(`- 在「${nameOf(e.fromPageId)}」${e.trigger.label}(成功 ${e.hitCount} / 失敗 ${e.missCount})`);
+  }
+  // 曾走錯:點下去到的不是那顆按鈕該去的畫面(多半是點到相鄰的按鈕)。不要照記錄的座標點,重新看畫面找按鈕。
+  const wrong = s.edges.filter((e) => !e.manual && e.wrongCount > 0 && !unreliable.includes(e)).slice(0, 10);
+  if (wrong.length) {
+    lines.push('曾走錯的操作(到了不是預期的畫面,可能點到相鄰的按鈕;不要照舊座標,重新在畫面上找正確的按鈕):');
+    for (const e of wrong) lines.push(`- 在「${nameOf(e.fromPageId)}」${e.trigger.label} 曾到了「${nameOf(e.toPageId)}」(走錯 ${e.wrongCount} 次)`);
   }
   // 各場景常出現的狀態(彈窗 / 中獎 / 教學)與處理方式:遊戲每次畫面不同,但會出現哪些彈窗、怎麼關,是可以學的。
   const stateLines = [];

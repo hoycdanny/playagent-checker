@@ -71,8 +71,8 @@ import { uitarsEnabled, decideUitars } from './uitarsClient.mjs';
 import { loadAppCredentials, substituteText } from './secretsResolver.mjs';
 import { evidencePromptSection, evidenceFields } from './evidenceProtocol.mjs';
 import { languageDirective, runnerText } from './localeText.mjs';
-import { upsertPage, recordTransition, recordMiss, recordSelfOp, compactStructure, identifyPage, forgetHash, resolveEditIds, resolveHintIds } from './memoryGraph.mjs';
-import { REFLEX_MAX_CHAIN, chooseReflex, chooseStateReflex, chooseSpinOp, cmdFromOp, coolSpinOp, createReflexState, isPaidSpinTarget, opFromCmd, parseSpinCount, rtpSummary, spinCooledDown } from './reflex.mjs';
+import { upsertPage, recordTransition, recordMiss, recordSelfOp, recordWrongTransition, compactStructure, identifyPage, forgetHash, resolveEditIds, resolveHintIds } from './memoryGraph.mjs';
+import { NAV_LOOP_TIMES, NAV_LOOP_WINDOW, REFLEX_MAX_CHAIN, chooseReflex, chooseStateReflex, chooseSpinOp, cmdFromOp, coolSpinOp, createReflexState, isPaidSpinTarget, noteNavReplay, opFromCmd, parseSpinCount, rtpSummary, spinCooledDown } from './reflex.mjs';
 import { createMemoryTrace } from './memoryTrace.mjs';
 import { PerfMonitor } from './perfMonitor.mjs';
 import { conditionRecord, parseNetworkCondition } from './networkConditions.mjs';
@@ -1444,6 +1444,9 @@ async function main() {
   let teamDoneRejects = 0;
   let agentDoneOverrides = 0; // 決策 Agent 下 done、但視覺 Agent 判斷要繼續 → 被駁回的次數
   const stepPlans = new Map(); // 步驟 index → 決策 Agent 這一步的決定
+  // 步驟 index → 這一步看到的畫面記下的轉場(上一步的動作造成的)。輔助 Agent 事後判「到了不是預期的畫面」
+  // 時,用它把那一次成功收回(recordWrongTransition),錯誤路徑才不會被記成已驗證。
+  const stepTransitions = new Map();
   // 每一步:視覺 Agent 看圖並列出可操作元件 → 決策 Agent 選動作 → runner 執行 → 輔助 Agent 背景核對。
   if (team?.enabled.agent && !USE_UITARS) system += VISION_ELEMENTS_NOTE;
 
@@ -2182,7 +2185,16 @@ async function main() {
         const focus = scriptTracker ? (scriptTracker.items()[scriptTracker.current - 1] ?? '') : '';
         const d = chooseReflex({ struct, edits: appMemory.edits, pageId: here.pageId, task: TASK, focus, version: appVersion, state: reflexState, variantId: here.variantId });
         const c = d ? cmdFromOp(d.op, cw, ch) : null;
-        if (d && c) {
+        // 【繞圈偵測】同一條導航記憶短時間內一再重播 = 到了記錄的目的地又回到原處,那不是腳本要去的地方
+        // (多半是當初點到相鄰的按鈕)。這條本次停用、在記憶裡記成走錯,交回 AI 重新找按鈕。
+        // SPIN 按鈕本來就會反覆按,不算。
+        const navLoop = d && c && d.trust !== 'verified' && !isPaidSpinTarget(c.action, d.target) && noteNavReplay(reflexState, d.key, i);
+        if (navLoop) {
+          reflexState.demoted.add(d.key);
+          recordWrongTransition(struct, here.pageId, d.toPageId, { action: c.action, target: d.target, variantId: here.variantId });
+          console.log(`[記憶腳本] 第 ${i} 步:「${nameOf(here.pageId)}」${c.action}「${d.target}」在 ${NAV_LOOP_WINDOW} 步內重播 ${NAV_LOOP_TIMES} 次都繞回原處,記成走錯並交回 AI(${d.key})`);
+          reflexNotes.push(`在「${nameOf(here.pageId)}」照記憶${c.action}「${d.target}」會到「${nameOf(d.toPageId)}」,一直繞回這裡,那不是要去的地方;請重新在畫面上找正確的按鈕,不要照舊座標點`);
+        } else if (d && c) {
           // 導航腳本挑到的剛好是付費 SPIN 按鈕:這一下按下去機台就會轉一局,所以要走 SPIN 迴圈
           // 的流程(等停輪 + 讀數字 + 計入局數),不能當成單純的換頁操作。
           // job-mvep70wb 實測:chooseSpinOp 因成功率不足(46/26)拒絕這顆按鈕,導航腳本卻照按,
@@ -2988,8 +3000,10 @@ async function main() {
     if (prevPageId && pid) {
       // 畫面真的換了才建邊(觸發 = 上一步實際執行的動作 + 目標元件);同畫面且無變化 = 該操作失效一次。
       // navOp = 上一步實際執行的操作細節(相對座標),一起記下來,下次就能照記憶重播。
-      if (prevPageId !== pid) recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
-      else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
+      if (prevPageId !== pid) {
+        recordTransition(struct, prevPageId, pid, { action: navAction, target: prevTarget, op: navOp, variantId: prevVariantId });
+        stepTransitions.set(i, { from: prevPageId, to: pid, action: navAction, target: prevTarget, variantId: prevVariantId });
+      } else if (!screenChanged) recordMiss(struct, pid, { action: navAction, target: prevTarget, stateId: prevStateId, variantId: prevVariantId });
       // 同一畫面、畫面有變(例如按 SPIN 轉輪):記成這個畫面上的操作(SPIN 迴圈靠它)。
       else if (navOp) recordSelfOp(struct, pid, { action: navAction, target: prevTarget, op: navOp, stateId: prevStateId, variantId: prevVariantId });
     }
@@ -3672,6 +3686,12 @@ async function main() {
           prevStep.review = { effect: rv.effect, ...(rv.note ? { note: rv.note } : {}), ...(rv.issues.length ? { issues: rv.issues } : {}) };
           s3putBg(`${PREFIX}/steps/${prevStep.index}.json`, JSON.stringify(prevStep), 'application/json');
         }
+        // 上一步的動作換了畫面,但輔助 Agent 判斷「到了不是預期的畫面」:那次轉場不算成功(下一次寫回記憶時一起上傳)。
+        const tr = stepTransitions.get(idx);
+        if (rv?.effect === 'unexpected' && tr && recordWrongTransition(struct, tr.from, tr.to, tr)) {
+          console.log(`[記憶地圖] 第 ${idx} 步:輔助 Agent 判斷上一步到了預期外的畫面(${rv.note || '—'}),「${tr.action} ${tr.target}」這次不算成功、記成走錯`);
+        }
+        stepTransitions.delete(idx);
         const cur = steps.find((s) => s.index === idx);
         if (rv && cur && Object.keys(rv.facts).length) {
           cur.facts = rv.facts;
