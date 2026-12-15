@@ -1489,6 +1489,8 @@ async function main() {
 
   /** 上一個動作送完的時間:截圖被遮黑時,只用這之後錄到的影片畫面(見 liveFrameAfter)。 */
   let lastActDoneAt = 0;
+  /** 最近一次「輸入沒有進去」(typeCheck.verified=false)是第幾步:下一步不讓記憶腳本照舊按送出。 */
+  let typeFailedStep = -2;
   /**
    * 即時影片裡「動作之後」的最後一張畫面(PNG base64,縮放成截圖尺寸),沒有回 null。
    * 分段在錄完、被拉回後才拿得到,最後一張大約是拉回前 1.4 秒;太舊(還是動作之前的畫面)就等新的一段,
@@ -2184,7 +2186,11 @@ async function main() {
     // SPIN 迴圈照跑(它本來就是這個任務要做的動作,而且每局都會自行驗證轉輪有沒有動)。
     const confirming = Boolean(scriptTracker?.pendingFinal);
     let reflexCmd = null;
-    if (REFLEX_ON && MAGICK && curPhash && !newCmds.length && !wrapUpAsked && !lastBattleMove) {
+    // 上一步輸入沒有進去:這一步不照記憶操作。記憶腳本看不到「輸入沒進去」的提醒,會照舊按「下一步 / OK」
+    // 把空白欄位送出(Device Farm 實測 job-mxomogwe:email 欄位空白,記憶腳本緊接著按 Next)。交給 AI 先把字輸入進去。
+    const typeJustFailed = typeFailedStep === i - 1;
+    if (typeJustFailed) console.log(`[記憶腳本] 第 ${i} 步:上一步輸入沒有進去,這一步不照記憶操作,交給 AI`);
+    if (REFLEX_ON && MAGICK && curPhash && !newCmds.length && !wrapUpAsked && !lastBattleMove && !typeJustFailed) {
       const here = herePage;
       const nameOf = (id) => struct.pages?.[id]?.name ?? '';
       // 1) 確認上一步反射的結果:到了預期畫面才繼續;載入中就等;沒反應記失敗並交回 AI。
@@ -3537,6 +3543,7 @@ async function main() {
           console.log(`[輸入驗真] 第 ${i} 步:管道 ${chk.how}、${chk.verified === true ? '已確認字在欄位裡' : chk.verified === false ? (chk.visual === 'unchanged' ? '讀不到欄位,輸入前後畫面完全沒變' : '欄位裡沒有這段字') : '無法確認(密碼遮罩或讀不到元件)'}`);
         }
         if (chk?.verified === false) {
+          typeFailedStep = i;
           controlNote += `【系統|輸入沒有進去】剛才的 type 已經送到裝置,但${chk.visual === 'unchanged' ? '輸入前後畫面完全沒變(欄位裡沒有出現任何字)' : '讀回那個欄位發現文字沒有進去'}(三種輸入管道都試過了)。`
             + `不要點「OK / 確定 / 登入」把空白的欄位送出去。`
             + `常見原因與對策:(1) 焦點不在輸入框 → 先 tap 輸入框正中心,看到游標或鍵盤彈出再 type;`
