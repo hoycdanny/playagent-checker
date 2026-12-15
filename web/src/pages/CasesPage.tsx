@@ -13,6 +13,8 @@ import { ExcelImport } from '../components/cases/ExcelImport.tsx';
 import { AcceptanceEditor } from '../components/cases/AcceptanceEditor.tsx';
 import { DomStepsHelper } from '../components/cases/DomStepsHelper.tsx';
 import { type DraftSpec, emptyDraftSpec, acceptanceToPayload } from '../components/cases/acceptanceSpec.ts';
+import { readNl, writeNl } from '../components/cases/nlYaml.ts';
+import { loc5 } from '../i18n/locale5.ts';
 import { reportLang } from '../components/report/reportText.ts';
 import './ListPage.css';
 import './CasesPage.css';
@@ -89,10 +91,24 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
   const [batchDeleting, setBatchDeleting] = useState(false);
 
   const editing = editingId != null;
-  // 停在自然語言分頁、而且有改動還沒套用到 YAML → 儲存會先套用(見 onSubmit)。
-  const nlPending = mode === 'nl' && nlDirty && (description.trim() !== '' || draftSpec.acceptance.length > 0);
   // 從記憶地圖範本帶入的基礎 YAML(供「範本感知 AI 編修」);null 表示非範本流程。
   const [baseYaml, setBaseYaml] = useState<string | null>(null);
+  // 停在自然語言分頁、而且有改動還沒寫進 YAML。
+  //  - 一般情況(nlDirect):描述 / 測試項目表直接寫進 YAML 再存,不經 AI(issue #8)。
+  //  - 記憶地圖範本的微調(baseYaml):描述是給 AI 的微調指令,要先請 AI 套用再存。
+  const nlChanged = mode === 'nl' && nlDirty;
+  const nlDirect = nlChanged && !baseYaml;
+  const nlPending = nlChanged && (nlDirect || description.trim() !== '');
+  /** YAML → 自然語言分頁的描述 / 測試項目表 / 備註(不經 AI)。 */
+  const loadNl = (y: string) => {
+    const nl = readNl(y);
+    setDescription(nl.description);
+    setDraftSpec((d) => ({ ...d, acceptance: nl.items, note: nl.note }));
+    setNlDirty(false);
+  };
+  /** 自然語言分頁的內容直接寫回 YAML(不經 AI);回寫好的 YAML。 */
+  const nlToYaml = (y: string) =>
+    writeNl(y, { description, items: draftSpec.acceptance, note: draftSpec.note }, loc5(locale), { name, app: appId });
   const [searchParams, setSearchParams] = useSearchParams();
 
   function resetForm() {
@@ -159,6 +175,8 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
       );
       setYaml(detail.yaml);
       syncFromYaml(detail.yaml);
+      // 自然語言分頁帶出目前案例的描述與測試項目,使用者改完可以直接存(issue #8)。
+      loadNl(detail.yaml);
     } catch {
       setError(t('page.loadError'));
     }
@@ -263,9 +281,12 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
       setError(t('cases.needApp'));
       return;
     }
-    // 自然語言分頁的改動還沒套用:先套用成 YAML 再存(套用結果已含操作行為 / 按鍵)。
     let toSave = withControls(yaml);
-    if (nlPending) {
+    if (nlDirect) {
+      // 自然語言分頁的內容直接寫進 YAML 再存(不經 AI)。
+      toSave = withControls(nlToYaml(yaml));
+    } else if (nlPending) {
+      // 範本微調指令:先請 AI 套用(套用結果已含操作行為 / 按鍵)。
       const drafted = await runDraft();
       if (!drafted) return;
       toSave = drafted;
@@ -362,7 +383,11 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
               role="tab"
               aria-selected={mode === 'nl'}
               className={`cases__tab ${mode === 'nl' ? 'cases__tab--active' : ''}`}
-              onClick={() => setMode('nl')}
+              onClick={() => {
+                // 從 YAML 分頁切回來:自然語言分頁跟著目前的 YAML(沒改過才同步,不蓋掉還沒存的輸入)。
+                if (mode !== 'nl' && !nlDirty && !baseYaml && yaml.trim()) loadNl(yaml);
+                setMode('nl');
+              }}
             >
               {t('cases.tabNL')}
             </button>
@@ -371,7 +396,16 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
               role="tab"
               aria-selected={mode === 'yaml'}
               className={`cases__tab ${mode === 'yaml' ? 'cases__tab--active' : ''}`}
-              onClick={() => setMode('yaml')}
+              onClick={() => {
+                // 自然語言分頁改過:切到 YAML 分頁時直接寫進 YAML,兩個分頁看到的內容一致。
+                if (nlDirect) {
+                  const y = nlToYaml(yaml);
+                  setYaml(y);
+                  syncFromYaml(y);
+                  setNlDirty(false);
+                }
+                setMode('yaml');
+              }}
             >
               {t('cases.tabYaml')}
             </button>
@@ -522,7 +556,7 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
                 ? t('cases.saving')
                 : drafting
                   ? t('cases.drafting')
-                  : nlPending
+                  : nlPending && !nlDirect
                     ? t('cases.applyAndSave')
                     : editing
                       ? t('cases.saveEdit')
@@ -536,7 +570,7 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
               {!name.trim() ? t('cases.needName') : t('cases.emptyYamlHint')}
             </p>
           )}
-          {nlPending && !saving && !drafting && (
+          {nlPending && !nlDirect && !saving && !drafting && (
             <p className="cases__save-hint" role="status">{t('cases.applyAndSaveHint')}</p>
           )}
         </form>
