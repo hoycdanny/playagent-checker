@@ -381,6 +381,8 @@ export function createAgentTeam({
   const noSystem = new Set();
   // 拒收 cachePoint 的模型(首次被拒後記住,之後都送純文字)。
   const noCache = new Set();
+  // 拒收圖片的模型(測項核對附截圖時被拒後記住)。
+  const noImage = new Set();
   const history = []; // { i, screen, action, goal, effect }
   let summary = '';
   let plan = null; // 最近一次決策(目標 / 預期 / 實際動作)
@@ -475,7 +477,11 @@ export function createAgentTeam({
       failStreak[seat] = 0;
     } catch (e) {
       error = { name: String(e?.name || 'Error'), message: String(e?.message || e).slice(0, 500) };
-      failStreak[seat]++;
+      // 模型不收圖:記住,之後改用別的座位或純文字(不算這個座位的連續失敗,否則會被停用)。
+      if (imgBlocks.length && /image/i.test(error.message)) {
+        noImage.add(modelId);
+        log(`[${seat}] ${modelId} 不支援圖片輸入,測項核對改用其他模型或純文字`);
+      } else failStreak[seat]++;
       log(`[${seat}] 呼叫失敗(${failStreak[seat]}):${error.message}`);
     }
     // 每個 Agent 每一步一筆互動紀錄(任務詳情頁「日誌檢視」)。不等上傳完成(決策在關鍵路徑上)。
@@ -677,8 +683,9 @@ export function createAgentTeam({
      * @param {{b64:string, format?:string}|null} [c.image] 最後一張截圖
      */
     async verifyItems({ index, items, observation, image }) {
-      const seat = enabled.subagent ? 'subagent' : enabled.agent ? 'agent' : null;
-      if (!seat) return null;
+      const seats = [enabled.subagent ? 'subagent' : null, enabled.agent ? 'agent' : null].filter(Boolean);
+      if (!seats.length) return null;
+      const modelOf = (s) => (s === 'agent' ? agentModel : subagentModel);
       const list = Array.isArray(items) && items.length ? items.map((t) => String(t)) : steps;
       const itemText = list.length ? list.map((s, k) => `${k + 1}. ${s}`).join('\n') : String(task || '').slice(0, 2000);
       const user = (withImage) => [
@@ -695,12 +702,19 @@ export function createAgentTeam({
         const firstUnmet = r.ok ? 0 : Number.isFinite(n) && n >= 1 && n <= Math.max(1, list.length) ? n : Math.max(1, list.length);
         return { ok: r.ok, firstUnmet, missing: str(r.missing, 160), withImage };
       };
+      // 附圖核對:輔助 Agent 優先;它的模型不收圖就換決策 Agent 的模型(同一個模型只試一次)。
       if (image?.b64) {
-        const r = parse(await call(seat, ITEMS_SYSTEM + directive, user(true), DONE_MAX_TOKENS, index, `${seat}-items`, [image]), true);
-        if (r) return r;
+        const tried = new Set();
+        for (const s of seats) {
+          const m = modelOf(s);
+          if (!m || noImage.has(m) || tried.has(m)) continue;
+          tried.add(m);
+          const r = parse(await call(s, ITEMS_SYSTEM + directive, user(true), DONE_MAX_TOKENS, index, `${s}-items`, [image]), true);
+          if (r) return r;
+        }
       }
-      // 模型不收圖或呼叫失敗:退回純文字再核對一次。
-      return parse(await call(seat, ITEMS_SYSTEM + directive, user(false), DONE_MAX_TOKENS, index, `${seat}-items-text`), false);
+      // 都不收圖或呼叫失敗:退回純文字再核對一次。
+      return parse(await call(seats[0], ITEMS_SYSTEM + directive, user(false), DONE_MAX_TOKENS, index, `${seats[0]}-items-text`), false);
     },
   };
 }

@@ -3292,7 +3292,10 @@ async function main() {
             image: { b64: ds.b64, format: visionFmt },
           }).catch(() => null)
           : null;
-        if (iv) step.itemCheck = iv;
+        if (iv) {
+          step.itemCheck = iv;
+          s3putBg(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json');
+        }
         if (iv && iv.ok === false) {
           itemVerifyRejects++;
           const list = scriptTracker ? scriptTracker.items() : team?.scriptItems ?? [];

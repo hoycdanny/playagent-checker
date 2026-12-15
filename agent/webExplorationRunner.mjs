@@ -1075,7 +1075,10 @@ async function main() {
           image: { b64: ds.b64, format: visionFmt },
         }).catch(() => null)
         : null;
-      if (iv) step.itemCheck = iv;
+      if (iv) {
+        step.itemCheck = iv;
+        await s3put(`${PREFIX}/steps/${i}.json`, JSON.stringify(step), 'application/json').catch(() => {});
+      }
       if (iv && iv.ok === false) {
         itemVerifyRejects++;
         const list = team.scriptItems ?? [];
