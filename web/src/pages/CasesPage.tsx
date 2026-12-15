@@ -66,6 +66,9 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
   const [description, setDescription] = useState('');
   // 結構化驗收標準 + 草擬模型 + 可收合備註(「精準草擬」)。
   const [draftSpec, setDraftSpec] = useState<DraftSpec>(emptyDraftSpec());
+  // 自然語言分頁有改動、但還沒套用到 YAML(還沒按「AI 草擬 / 編修」)。
+  // 儲存時要先套用,否則改了也存不進去(issue #8:改了測試項目,儲存變更沒有作用)。
+  const [nlDirty, setNlDirty] = useState(false);
   const [yaml, setYaml] = useState('');
   // 操作行為(undefined = 未指定,執行時用 App 類型建議);與 YAML 的 controls: 欄位雙向同步。
   const [controls, setControls] = useState<string[] | undefined>(undefined);
@@ -86,6 +89,8 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
   const [batchDeleting, setBatchDeleting] = useState(false);
 
   const editing = editingId != null;
+  // 停在自然語言分頁、而且有改動還沒套用到 YAML → 儲存會先套用(見 onSubmit)。
+  const nlPending = mode === 'nl' && nlDirty && (description.trim() !== '' || draftSpec.acceptance.length > 0);
   // 從記憶地圖範本帶入的基礎 YAML(供「範本感知 AI 編修」);null 表示非範本流程。
   const [baseYaml, setBaseYaml] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -97,6 +102,7 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
     setName('');
     setDescription('');
     setDraftSpec(emptyDraftSpec());
+    setNlDirty(false);
     setYaml('');
     setControls(undefined);
     setKeys([]);
@@ -204,19 +210,26 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
   }, [apps]);
 
   async function onDraft() {
+    await runDraft();
+  }
+
+  /** 把自然語言分頁的內容套用成 YAML。成功回套用後的 YAML(已含操作行為 / 按鍵),失敗回 null。 */
+  async function runDraft(): Promise<string | null> {
     if (!appId) {
       setError(t('cases.needApp'));
-      return;
+      return null;
     }
     setError(null);
     setDrafting(true);
     try {
       const acceptance = acceptanceToPayload(draftSpec.acceptance);
+      // 編輯既有案例:以目前的 YAML 為基礎修改,不要從頭重寫(否則原本的設定會不見)。
+      const base = baseYaml ?? (editingId && yaml.trim() ? yaml : null);
       const res = await apiPost<{ yaml: string }>('/cases/draft', {
         description,
         appId,
         // 有範本基礎時走「範本感知編修」(後端據此以既有範本為基礎修改)。
-        ...(baseYaml ? { baseYaml } : {}),
+        ...(base ? { baseYaml: base } : {}),
         // 使用者選的草擬模型 + 結構化驗收標準 + 備註(「精準草擬」)。
         ...(draftSpec.model ? { model: draftSpec.model } : {}),
         ...(acceptance.length > 0 ? { acceptance } : {}),
@@ -233,9 +246,12 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
       if (domBlock && !/^dom:/m.test(drafted)) drafted = `${drafted.replace(/\s+$/, '')}\n${domBlock.replace(/\s+$/, '')}\n`;
       setYaml(drafted);
       setBaseYaml(drafted); // 編修後的結果成為下一輪微調的新基礎
+      setNlDirty(false);
       setMode('yaml'); // 草擬完成後切到 YAML 供審閱/修改
+      return drafted;
     } catch {
       setError(t('cases.draftError'));
+      return null;
     } finally {
       setDrafting(false);
     }
@@ -247,16 +263,23 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
       setError(t('cases.needApp'));
       return;
     }
+    // 自然語言分頁的改動還沒套用:先套用成 YAML 再存(套用結果已含操作行為 / 按鍵)。
+    let toSave = withControls(yaml);
+    if (nlPending) {
+      const drafted = await runDraft();
+      if (!drafted) return;
+      toSave = drafted;
+    }
     setSaving(true);
     setError(null);
     try {
       if (editingId) {
         await apiPut(
           `/cases/${encodeURIComponent(appId)}/${encodeURIComponent(editingId)}`,
-          { name, yaml: withControls(yaml) },
+          { name, yaml: toSave },
         );
       } else {
-        await apiPost('/cases', { app: appId, name, yaml: withControls(yaml) });
+        await apiPost('/cases', { app: appId, name, yaml: toSave });
       }
       setShowForm(false);
       resetForm();
@@ -392,12 +415,12 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
                 className="cases__textarea"
                 rows={4}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => { setDescription(e.target.value); setNlDirty(true); }}
                 placeholder={baseYaml ? t('cases.refineHint') : t('cases.describeHint')}
               />
               {/* 範本感知編修流程不顯示結構化驗收編輯器(以既有範本為主);一般草擬才顯示 */}
               {!baseYaml && (
-                <AcceptanceEditor lang={lang} value={draftSpec} onChange={setDraftSpec} />
+                <AcceptanceEditor lang={lang} value={draftSpec} onChange={(v) => { setDraftSpec(v); setNlDirty(true); }} />
               )}
               <div className="cases__draft-row">
                 <button
@@ -493,18 +516,29 @@ export default function CasesPage({ appId: lockedApp }: { appId?: string } = {})
             <button
               type="submit"
               className="cases__submit"
-              disabled={saving || !yaml.trim() || !name.trim()}
+              disabled={saving || drafting || (!yaml.trim() && !nlPending) || !name.trim()}
             >
-              {editing
-                ? saving
-                  ? t('cases.saving')
-                  : t('cases.saveEdit')
-                : saving
-                  ? t('cases.saving')
-                  : t('cases.save')}
+              {saving
+                ? t('cases.saving')
+                : drafting
+                  ? t('cases.drafting')
+                  : nlPending
+                    ? t('cases.applyAndSave')
+                    : editing
+                      ? t('cases.saveEdit')
+                      : t('cases.save')}
             </button>
             )}
           </div>
+          {/* 不能存時說明原因(原本只是按鈕變灰,使用者不知道為什麼)。 */}
+          {mode !== 'excel' && !saving && !drafting && (!name.trim() || (!yaml.trim() && !nlPending)) && (
+            <p className="cases__save-hint" role="status">
+              {!name.trim() ? t('cases.needName') : t('cases.emptyYamlHint')}
+            </p>
+          )}
+          {nlPending && !saving && !drafting && (
+            <p className="cases__save-hint" role="status">{t('cases.applyAndSaveHint')}</p>
+          )}
         </form>
       )}
 

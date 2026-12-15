@@ -138,6 +138,14 @@
   gap: var(--space-3);
 }
 
+/* 儲存按鈕下方的說明:為什麼不能存 / 按下去會先套用自然語言的修改。 */
+.cases__save-hint {
+  margin: 0;
+  text-align: right;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 .cases__cancel {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);

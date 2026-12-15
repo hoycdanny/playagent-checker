@@ -478,6 +478,10 @@ export type MessageKey =
   | 'cases.saving'
   | 'cases.cancel'
   | 'cases.needApp'
+  | 'cases.needName'
+  | 'cases.applyAndSave'
+  | 'cases.applyAndSaveHint'
+  | 'cases.emptyYamlHint'
   | 'cases.draftError'
   | 'cases.edit'
   | 'cases.editTitle'
@@ -1281,6 +1285,10 @@ const zhHant: Catalog = {
   'cases.saving': '儲存中…',
   'cases.cancel': '取消',
   'cases.needApp': '請先選擇所屬應用',
+  'cases.needName': '請填寫案例名稱才能儲存。',
+  'cases.applyAndSave': '套用修改並儲存',
+  'cases.applyAndSaveHint': '自然語言分頁的修改還沒套用到案例。按下按鈕會先用 AI 依目前的案例套用這些修改,再儲存成新版本。',
+  'cases.emptyYamlHint': '案例內容(YAML)是空的,所以還不能儲存。請在自然語言分頁填寫內容後按「用 AI 草擬」,或切到原始 YAML 分頁貼上內容。',
   'cases.draftError': 'AI 草擬失敗,請稍後再試或改用手寫 YAML。',
   'cases.edit': '編輯',
   'cases.editTitle': '編輯測試案例',
@@ -2084,6 +2092,10 @@ const en: Catalog = {
   'cases.saving': 'Saving…',
   'cases.cancel': 'Cancel',
   'cases.needApp': 'Select an app first',
+  'cases.needName': 'Enter a case name to save.',
+  'cases.applyAndSave': 'Apply changes and save',
+  'cases.applyAndSaveHint': 'Your changes in the natural-language tab are not applied to the case yet. The button first applies them to the current case with AI, then saves a new version.',
+  'cases.emptyYamlHint': 'The case content (YAML) is empty, so it cannot be saved yet. Fill in the natural-language tab and press “Draft with AI”, or paste content in the raw YAML tab.',
   'cases.draftError': 'AI draft failed. Try again or write YAML manually.',
   'cases.edit': 'Edit',
   'cases.editTitle': 'Edit test case',
@@ -2891,6 +2903,10 @@ const zhHans: Catalog = {
   'cases.saving': '保存中…',
   'cases.cancel': '取消',
   'cases.needApp': '请先选择所属应用',
+  'cases.needName': '请填写用例名称才能保存。',
+  'cases.applyAndSave': '应用修改并保存',
+  'cases.applyAndSaveHint': '自然语言分页的修改还没应用到用例。按下按钮会先用 AI 依当前的用例应用这些修改,再保存成新版本。',
+  'cases.emptyYamlHint': '用例内容(YAML)是空的,所以还不能保存。请在自然语言分页填写内容后按「用 AI 草拟」,或切到原始 YAML 分页粘贴内容。',
   'cases.draftError': 'AI 草拟失败,请稍后再试或改用手写 YAML。',
   'cases.edit': '编辑',
   'cases.editTitle': '编辑测试用例',
@@ -3693,6 +3709,10 @@ const ja: Catalog = {
   'cases.saving': '保存中…',
   'cases.cancel': 'キャンセル',
   'cases.needApp': '先にアプリを選択してください',
+  'cases.needName': '保存するにはケース名を入力してください。',
+  'cases.applyAndSave': '変更を適用して保存',
+  'cases.applyAndSaveHint': '自然言語タブの変更はまだケースに適用されていません。ボタンを押すと、AI が現在のケースにこれらの変更を適用してから新しいバージョンとして保存します。',
+  'cases.emptyYamlHint': 'ケースの内容(YAML)が空のため、まだ保存できません。自然言語タブに入力して「AI で下書き」を押すか、YAML タブに内容を貼り付けてください。',
   'cases.draftError': 'AI 下書きに失敗しました。再試行するか YAML を手動で記述してください。',
   'cases.edit': '編集',
   'cases.editTitle': 'テストケースを編集',
@@ -4496,6 +4516,10 @@ const ko: Catalog = {
   'cases.saving': '저장 중…',
   'cases.cancel': '취소',
   'cases.needApp': '먼저 앱을 선택하세요',
+  'cases.needName': '저장하려면 케이스 이름을 입력하세요.',
+  'cases.applyAndSave': '변경 적용 후 저장',
+  'cases.applyAndSaveHint': '자연어 탭의 변경 사항이 아직 케이스에 적용되지 않았습니다. 버튼을 누르면 AI가 현재 케이스에 변경 사항을 적용한 뒤 새 버전으로 저장합니다.',
+  'cases.emptyYamlHint': '케이스 내용(YAML)이 비어 있어 아직 저장할 수 없습니다. 자연어 탭을 채운 뒤 \'AI로 초안 작성\'을 누르거나 YAML 탭에 내용을 붙여 넣으세요.',
   'cases.draftError': 'AI 초안 작성에 실패했습니다. 다시 시도하거나 YAML을 직접 작성하세요.',
   'cases.edit': '편집',
   'cases.editTitle': '테스트 케이스 편집',
