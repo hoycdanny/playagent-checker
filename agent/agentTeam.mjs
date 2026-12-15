@@ -340,15 +340,14 @@ const DONE_SYSTEM = `你是遊戲自動化測試的「輔助 Agent」,負責核�
 載入中、過場、只完成一部分、只是「看起來差不多」都不算完成。
 只輸出 JSON:{"ok":true|false,"missing":"還缺什麼(沒有就空字串,40 字內)"}`;
 
-const ITEMS_SYSTEM = `你是遊戲自動化測試的「獨立核對者」。看得到畫面的視覺 Agent 宣告測試腳本的測項全部完成;你要獨立確認它有沒有看錯。
-規則:
-1. 只核對測試腳本列出的測項。腳本沒寫的事(知識庫、遊戲任務、每日獎勵、多轉幾局)不算缺漏。
-2. 有附圖時,畫面現況以附圖為準;其他 Agent 對畫面的描述可能看錯。
-3. 要求「進入 / 到達某個畫面」的測項:附圖或步驟紀錄要看得到那個畫面的特徵(例如大廳要有遊戲清單或餘額)。停在登入選擇、帳號密碼輸入、載入、錯誤畫面都不算到達。
-4. 要求做滿次數的測項(例如 20 局):步驟紀錄只列最近幾步、看不到全部時,以進度摘要與畫面數值為準;沒有反證就不要只因為「看不到全部」判未完成。若紀錄顯示根本沒進到能做這件事的畫面,就是未完成。
-5. 條件式測項(「若出現…就…」):條件沒出現算完成。
-6. 只有在有具體反證(附圖的畫面與測項不符,或紀錄顯示沒做到)時才判 ok=false。
-只輸出 JSON:{"ok":true|false,"firstUnmet":<第一個沒有證據的測項編號,全部有就 0>,"missing":"沒有證據的是什麼、畫面實際是什麼(40 字內)"}`;
+const ITEMS_SYSTEM = `你是遊戲自動化測試的「獨立核對者」。看得到畫面的視覺 Agent 宣告測試腳本的測項全部完成,系統附上測試結束前的最後一張截圖。
+你只回答一件事:這張截圖有沒有「明確的反證」—— 截圖顯示的畫面,跟測項全部完成後應該停留的狀態互相矛盾。
+判斷方式:
+1. 只看附圖本身。其他 Agent 對畫面的描述可能看錯,不要照抄。
+2. 是反證的例子:測項要求進入大廳 / 遊戲 / 某個畫面,截圖卻是登入選擇、帳號密碼輸入、載入中、錯誤訊息、黑畫面,或明顯是別的畫面。
+3. 不是反證:截圖就是測項要求的畫面(例如要進入遊戲、玩一局,截圖是遊戲主畫面或盤面)。過程類、次數類測項(玩了幾局、點過什麼)不從截圖判斷,一律不算反證。
+4. 看不出來、拿不準 → 不算反證。
+只輸出 JSON:{"contradicted":true|false,"item":<與截圖矛盾的測項編號,沒有填 0>,"screen":"截圖實際是什麼畫面(20 字內)","reason":"為什麼矛盾(40 字內)"}`;
 
 const SUMMARY_SYSTEM = `你是遊戲自動化測試的「輔助 Agent」。把以下步驟紀錄整理成 5 行以內的進度摘要(做過什麼、走到哪、遇過哪些阻礙、哪些方法無效),給決策 Agent 參考。只輸出摘要文字。`;
 
@@ -672,9 +671,9 @@ export function createAgentTeam({
     },
 
     /**
-     * 測項為主的「全部完成」宣告:獨立看最後一張截圖,逐項核對有沒有證據。
+     * 測項為主的「全部完成」宣告:獨立看最後一張截圖,找「畫面跟宣告矛盾」的明確反證。
      * 視覺 Agent 自己宣告、自己確認,看錯畫面時兩次都會錯(客戶回報:停在帳密登入頁,
-     * 卻判定「已進入大廳」通過)。這裡只核對腳本列出的測項,不延伸知識庫的項目。
+     * 卻判定「已進入大廳」通過)。只看腳本列出的測項,不延伸知識庫的項目;過程 / 次數不從截圖判。
      * 回 { ok, firstUnmet, missing, withImage } 或 null(無法核對 → runner 照原本規則)。
      * @param {object} c
      * @param {number} c.index
@@ -688,33 +687,33 @@ export function createAgentTeam({
       const modelOf = (s) => (s === 'agent' ? agentModel : subagentModel);
       const list = Array.isArray(items) && items.length ? items.map((t) => String(t)) : steps;
       const itemText = list.length ? list.map((s, k) => `${k + 1}. ${s}`).join('\n') : String(task || '').slice(0, 2000);
-      const user = (withImage) => [
-        withImage ? '【附圖】測試結束前的最後一張截圖(畫面現況以這張為準)。' : '【沒有附圖】只能依文字紀錄判斷。',
+      // 刻意不給步驟紀錄 / 進度摘要:弱模型會拿文字紀錄推翻明明在畫面上的證據
+      // (job-mxoeje1s 實測:截圖就是拉霸主畫面,nova-lite 卻依紀錄判「沒進遊戲」)。只問截圖有沒有反證。
+      const user = [
+        '【附圖】測試結束前的最後一張截圖。',
         `【測試腳本的測項】\n${itemText}`,
-        summary ? `【進度摘要】\n${summary}` : '',
-        `【最近步驟】\n${historyText()}`,
-        `【畫面數值】${factsText()}`,
-        `【視覺 Agent 宣告全部完成】畫面「${str(observation?.screen, 60) || '?'}」;證據:${str(observation?.evidence, 160) || '—'};說明:${clip(observation?.thinking, 400)}`,
-      ].filter(Boolean).join('\n\n');
-      const parse = (r, withImage) => {
-        if (!r || typeof r.ok !== 'boolean') return null;
-        const n = Math.floor(Number(r.firstUnmet));
-        const firstUnmet = r.ok ? 0 : Number.isFinite(n) && n >= 1 && n <= Math.max(1, list.length) ? n : Math.max(1, list.length);
-        return { ok: r.ok, firstUnmet, missing: str(r.missing, 160), withImage };
+        `【視覺 Agent 宣告全部完成時說的畫面】「${str(observation?.screen, 60) || '?'}」;證據:${str(observation?.evidence, 160) || '—'}`,
+      ].join('\n\n');
+      const parse = (r) => {
+        if (!r || typeof r.contradicted !== 'boolean') return null;
+        if (!r.contradicted) return { ok: true, firstUnmet: 0, missing: '', withImage: true };
+        const n = Math.floor(Number(r.item));
+        const firstUnmet = Number.isFinite(n) && n >= 1 && n <= Math.max(1, list.length) ? n : Math.max(1, list.length);
+        const seen = str(r.screen, 40);
+        return { ok: false, firstUnmet, missing: str(`${seen ? `截圖是「${seen}」` : ''}${seen && r.reason ? ':' : ''}${str(r.reason, 120)}`, 160), withImage: true };
       };
-      // 附圖核對:輔助 Agent 優先;它的模型不收圖就換決策 Agent 的模型(同一個模型只試一次)。
-      if (image?.b64) {
-        const tried = new Set();
-        for (const s of seats) {
-          const m = modelOf(s);
-          if (!m || noImage.has(m) || tried.has(m)) continue;
-          tried.add(m);
-          const r = parse(await call(s, ITEMS_SYSTEM + directive, user(true), DONE_MAX_TOKENS, index, `${s}-items`, [image]), true);
-          if (r) return r;
-        }
+      // 輔助 Agent 優先;它的模型不收圖就換決策 Agent 的模型(同一個模型只試一次)。
+      // 沒有模型收圖 → 回 null(照原本規則):只有文字沒辦法證明畫面跟宣告矛盾,不能用來駁回。
+      if (!image?.b64) return null;
+      const tried = new Set();
+      for (const s of seats) {
+        const m = modelOf(s);
+        if (!m || noImage.has(m) || tried.has(m)) continue;
+        tried.add(m);
+        const r = parse(await call(s, ITEMS_SYSTEM + directive, user, DONE_MAX_TOKENS, index, `${s}-items`, [image]));
+        if (r) return r;
       }
-      // 都不收圖或呼叫失敗:退回純文字再核對一次。
-      return parse(await call(seats[0], ITEMS_SYSTEM + directive, user(false), DONE_MAX_TOKENS, index, `${seats[0]}-items-text`), false);
+      return null;
     },
   };
 }
